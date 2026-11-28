@@ -568,7 +568,10 @@ def _with_profile_context(profile: dict | None, raw_text: str, limit: int | None
 def _scheduled_run(company: dict):
     """A scheduled daily post, run at most once per profile per local day across
     every server instance (see autonomous.claim_scheduled_run)."""
-    from autonomous import claim_scheduled_run, finish_scheduled_run
+    from autonomous import claim_scheduled_run, finish_scheduled_run, posts_on, _local_today
+    if not posts_on(company, _local_today(company)):
+        logging.info(f"[Cron] {company.get('id')} does not post today — skipping")
+        return
     key = claim_scheduled_run(company)
     if not key:
         logging.info(f"[Cron] {company.get('id')} already ran today — skipping duplicate")
@@ -2837,7 +2840,7 @@ def approve_page(token: str, request: Request):
                   'style="color:#24365e;font-weight:600;">View the slides (PDF)</a></p>')
     # With daily posting on, tomorrow's post replaces this one well before it expires, as the email says
     daily = bool((db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0, "active": 1}) or {}).get("active"))
-    when = "replaced by tomorrow's post" if daily else f"expires in {hours} h"
+    when = "replaced by your next post" if daily else f"expires in {hours} h"
     inner = (f'<p style="font-size:13.5px;color:#6b7280;margin:0;">{html_escape(pend.get("company_name") or "")} · '
              f'{html_escape(pend.get("post_type") or "")} · {fmt} · <b style="color:#b45309;">{when}</b></p>'
              + ("" if partners.current() else
@@ -3690,6 +3693,7 @@ def send_product_email(request: ProductEmailSend, x_token: str = Header(None)):
 
 class WeekPatternRequest(BaseModel):
     pattern: list | None = None   # seven {"type", "format"} slots, Monday first; None goes back to Voyce's choice
+    days: list | None = None      # the weekdays to post on, Monday 0; None or all seven = every day
 
 
 @app.put("/companies/{company_id}/week-pattern")
@@ -3700,16 +3704,19 @@ def set_week_pattern(company_id: str, request: WeekPatternRequest, x_token: str 
     company = get_company(company_id)
     if not company or company.get("user_id") != user["id"]:
         raise HTTPException(status_code=404, detail="Not found")
-    from autonomous import clean_week_pattern
+    from autonomous import clean_week_pattern, clean_post_days
     try:
         pattern = clean_week_pattern(request.pattern, company.get("profile_type", ""))
+        days = clean_post_days(request.days)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if pattern and not _is_pro(user) and any(s["format"] == "carousel" for s in pattern):
         raise HTTPException(status_code=402, detail="Carousel days are part of Pro.")
-    db.companies.update_one({"id": company_id}, {"$set": {"week_pattern": pattern}} if pattern
-                            else {"$unset": {"week_pattern": ""}})
-    return {"week_pattern": pattern}
+    update = {"$set": {}, "$unset": {}}
+    update["$set" if pattern else "$unset"]["week_pattern"] = pattern or ""
+    update["$set" if days else "$unset"]["post_days"] = days or ""
+    db.companies.update_one({"id": company_id}, {k: v for k, v in update.items() if v})
+    return {"week_pattern": pattern, "post_days": days}
 
 
 class NewsSitesRequest(BaseModel):

@@ -222,6 +222,11 @@
     .wk-day i { display: block; font-style: normal; font-size: 9.5px; color: #8a3b12; min-height: 12px; }
     .wk-day.mine { border-color: #9fb0d3; background: #f2f5fb; }
     .wk-day.today { box-shadow: inset 0 0 0 1.5px #18a07a; }
+    .wk-day.off { background: #f7f8fa; border-style: dashed; }
+    .wk-day.off span { color: #a7aebb; }
+    .wk-days { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+    .wk-days button { font-family: inherit; font-size: 12.5px; font-weight: 600; color: #98a0ae; background: #fff; border: 1.5px solid #d3d8e0; border-radius: 999px; padding: 6px 13px; cursor: pointer; }
+    .wk-days button.on { color: #fff; background: #16181d; border-color: #16181d; }
     .knows { background: #fff; border: 1px solid #e4e7ec; border-radius: 16px; padding: 20px 22px; min-width: 0; display: flex; flex-direction: column; }
     .kn-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px 24px; flex-wrap: wrap; margin-bottom: 14px; }
     .kn-head h3 { margin: 0; font-size: 15px; color: #16181d; } .kn-head p { margin: 3px 0 0; font-size: 12.5px; color: #6b7280; }
@@ -1610,7 +1615,7 @@
                    onclick="toggleProfile('${p.id}', ${!p.active})"
                    onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleProfile('${p.id}', ${!p.active});}">
               <div class="carousel-toggle-switch ${p.active ? 'on' : ''}"><div class="carousel-toggle-knob"></div></div>
-              <span class="carousel-toggle-label">Daily posting${p.active ? ` · every day at ${_timeLabel(p)}` : ""}</span>
+              <span class="carousel-toggle-label">Daily posting${p.active ? ` · ${_daysPhrase(p)} at ${_timeLabel(p)}` : ""}</span>
             </label>
             ${p.active ? `
               <div style="font-size:11.5px;color:#98a0ae;margin:0 0 10px 46px;line-height:1.45;">
@@ -1671,7 +1676,7 @@
               </div>
               </details>
             ` : `
-              <div style="font-size:11.5px;color:#98a0ae;margin:6px 0 0 46px;line-height:1.45;">Off — Voyce only writes when you ask. Turn on and it writes a post as ${p.name} every day, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.${_isFreePlan() ? ` <span style="color:#a7aebb;">(Pro)</span>` : ""}</div>
+              <div style="font-size:11.5px;color:#98a0ae;margin:6px 0 0 46px;line-height:1.45;">Off — Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.${_isFreePlan() ? ` <span style="color:#a7aebb;">(Pro)</span>` : ""}</div>
             `}
             ${_tzNudge(p)}
           </div>
@@ -1927,7 +1932,7 @@
         const who = p ? p.name : "this profile";
         choice = await voyceChoose({
           title: `Turn on daily posting for ${who}?`,
-          message: `Voyce will write a post every day at ${p ? _timeLabel(p) : "the scheduled time"}, from this week's news in your niche. If this is a demo or prospect profile, keep it off.`,
+          message: `Voyce will write a post ${p ? _daysPhrase(p) : "every day"} at ${p ? _timeLabel(p) : "the scheduled time"}, from this week's news in your niche. If this is a demo or prospect profile, keep it off.`,
           confirmText: "Turn on",
           options: [
             { value: "ask", title: "Ask me before each post (recommended)",
@@ -2084,6 +2089,8 @@
       const pat = Array.isArray(raw.week_pattern) && raw.week_pattern.length === 7 ? raw.week_pattern : null;
       return `<div class="wk-strip">${fc.map((d, i) => {
         const wd = (new Date(d.date + "T12:00:00").getDay() + 6) % 7;
+        if (d.off) return `<div class="wk-day off${i === 0 ? " today" : ""}" title="${_escHtml(WEEK_DAYS[wd] + ": no post")}">
+          <b>${i === 0 ? "Today" : WEEK_DAYS[wd]}</b><span>Off</span><i></i></div>`;
         const s = (pat && pat[wd]) || {};
         const mine = !!(d.planned || s.type || (s.format && s.format !== "auto"));
         const fmt = d.format === "carousel" ? "carousel" : (d.format === "picture" || d.format === "card") ? "picture" : d.format === "video" ? "video" : "";
@@ -2092,14 +2099,34 @@
       }).join("")}</div>`;
     }
 
-    let _wkState = null;   // the week being edited: {id, slots: [{type, format}] Monday first, cpw, cpw0, had}
+    // The days a profile posts on (28 Nov 2026): post_days = weekday numbers, Monday 0; missing = every day.
+    function _postDays(p) {
+      const d = Array.isArray(p.post_days) ? p.post_days.filter(i => Number.isInteger(i) && i >= 0 && i <= 6) : [];
+      return d.length && d.length < 7 ? d.slice().sort((a, b) => a - b) : null;
+    }
+    function _daysPhrase(p) {
+      const d = _postDays(p);
+      if (!d) return "every day";
+      if (d.join() === "0,1,2,3,4") return "every weekday";
+      const names = d.map(i => WEEK_DAYS[i]);
+      return "on " + (names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0]);
+    }
+    let _wkState = null;   // the week being edited: {id, days: [7 bools], slots: [{type, format}] Monday first, cpw, cpw0, had}
     function openWeekEditor(id) {
       const p = (currentProfiles || []).find(x => x.id === id); if (!p) return;
       const pat = Array.isArray(p.week_pattern) && p.week_pattern.length === 7 ? p.week_pattern : null;
       const cpw = String(p.carousels_per_week ?? (p.carousel_enabled ? "alt" : 0));
-      _wkState = { id, slots: WEEK_DAYS.map((_, i) => ({ type: (pat && pat[i].type) || "", format: (pat && pat[i].format) || "auto" })),
+      const pd = _postDays(p);
+      _wkState = { id, days: WEEK_DAYS.map((_, i) => !pd || pd.includes(i)),
+                   slots: WEEK_DAYS.map((_, i) => ({ type: (pat && pat[i].type) || "", format: (pat && pat[i].format) || "auto" })),
                    cpw, cpw0: cpw, had: !!pat };
       _renderWeekEditor();
+    }
+    function _daysHint(days) {
+      const n = days.filter(Boolean).length;
+      if (!n) return "Pick at least one day.";
+      if (n === 7) return "Every day. Most people post Monday to Friday.";
+      return `${n} post${n === 1 ? "" : "s"} a week. Voyce writes nothing on the other days.`;
     }
     function _renderWeekEditor() {
       const st = _wkState; if (!st) return;
@@ -2109,9 +2136,12 @@
       const seg = (label, opts, cur, call) => `<div class="seg" role="radiogroup" aria-label="${label}">${opts.map(([v, l]) =>
         `<button type="button" role="radio" aria-checked="${cur === String(v)}" class="${cur === String(v) ? "on" : ""}" onclick="${call(v)}">${l}</button>`).join("")}</div>`;
       body.innerHTML = `<div class="nt-head"><h3>Your week</h3>
-          <p>Choose each weekday's post and how it goes out. Days on <b>Voyce's choice</b> get the type that fits that day's news best.
-          A date you change in Queue still wins for that one day.</p></div>
-        <div class="wk-ed">${WEEK_DAYS.map((d, i) => `<div class="wk-row"><b>${d}</b>
+          <p>Pick the days you post, then each day's post and how it goes out. Days on <b>Voyce's choice</b> take the
+          next kind of post in turn, so a four-day week still gets every kind. A date you change in Queue still wins for that one day.</p></div>
+        <div class="wk-days" role="group" aria-label="Days you post">${WEEK_DAYS.map((d, i) =>
+          `<button type="button" aria-pressed="${st.days[i]}" class="${st.days[i] ? "on" : ""}" onclick="_wkDay(${i})">${d}</button>`).join("")}</div>
+        <div class="seg-hint">${_daysHint(st.days)}</div>
+        <div class="wk-ed">${WEEK_DAYS.map((d, i) => !st.days[i] ? "" : `<div class="wk-row"><b>${d}</b>
           <select aria-label="${d}: the post" onchange="_wkState.slots[${i}].type=this.value"><option value="">Voyce's choice</option>${
             types.map(([k, l]) => `<option value="${k}" ${st.slots[i].type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
           ${seg(d + ": how it goes out", WEEK_FMTS, st.slots[i].format, v => `_wkFmt(${i}, '${v}')`)}</div>`).join("")}</div>
@@ -2122,12 +2152,16 @@
           <button class="act-btn primary" onclick="saveWeek(false, this)">Save my week</button></div>`;
     }
     function _wkFmt(i, v) { if (_wkState) { _wkState.slots[i].format = v; _renderWeekEditor(); } }
+    function _wkDay(i) { if (_wkState) { _wkState.days[i] = !_wkState.days[i]; _renderWeekEditor(); } }
     function _wkCpw(v) { if (_wkState) { _wkState.cpw = String(v); _renderWeekEditor(); } }
     async function saveWeek(reset, btn) {
       const st = _wkState; if (!st) return;
+      const days = st.days.map((on, i) => on ? i : -1).filter(i => i >= 0);
+      if (!days.length) { toast("Pick at least one day to post on.", "warn"); return; }
       if (btn) btn.disabled = true;
       try {
-        const r = await fetch(`/companies/${st.id}/week-pattern`, { method: "PUT", headers: ah(), body: JSON.stringify({ pattern: reset ? null : st.slots }) });
+        const r = await fetch(`/companies/${st.id}/week-pattern`, { method: "PUT", headers: ah(),
+          body: JSON.stringify({ pattern: reset ? null : st.slots, days: days.length === 7 ? null : days }) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) {
           if (r.status === 402) { toast(d.detail || "Carousel days are part of Pro.", "warn"); openUpgradeModal(); }
@@ -2141,7 +2175,7 @@
           const d2 = await r2.json().catch(() => ({}));
           if (!r2.ok && isProRequired(d2)) { toast("Carousels on daily posts are a Pro feature.", "warn"); openUpgradeModal(); }
         }
-        toast(reset ? "Back to Voyce's choice for every day." : "Your week is saved. Queue shows the next seven days.", "success");
+        toast(reset ? "Back to Voyce's choice on the days you post." : "Your week is saved. Queue shows the next seven days.", "success");
         _wkState = null;
         closePreviewModal();
         loadProfiles();
@@ -3110,6 +3144,7 @@
         fc = { post_type: p.week_plan[i], format: "", planned };
       }
       if (i < 0 && !entry) return "";                 // a past day with nothing on it
+      if (fc && fc.off && !entry) return "";          // a day the profile does not post on
       if (i >= 0 && !entry && !fc) return "";
       const who = multi ? `<div class="up-who">as ${_escHtml(p.name)}</div>` : "";
       let what, fmt, st, change = "";

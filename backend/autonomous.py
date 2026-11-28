@@ -1035,17 +1035,38 @@ def _avoid_block(openings: list[str]) -> str:
             + "\n".join(f"- {o}" for o in openings))
 
 
-def _runs_today(company_id: str) -> int:
-    """How many posts this company already made today (fed into the
-    post-type rotation hash)."""
-    from datetime import date
-    today_str = date.today().isoformat()
-    log = get_post_log([company_id])
-    return sum(
-        1 for e in log
-        if e.get("timestamp", "").startswith(today_str)
-        and e.get("status") in ("posted", "dry_run_fired", "pending_approval")
-    )
+def _today_block(company: dict) -> str:
+    """The author's own date, so a Saturday draft reads like a Saturday post and a Monday one like a Monday
+    (28 Nov 2026: a weekend draft about Monday's training floor read wrong on the day it went out)."""
+    d = _local_today(company)
+    return (f"\n\nTODAY for the author is {d.strftime('%A %d %B %Y')}. Write for that day: no 'this Monday' or "
+            "'start of the week' on a weekend, no weekend framing on a weekday, and no date unless it matters.")
+
+
+def _runs_today(company) -> int:
+    """How many posts this profile already made today, on the author's own calendar (a profile posting
+    before 05:30 IST used to count yesterday's post as today's, since this read the server's UTC date)."""
+    from zoneinfo import ZoneInfo
+    from company import valid_tz, DEFAULT_TZ
+    if isinstance(company, str):   # a bare id: no zone known, the server's date
+        company = {"id": company}
+    today = _local_today(company)
+    try:
+        tz = ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ)
+    except Exception:
+        tz = None
+    n = 0
+    for e in get_post_log([company.get("id", "")]):
+        if e.get("status") not in ("posted", "dry_run_fired", "pending_approval"):
+            continue
+        try:
+            ts = datetime.fromisoformat(e.get("timestamp", ""))
+            when = ts.astimezone(tz).date() if tz else ts.date()
+        except Exception:
+            continue
+        if when == today:
+            n += 1
+    return n
 
 
 # Self-promo guardrail: at most this many Product Spotlight posts per company
@@ -1070,34 +1091,26 @@ def _get_post_type(company: dict, runs_today: int | None = None) -> str:
     Returns a post type that varies by weekday AND by how many times this company
     has run today, so repeated Run Now clicks always produce a different type.
     """
-    from datetime import date
-    import hashlib
-
     rotation = rotation_for(company)
-
-    today_str = date.today().isoformat()
     company_id = company.get("id", "default")
     if runs_today is None:
-        runs_today = _runs_today(company_id)
+        runs_today = _runs_today(company)
+    local_today = _local_today(company)
 
     # The author's own week comes first for the day's scheduled post (week_slot); a second run that day
-    # (Write now, Write another) still varies, so it never repeats the type just skipped.
+    # (Write now, Write another) steps on along the list, so it never repeats the type just skipped.
     if runs_today == 0:
-        chosen = _slot_type(company, _local_today(company), set(rotation.values()))
+        chosen = _slot_type(company, local_today, set(rotation.values()))
         if chosen and not (chosen == "product_spotlight" and _spotlights_last7(company_id) >= SPOTLIGHT_WEEKLY_CAP):
             return chosen
 
-    # Use a hash of (company_id + date + runs_today) to pick from rotation
-    # This gives deterministic but varied results across runs
-    seed = hashlib.md5(f"{company_id}{today_str}{runs_today}".encode()).hexdigest()
-    idx = int(seed[:4], 16) % len(rotation)
-    key = _ready_type(rotation, idx, company)
-
-    # Weekly spotlight cap: advance deterministically to the next non-spotlight
-    # slot. (get_week_plan doesn't model the cap — a capped day shows Spotlight
-    # in the forecast but posts the substitute; acceptable drift.)
+    # The flow: the list walked one step per posting day (was a hash of the date, which repeated types
+    # within a week and skipped others; 28 Nov 2026).
+    key = flow_type(company, local_today, rotation, runs_today)
+    # Weekly spotlight cap: the flow without spotlights. (get_week_plan doesn't model the cap — a capped
+    # day shows Spotlight in the forecast but posts the substitute; acceptable drift.)
     if key == "product_spotlight" and _spotlights_last7(company_id) >= SPOTLIGHT_WEEKLY_CAP:
-        return _ready_type(rotation, idx, company, skip=("product_spotlight",))
+        return flow_type(company, local_today, rotation, runs_today, skip=("product_spotlight",))
     return key
 
 
@@ -1137,6 +1150,77 @@ def week_slot(company: dict, day) -> dict:
     return slot if isinstance(slot, dict) else {}
 
 
+# ── The days a profile posts on (28 Nov 2026, Vimal: weekends off; Monotosh: "floods LinkedIn") ────────────
+# post_days on the profile: weekday numbers, Monday 0; absent or all seven = every day. A scheduled run on an
+# off day writes nothing (main._scheduled_run); "Write now" still works any day.
+ALL_DAYS = (0, 1, 2, 3, 4, 5, 6)
+FLOW_EPOCH = date(2026, 1, 5)   # a Monday: where a profile with no creation date counts its flow from
+
+
+def post_days(company: dict) -> tuple:
+    v = company.get("post_days")
+    if isinstance(v, list):
+        days = tuple(sorted({d for d in v if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6}))
+        if days:
+            return days
+    return ALL_DAYS
+
+
+def posts_on(company: dict, day) -> bool:
+    return day.weekday() in post_days(company)
+
+
+def clean_post_days(days) -> list | None:
+    """Days from the app, checked: at least one, Monday 0. None means every day."""
+    if days is None:
+        return None
+    if not isinstance(days, list):
+        raise ValueError("Days should be a list.")
+    out = sorted({int(d) for d in days if isinstance(d, (int, float)) and not isinstance(d, bool) and 0 <= int(d) <= 6})
+    if not out:
+        raise ValueError("Pick at least one day to post on.")
+    return None if len(out) == 7 else out
+
+
+def _flow_anchor(company: dict):
+    """The Monday the profile's flow counts from: the week it was created, or a fixed one."""
+    try:
+        made = datetime.fromisoformat(str(company.get("created_at") or "")).date()
+    except Exception:
+        made = FLOW_EPOCH
+    return made - timedelta(days=made.weekday())
+
+
+def flow_index(company: dict, day, rotation: dict) -> int:
+    """How far the flow has walked by that day: one step per posting day whose type the author did not pin,
+    counted from the anchor week. The runner and the forecast get the same number with no state to keep,
+    and off days do not move it, so a four-day week still walks the whole list."""
+    anchor = _flow_anchor(company)
+    if day < anchor:
+        return 0
+    valid = set(rotation.values())
+
+    def counts(d) -> bool:
+        return posts_on(company, d) and not _slot_type(company, d, valid)
+    per_week = sum(1 for i in range(7) if counts(anchor + timedelta(days=i)))
+    full_weeks, rest = divmod((day - anchor).days, 7)
+    start = anchor + timedelta(days=full_weeks * 7)
+    return full_weeks * per_week + sum(1 for i in range(rest) if counts(start + timedelta(days=i)))
+
+
+def flow_type(company: dict, day, rotation: dict, step: int = 0, skip: tuple = ()) -> str:
+    """The flow's type for that day: the goal's list, minus the types the author pinned to other days of
+    that week and minus story types with nothing to tell, walked one step per unpinned posting day. A
+    second run the same day (step 1, 2) takes the next ones along."""
+    valid = set(rotation.values())
+    monday = day - timedelta(days=day.weekday())
+    pinned = {_slot_type(company, monday + timedelta(days=i), valid) for i in range(7)} - {""}
+    out = pinned | set(skip) | (set() if has_story_material(company) else set(STORY_TYPES))
+    pool = [t for t in rotation.values() if t not in out] or [t for t in rotation.values() if t not in skip] \
+        or list(rotation.values())
+    return pool[(flow_index(company, day, rotation) + step) % len(pool)]
+
+
 def _slot_type(company: dict, day, valid: set) -> str:
     """The type the author chose for that weekday, if it can be written: a story type needs something true
     to tell (has_story_material), else the day falls back to Voyce's choice."""
@@ -1163,25 +1247,19 @@ def clean_week_pattern(pattern, profile_type: str) -> list | None:
 
 
 def get_week_plan(company: dict, days: int = 7) -> list[str]:
-    """Predict the post type for today + the next N-1 days using the same hash
-    the daily runner uses (assuming the first run of each day)."""
-    from datetime import date, timedelta
-    import hashlib
-
+    """The post type for today + the next N-1 local days, picked the way the daily runner picks it
+    (first run of the day); "" on a day the profile does not post."""
     rotation = rotation_for(company)
-    company_id = company.get("id", "default")
+    valid = set(rotation.values())
     local = _local_today(company)
     plan = []
     for i in range(days):
-        chosen = _slot_type(company, local + timedelta(days=i), set(rotation.values()))
-        if chosen:
-            plan.append(POST_TYPE_LABELS.get(chosen, chosen))
+        d = local + timedelta(days=i)
+        if not posts_on(company, d):
+            plan.append("")
             continue
-        day = (date.today() + timedelta(days=i)).isoformat()
-        seed = hashlib.md5(f"{company_id}{day}0".encode()).hexdigest()
-        idx = int(seed[:4], 16) % len(rotation)
-        key = _ready_type(rotation, idx, company)
-        plan.append(POST_TYPE_LABELS.get(key, key))
+        chosen = _slot_type(company, d, valid) or flow_type(company, d, rotation)
+        plan.append(POST_TYPE_LABELS.get(chosen, chosen))
     return plan
 
 
@@ -1193,8 +1271,9 @@ def get_post_type_info(company: dict) -> dict:
     company_id = company.get("id", "default")
     # The same forecast the calendar shows: today's post if it hasn't run yet,
     # otherwise tomorrow's. (It used to predict a *second* run today.)
-    plan = get_week_plan(company, 2)
-    next_type_label = plan[1] if _runs_today(company_id) else plan[0]
+    plan = get_week_plan(company, 8)
+    start = 1 if _runs_today(company) else 0
+    next_type_label = next((p for p in plan[start:] if p), "")
 
     log = get_post_log([company_id])
     recent = []
@@ -1478,6 +1557,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     openings = _openings_to_avoid(company)
     prompt += _avoid_block(openings)
     prompt += _variety_block(company)
+    prompt += _today_block(company)
 
     draft = _format_linkedin_post(
         llm_generate(prompt, max_tokens=1024, temperature=0.85)
@@ -1683,6 +1763,18 @@ CAROUSEL_CHOICES = (0, 1, 2, 3, "alt")
 CAROUSEL_WEEKDAYS = {1: {2}, 2: {1, 3}, 3: {0, 2, 4}}   # Mon=0: Wed · Tue+Thu · Mon+Wed+Fri
 
 
+def carousel_days(company: dict, mode) -> set:
+    """Which days carry the week's 1-3 carousels: the fixed weekdays above when the profile posts every day,
+    else the first, middle and last of its own posting days."""
+    if mode not in (1, 2, 3):
+        return set()
+    days = post_days(company)
+    if days == ALL_DAYS:
+        return CAROUSEL_WEEKDAYS[mode]
+    first, mid, last = days[0], days[(len(days) - 1) // 2], days[-1]
+    return set({1: [mid], 2: [first, last], 3: [first, mid, last]}[mode])
+
+
 def _split_carousel_plan(plan) -> tuple:
     """A per-day plan "__carousel__:teardown" is a carousel of that post type (set by the team for a day
     whose rotation type finds thin news); returns ("__carousel__", "teardown"). Anything else as it is, ""."""
@@ -1721,7 +1813,7 @@ def _should_post_carousel(company: dict, day: date | None = None) -> bool:
     if mode == "alt":
         last = _last_daily(company)
         return not last or last.get("post_format") != "carousel"
-    return (day or _local_today(company)).weekday() in CAROUSEL_WEEKDAYS[mode]
+    return (day or _local_today(company)).weekday() in carousel_days(company, mode)
 
 
 def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
@@ -1747,6 +1839,9 @@ def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
     out = []
     for i in range(days):
         d = start + timedelta(days=i)
+        if not posts_on(company, d):
+            out.append({"date": d.isoformat(), "post_type": "", "format": "", "planned": "", "off": True})
+            continue
         label = labels[i] if i < len(labels) else ""
         planned = sched.get(d.isoformat()) or ""
         if isinstance(planned, dict):
@@ -1767,7 +1862,7 @@ def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
             elif mode == "alt":
                 car = (not last_car) if not (i == 0 and ran_today) else last_car
             else:
-                car = bool(mode) and d.weekday() in CAROUSEL_WEEKDAYS[mode]
+                car = d.weekday() in carousel_days(company, mode)
             fmt = "carousel" if car else ("picture" if slot_fmt == "picture" else "text" if slot_fmt == "text"
                                           else ("card" if key_of.get(label) in TWEET_CARD_TYPES else "text"))
         if not (i == 0 and ran_today):
@@ -1909,7 +2004,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
     company_id = company["id"]
     is_personal = company.get("profile_type") == "personal"
     valid_types = set((PERSONAL_ROTATION if is_personal else COMPANY_ROTATION).values())
-    runs_today = _runs_today(company_id)
+    runs_today = _runs_today(company)
     local_today = _local_today(company)
 
     # A per-day plan set from the calendar takes precedence over the rotation (unless a

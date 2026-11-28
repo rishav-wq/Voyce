@@ -230,7 +230,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     except Exception:
         pass
     # With daily posting on, tomorrow's post replaces this one (_save_pending), well before the 48 hours.
-    expiry = ("If you don't approve it, it never goes out, and tomorrow's post replaces it, so stale news never goes out."
+    expiry = ("If you don't approve it, it never goes out, and your next post replaces it, so stale news never goes out."
               if company.get("active") else "Posts you don't approve expire after 48 hours, so stale news never goes out.")
     text = (f"{html.unescape(intro)}\n\n{preview}\n\n"
             + (f"{src_text}\n\n" if src_text else "")
