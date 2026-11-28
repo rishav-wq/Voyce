@@ -714,6 +714,15 @@ def startup():
         id="morning_ideas",
         replace_existing=True,
     )
+    # Tavily's monthly searches: warn the team at 90% and when they are gone (search.tavily_watch), before the
+    # 09:00 IST runs each day
+    from search import tavily_watch
+    scheduler.add_job(
+        tavily_watch,
+        trigger=CronTrigger(hour=2, minute=30, timezone="UTC"),
+        id="tavily_watch",
+        replace_existing=True,
+    )
     # Expiry warnings (LinkedIn connection, Pro pass) once a day — 13:00 UTC is
     # evening in India and morning on the US east coast.
     import notify

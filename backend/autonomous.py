@@ -2104,6 +2104,17 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             extra_angles=subject.get("search_angles") or [], **news_search_args(company),
             queries=topic_queries(company, subject["industry"]),
         )
+        if (not news_results and post_type in NEWS_LED_TYPES and not post_type_override
+                and not do_carousel and not do_diy_video):
+            # No news (the search is down, or a quiet niche): a news-led type would write "from general knowledge"
+            # and the gate would then hold every checkable fact (28 Nov 2026 audit: 3 of 5 held in one day).
+            # Step along the flow to a note-led type instead; the author's own material carries the post.
+            alt = flow_type(company, local_today, rotation_for(company), runs_today, skip=tuple(NEWS_LED_TYPES))
+            if alt and alt not in NEWS_LED_TYPES:
+                logger.info(f"[Autopilot] {company.get('id')}: no news for {post_type}, writing {alt} instead")
+                log_entry["news_fallback"] = f"{post_type}->{alt}"
+                post_type = alt
+                log_entry["post_type"] = POST_TYPE_LABELS.get(alt, alt)
         enrich_lead(news_results)   # the lead article's own text, when a Firecrawl key is set
         news_context = format_news_context(news_results)
         # What the post was built from, kept with it so the user can check it. The

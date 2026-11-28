@@ -206,6 +206,44 @@ def clean_domains(sites) -> list[str]:
     return out[:MAX_SITES]
 
 
+# Tavily's free tier is 1,000 searches a month and the key ran out on 27 Nov 2026 with nothing to say so: every
+# daily post for two days was written with no news (the 28 Nov audit). Now a quota or auth failure alerts the team
+# the first time it happens each day, and a daily poll of the usage endpoint warns at 90% before it runs out.
+def tavily_usage() -> tuple[int, int]:
+    """(used, limit) for the month from Tavily's free usage endpoint; (0, 0) when it can't be read."""
+    try:
+        r = requests.get("https://api.tavily.com/usage", headers={"Authorization": f"Bearer {TAVILY_API_KEY}"}, timeout=12)
+        a = (r.json() or {}).get("account") or {}
+        return int(a.get("plan_usage") or 0), int(a.get("plan_limit") or 0)
+    except Exception:
+        return 0, 0
+
+
+def tavily_watch() -> None:
+    """Daily: warn the team at 90% of the month's searches, and again when they are gone."""
+    if not TAVILY_API_KEY:
+        return
+    used, limit = tavily_usage()
+    if not limit or used < 0.9 * limit:
+        return
+    import notify
+    day = datetime.now(timezone.utc).date().isoformat()
+    out = used >= limit
+    notify.ops_alert(f"tavily:{'out' if out else 'low'}:{day}",
+                     "Tavily search is used up: daily posts have no news" if out else f"Tavily search at {used}/{limit} this month",
+                     (f"The Tavily key has used {used} of {limit} searches this month. "
+                      + ("Every daily post is now written without news until a new key or plan is set on Render (TAVILY_API_KEY)."
+                         if out else "At about 70 searches a day it runs out within days. Set a new key or plan on Render before it does.")))
+
+
+def _tavily_down(reason: str) -> None:
+    import notify
+    day = datetime.now(timezone.utc).date().isoformat()
+    notify.ops_alert(f"tavily:down:{day}", "Tavily search is failing: daily posts have no news",
+                     f"Tavily refused a search ({reason}). Posts are written without news until it is fixed: "
+                     "check the plan's usage and TAVILY_API_KEY on Render.")
+
+
 def _tavily(query: str, depth: str, num_results: int, **filters) -> dict:
     response = requests.post(
         "https://api.tavily.com/search",
@@ -220,6 +258,11 @@ def _tavily(query: str, depth: str, num_results: int, **filters) -> dict:
         },
         timeout=12,
     )
+    if response.status_code in (401, 403, 429, 432):   # a dead key or a used-up plan, not a bad query
+        try:
+            _tavily_down(f"HTTP {response.status_code}: {response.text[:160]}")
+        except Exception:
+            pass
     response.raise_for_status()
     return response.json()
 

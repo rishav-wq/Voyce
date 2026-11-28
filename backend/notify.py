@@ -727,6 +727,15 @@ def partner_waitlist(partner: dict, entry: dict) -> bool:
                 to=partner["waitlist_to"], partner=partner, reply_to=entry["email"])
 
 
+def ops_alert(key: str, subject: str, text: str) -> bool:
+    """Something the team must act on (a search key used up, a service down): one email per key to ADMIN_EMAILS."""
+    sent = False
+    for admin in [e.strip() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()]:
+        paras = [html.escape(p) for p in text.split(chr(10) + chr(10)) if p.strip()]
+        sent |= send("", f"ops:{key}:{admin}", "ops_alert", subject, text, _layout(subject, paras), to=admin)
+    return sent
+
+
 def partner_seat_request(partner: dict, seats: int, note: str, by: str) -> bool:
     """A partner asked Voyce for more seats: to Voyce's team (ADMIN_EMAILS)."""
     sent = False
