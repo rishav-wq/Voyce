@@ -127,20 +127,27 @@
       await clerk.load();
 
       if (clerk.user) {
-        // Already signed in — sync with backend then redirect
-        let dest = _next || "/tool";
-        try {
-          const token = await clerk.session.getToken();
-          const res   = await fetch("/auth/me", { headers: { "x-token": token } });
-          if (res.ok) {
-            const user = await res.json();
-            localStorage.setItem("cm_user", JSON.stringify(user));
-            if (window.vIdentify) vIdentify(JSON.parse(localStorage.getItem("cm_user") || "null"));
-            if (window.vMetaEvents) vMetaEvents(JSON.parse(localStorage.getItem("cm_user") || "null"));
-            if (user.needs_onboarding) dest = "/onboarding";
-            if (window.partnerGate && await partnerGate(user)) return;   // a partner's address: seats by invite
-          }
-        } catch (_) {}
+        // Already signed in — sync with backend then redirect. Google sign-up comes back here signed in, and a
+        // brand-new account's first /auth/me can fail or lag while the account is made: it used to fall through to
+        // /tool, which showed Write for a moment and then bounced to onboarding (28 Nov 2026). Now /auth/me is tried
+        // three times, and the sign-up page's own fallback is onboarding, not Write.
+        let dest = location.pathname === "/signup" ? "/onboarding" : (_next || "/tool");
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const token = await clerk.session.getToken();
+            const res   = await fetch("/auth/me", { headers: { "x-token": token } });
+            if (res.ok) {
+              const user = await res.json();
+              localStorage.setItem("cm_user", JSON.stringify(user));
+              if (window.vIdentify) vIdentify(JSON.parse(localStorage.getItem("cm_user") || "null"));
+              if (window.vMetaEvents) vMetaEvents(JSON.parse(localStorage.getItem("cm_user") || "null"));
+              dest = user.needs_onboarding ? "/onboarding" : (_next || "/tool");
+              if (window.partnerGate && await partnerGate(user)) return;   // a partner's address: seats by invite
+              break;
+            }
+          } catch (_) {}
+          await new Promise((r) => setTimeout(r, 700));
+        }
         window.location.href = dest;
         return;
       }

@@ -12,7 +12,8 @@
   const CSS = `
   .tour-link .tl-short{display:none}
   @media (max-width:600px){.tour-link .tl-long{display:none}.tour-link .tl-short{display:inline}}
-  #tour-modal{display:none;position:fixed;inset:0;z-index:10001;background:rgba(16,20,30,.55);align-items:center;justify-content:center;padding:16px}
+  #tour-modal{display:none;position:fixed;inset:0;z-index:10001;background:rgba(16,20,30,.55);align-items:center;justify-content:center;padding:16px;transition:background .4s,backdrop-filter .4s}
+  #tour-modal.playing{background:rgba(16,20,30,.72);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
   #tour-modal .tm-card{background:#fff;border-radius:18px;width:min(940px,100%);max-height:94vh;overflow:auto;box-shadow:0 24px 70px rgba(16,24,40,.28);position:relative}
   #tour-modal .tm-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 22px 12px}
   #tour-modal .tm-head h2{margin:0;font-size:21px;font-weight:700;color:#16181d;letter-spacing:-.01em}
@@ -57,8 +58,10 @@
     const w = document.createElement("div"); w.innerHTML = HTML.trim(); document.body.appendChild(w.firstElementChild);
     const v = document.getElementById("tm-video");
     let played = false;
-    v.addEventListener("play", () => { if (!played) { played = true; _track("tour_played"); } });
-    v.addEventListener("ended", () => _track("tour_completed"));
+    const m = document.getElementById("tour-modal");
+    v.addEventListener("play", () => { m.classList.add("playing"); if (!played) { played = true; _track("tour_played"); } });   // the page behind blurs while it plays
+    v.addEventListener("pause", () => m.classList.remove("playing"));
+    v.addEventListener("ended", () => { m.classList.remove("playing"); _track("tour_completed"); });
     v.addEventListener("timeupdate", () => {   // the chapter playing is the one lit
       let on = 0; CHAPTERS.forEach(([, s], i) => { if (v.currentTime >= s - 0.05) on = i; });
       document.querySelectorAll("#tm-ch button").forEach((b, i) => b.classList.toggle("on", i === on));

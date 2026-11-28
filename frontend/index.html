@@ -932,6 +932,11 @@
   <script src="/analytics.js" async></script>
 </head>
 <body>
+<script>
+  // A new account goes to onboarding before this page paints, not after it loads (28 Nov 2026).
+  try { var _u0 = JSON.parse(localStorage.getItem("cm_user") || "null");
+    if (_u0 && _u0.needs_onboarding && !localStorage.getItem("cm_profile_id")) location.replace("/onboarding"); } catch (e) {}
+</script>
 
   <div id="toast"></div>
 
@@ -1500,7 +1505,7 @@
 
   <script src="/static/app.js?v=44"></script>
   <script src="/static/upgrade.js?v=3"></script>
-  <script src="/static/tour.js?v=1"></script>
+  <script src="/static/tour.js?v=2"></script>
   <script
     async
     crossorigin="anonymous"
