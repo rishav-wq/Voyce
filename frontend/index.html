@@ -993,6 +993,10 @@
         <span id="li-pill-text">LinkedIn</span>
       </button>
       <span class="side-user" id="user-tag"></span>
+      <a class="side-item tour-link" onclick="openTour()" style="padding:8px 12px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z" fill="currentColor" stroke="none"/></svg>
+        <span class="tl-long">How Voyce works</span><span class="tl-short">Tour</span>
+      </a>
       <a class="side-item" onclick="doAppLogout()" style="padding:8px 12px;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
         <span>Sign out</span>
@@ -1495,7 +1499,8 @@
   </div>
 
   <script src="/static/app.js?v=44"></script>
-  <script src="/static/upgrade.js?v=2"></script>
+  <script src="/static/upgrade.js?v=3"></script>
+  <script src="/static/tour.js?v=1"></script>
   <script
     async
     crossorigin="anonymous"

@@ -8,12 +8,12 @@
       <button onclick="closeUpgradeModal()" aria-label="Close" style="position:absolute;top:14px;right:18px;background:none;border:none;font-size:20px;color:#aaa;cursor:pointer;">✕</button>
       <div style="text-align:center;margin-bottom:24px;">
         <div style="font-size:13px;font-weight:700;color:#24365e;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Pro Plan</div>
-        <div style="font-size:48px;font-weight:900;line-height:1;color:#16181d;"><sup id="upgrade-currency" style="font-size:22px;vertical-align:top;margin-top:10px;display:inline-block;">₹</sup><span id="upgrade-price">4,699</span></div>
-        <div id="upgrade-sub" style="font-size:13px;color:#6b7280;margin-top:4px;">That's $49 · a 30-day pass · no auto-charge</div>
+        <div style="font-size:48px;font-weight:900;line-height:1;color:#16181d;"><sup id="upgrade-currency" style="font-size:22px;vertical-align:top;margin-top:10px;display:inline-block;"></sup><span id="upgrade-price">&nbsp;</span></div>
+        <div id="upgrade-sub" style="font-size:13px;color:#6b7280;margin-top:4px;">&nbsp;</div>
       </div>
       <ul style="list-style:none;margin:0 0 28px;padding:0;">
         <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-gens"><strong>Unlimited</strong> generations</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-ai"><strong>40 AI pictures</strong> per pass · image cards unlimited</span></li>
+        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-ai"><strong>40 AI pictures</strong> a month · image cards unlimited</span></li>
         <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span><strong>A post every morning</strong>, ready for you to approve</span></li>
         <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-profiles">Up to <strong>3 profiles</strong>, each can post to its own LinkedIn</span></li>
         <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span>Carousels in your daily posts</span></li>
@@ -21,7 +21,7 @@
         <li style="padding:8px 0;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span>Every daily post logged with its source</span></li>
       </ul>
       <button id="upgrade-pay-btn" onclick="startUpgradePayment()" style="display:block;width:100%;padding:14px;background:#24365e;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;text-align:center;cursor:pointer;transition:background 0.15s;" onmouseover="this.style.background='#1c2b4d'" onmouseout="this.style.background='#24365e'">
-        Upgrade now — pay securely →
+        Start Pro with autopay →
       </button>
       <div style="text-align:center;font-size:12px;color:#aaa;margin-top:12px;">Secured by Razorpay · Pro activates instantly · <a href="mailto:hello@voyce.co.in?subject=Upgrade to Voyce Pro" style="color:#24365e;">need help?</a></div>
       <div style="text-align:center;font-size:12px;color:#aaa;margin-top:6px;">
@@ -85,8 +85,8 @@
         const inIndia = _payConfig.region === "IN";
         const sub = document.getElementById("upgrade-sub");
         if (sub) sub.textContent = inIndia
-          ? "Founding India price · a 30-day pass · no auto-charge"
-          : "That's $49 · a 30-day pass · no auto-charge";
+          ? "a month · founding India price · UPI Autopay or card · cancel anytime"
+          : "That's $49 a month · renews monthly by card · cancel anytime";
         const prof = document.getElementById("upgrade-profiles");
         if (prof) prof.innerHTML = inIndia
           ? "<strong>1 profile</strong> on daily posting · 3 profiles in all"
@@ -95,10 +95,10 @@
         if (drafts) drafts.innerHTML = inIndia ? "Previews and idea lists come out of the " + (_payConfig.pass_generations || 60) : "<strong>Unlimited</strong> previews and idea lists";
         const gens = document.getElementById("upgrade-gens");
         if (gens) gens.innerHTML = inIndia
-          ? "<strong>" + (_payConfig.pass_generations || 60) + " generations</strong> per pass (daily posts included)"
+          ? "<strong>" + (_payConfig.pass_generations || 60) + " generations</strong> a month (daily posts included)"
           : "<strong>Unlimited</strong> generations";
         const ai = document.getElementById("upgrade-ai");
-        if (ai) ai.innerHTML = "<strong>" + (_payConfig.pass_ai_pictures || (inIndia ? 10 : 40)) + " AI pictures</strong> per pass · image cards unlimited";
+        if (ai) ai.innerHTML = "<strong>" + (_payConfig.pass_ai_pictures || (inIndia ? 10 : 40)) + " AI pictures</strong> a month · image cards unlimited";
       }
     } catch (_) {}
     return _payConfig;
@@ -126,17 +126,16 @@
     btn.textContent = "Starting secure checkout…";
     try {
       await loadRazorpayScript();
-      const res = await fetch("/payments/create-order", { method: "POST", headers: { "x-token": getToken() } });
+      // Pro is sold on autopay (086fd8c): a monthly subscription, the same checkout as Settings.
+      const res = await fetch("/payments/create-subscription", { method: "POST", headers: { "x-token": getToken() } });
       if (!res.ok) throw new Error((await res.json()).detail || "Could not start payment");
-      const order = await res.json();
+      const sub = await res.json();
 
       const rzp = new Razorpay({
-        key: order.key_id,
-        order_id: order.order_id,
-        amount: order.amount,
-        currency: order.currency,
+        key: sub.key_id,
+        subscription_id: sub.subscription_id,
         name: "Voyce",
-        description: "Voyce Pro — 1 month",
+        description: "Voyce Pro · monthly, cancel anytime",
         theme: { color: "#24365e" },
         handler: async (response) => {
           try {
@@ -144,13 +143,13 @@
               method: "POST",
               headers: { "Content-Type": "application/json", "x-token": getToken() },
               body: JSON.stringify({
-                razorpay_order_id: response.razorpay_order_id,
+                razorpay_subscription_id: response.razorpay_subscription_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
               }),
             });
             if (!vres.ok) throw new Error("verification failed");
-            _toast("🎉 Welcome to Voyce Pro! Your 30-day pass is on.", "success");
+            _toast("🎉 Welcome to Voyce Pro! Autopay is on, and you can turn it off any time in Settings.", "success");
             window.closeUpgradeModal();
             _refreshPlan();
           } catch (_) {
@@ -165,7 +164,7 @@
       _toast("Error: " + err.message, "error");
     } finally {
       btn.disabled = false;
-      btn.textContent = "Upgrade now — pay securely →";
+      btn.textContent = "Start Pro with autopay →";
     }
   };
 

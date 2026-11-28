@@ -195,6 +195,7 @@
   <script>
     let _clerkToken = "";
     let _profileId = "", _topic = "", _hasVoice = false, _voiceCount = 0, _liConnected = false, _afterConnect = null;
+    let _adviceText = "", _builtOnAdvice = false;   // the advice they saved, and whether the post on screen was built on it
     const ADVICE_Q = "What advice do you find yourself repeating to clients?";
 
     async function _refreshToken() {
@@ -386,7 +387,9 @@
         _voiceCount = (profile.linkedin_top_posts || []).length; _hasVoice = !!_voiceCount;
         localStorage.setItem("cm_profile_id", _profileId);
         await _saveAdvice();   // before the first post, so the post is built around it
-        const post = await _writeFirst();
+        // A How-To uses the advice note; the weekday's type may be news-led, and those skip notes (audit 28 Nov).
+        const post = await _writeFirst(_adviceText ? "how_to" : "");
+        _builtOnAdvice = !!(post && _adviceText);
         if (!post) {
           // Couldn't write it here: the composer still opens with the topic filled in.
           localStorage.setItem("cm_seed_topic", topic);
@@ -425,7 +428,7 @@
           method: "POST", headers: { "Content-Type": "application/json", "x-token": getToken() },
           body: JSON.stringify({ active: true, approval_mode: true }),
         });
-        if (r.status === 402 || r.status === 403) { window.location.href = "/setup#profiles"; return; }
+        if (r.status === 402 || r.status === 403) { _armNeedsPro(a, note); return; }
         if (!r.ok) throw new Error("toggle failed");
         if (window.vTrack) vTrack("daily_posting_armed_onboarding");
         if (a) a.textContent = "On ✓ — your first draft comes tomorrow morning";
@@ -434,6 +437,14 @@
         if (a) { a.textContent = "Email me a draft every morning"; a.style.pointerEvents = ""; }
         window.location.href = "/setup#profiles";
       }
+    }
+
+    // Free plan (audit 28 Nov): the switch is Pro, so the link becomes the way to Pro and the note says what it gets them.
+    // It used to send them to Settings with no message, at the moment they were most ready.
+    function _armNeedsPro(a, note) {
+      if (window.vTrack) vTrack("daily_posting_needs_pro_onboarding");
+      if (a) { a.textContent = "See Pro →"; a.href = "/setup#upgrade"; a.onclick = null; a.style.pointerEvents = ""; }
+      if (note) note.textContent = "Morning drafts come with Pro. Each day Voyce emails you one draft to approve, change or skip. The post you just made stays yours either way.";
     }
 
     // Skip sticks: Write and Queue would otherwise send a profile-less account back here.
@@ -447,9 +458,10 @@
     }
 
     // The real daily pipeline (this week's news + the voice), without posting.
-    async function _writeFirst() {
+    async function _writeFirst(postType = "") {
       try {
-        const r = await fetch(`/companies/${encodeURIComponent(_profileId)}/preview`,
+        const q = postType ? `?post_type=${encodeURIComponent(postType)}` : "";
+        const r = await fetch(`/companies/${encodeURIComponent(_profileId)}/preview${q}`,
                               { method: "POST", headers: { "x-token": getToken() } });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) return "";   // the caller falls back to the composer
@@ -463,10 +475,11 @@
       const text = (document.getElementById("ob-advice")?.value || "").trim();
       if (!text || !_profileId) return;
       try {
-        await fetch(`/companies/${encodeURIComponent(_profileId)}/notes`, {
+        const r = await fetch(`/companies/${encodeURIComponent(_profileId)}/notes`, {
           method: "POST", headers: { "Content-Type": "application/json", "x-token": getToken() },
           body: JSON.stringify({ text, kind: "process", source: "added", question: ADVICE_Q }),
         });
+        if (r.ok) _adviceText = text;
       } catch (_) {}
     }
 
@@ -516,7 +529,8 @@
       _keepDraft(post, true);
       const sub = document.getElementById("ob-first-sub");
       const voice = _hasVoice ? `, in the voice from your ${_voiceCount > 1 ? _voiceCount + " posts" : "post"}.` : ".";
-      sub.textContent = `Written from this week's news on ${_topic}` + voice;
+      const adv = _adviceText.length > 70 ? _adviceText.slice(0, 70).replace(/\s+\S*$/, "") + "…" : _adviceText;
+      sub.textContent = (_builtOnAdvice ? `Built around your advice: “${adv}”` : `Written from this week's news on ${_topic}`) + voice;
       _firstError("");
       _postBtn(false);
       const g = await _genInfo();
@@ -613,7 +627,8 @@
       btn.disabled = true; btn.textContent = "Writing another…";
       document.getElementById("ob-loading-title").textContent = "Writing another angle…";
       startObProgress();
-      const post = await _writeFirst();
+      const post = await _writeFirst();   // another angle: the day's own type
+      if (post) _builtOnAdvice = false;
       stopObProgress();
       btn.disabled = false; btn.textContent = btn.dataset.label || "Try another angle";
       if (post) { _showFirst(post); return; }
