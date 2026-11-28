@@ -595,7 +595,9 @@ def _scheduled_run(company: dict):
         return
     # Five drafts in a row with no tap: pause rather than keep writing into the void (28 Nov 2026; one user had
     # 34 drafts and 0 approvals). Daily posting goes off with a reason the card shows; one email says so.
-    if company.get("approval_mode") and unanswered_streak(cid) >= UNANSWERED_PAUSE:
+    # Not for a partner's seats: those clients are the partner's to follow up, not ours to switch off (28 Nov 2026).
+    if (company.get("approval_mode") and not company.get("partner_id")
+            and unanswered_streak(cid) >= UNANSWERED_PAUSE):
         toggle_company(cid, False)
         db.companies.update_one({"id": cid}, {"$set": {"paused_reason": "unanswered", "paused_at": datetime.now().isoformat()}})
         try:
