@@ -183,10 +183,10 @@
         <p class="ob-sub">That's the whole loop: Voyce writes from the news in your niche, you OK it, it posts.</p>
         <a class="submit-btn" id="ob-view-link" href="#" target="_blank" rel="noopener" style="display:block;text-decoration:none;">View it on LinkedIn ↗</a>
         <div class="ob-row">
-          <a href="/setup#profiles">Get one every day</a>
+          <a href="#" id="ob-arm" onclick="armDaily(event)">Email me a draft every morning</a>
           <a href="/setup">Go to Voyce</a>
         </div>
-        <p class="ob-note" id="ob-done-note">Daily posting writes one post a day at your time and emails it to you to approve (Pro).</p>
+        <p class="ob-note" id="ob-done-note">Daily posting writes one post a day at your time and emails it to you to approve. Nothing posts until you tap Approve.</p>
       </div>
 
     </div>
@@ -411,6 +411,29 @@
       const b = document.getElementById("ob-btn");
       b.disabled = busy;
       b.innerHTML = busy ? '<span class="btn-spin"></span>Writing your first post…' : "Write my first post →";
+    }
+
+    // Daily posting from the done screen (28 Nov 2026): the approval funnel used to start only for people who found
+    // the switch in Settings. Approval mode is set in the same call; a free account is sent to the plan page.
+    async function armDaily(ev) {
+      if (ev) ev.preventDefault();
+      const a = document.getElementById("ob-arm"), note = document.getElementById("ob-done-note");
+      if (!_profileId) { window.location.href = "/setup#profiles"; return; }
+      if (a) { a.textContent = "Switching on…"; a.style.pointerEvents = "none"; }
+      try {
+        const r = await fetch(`/companies/${encodeURIComponent(_profileId)}/toggle`, {
+          method: "POST", headers: { "Content-Type": "application/json", "x-token": getToken() },
+          body: JSON.stringify({ active: true, approval_mode: true }),
+        });
+        if (r.status === 402 || r.status === 403) { window.location.href = "/setup#profiles"; return; }
+        if (!r.ok) throw new Error("toggle failed");
+        if (window.vTrack) vTrack("daily_posting_armed_onboarding");
+        if (a) a.textContent = "On ✓ — your first draft comes tomorrow morning";
+        if (note) note.textContent = "Each morning Voyce emails you one draft. Approve it, change it, or skip it. The days and the time are in Settings.";
+      } catch (_) {
+        if (a) { a.textContent = "Email me a draft every morning"; a.style.pointerEvents = ""; }
+        window.location.href = "/setup#profiles";
+      }
     }
 
     // Skip sticks: Write and Queue would otherwise send a profile-less account back here.

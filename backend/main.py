@@ -568,9 +568,46 @@ def _with_profile_context(profile: dict | None, raw_text: str, limit: int | None
 def _scheduled_run(company: dict):
     """A scheduled daily post, run at most once per profile per local day across
     every server instance (see autonomous.claim_scheduled_run)."""
-    from autonomous import claim_scheduled_run, finish_scheduled_run, posts_on, _local_today
-    if not posts_on(company, _local_today(company)):
-        logging.info(f"[Cron] {company.get('id')} does not post today — skipping")
+    from autonomous import (claim_scheduled_run, finish_scheduled_run, posts_on, _local_today, held_by_day,
+                            posted_recently, unanswered_streak, UNANSWERED_PAUSE, _append_log)
+    from zoneinfo import ZoneInfo
+    cid = company.get("id", "")
+    today = _local_today(company)
+    if not posts_on(company, today):
+        logging.info(f"[Cron] {cid} does not post today — skipping")
+        return
+    if today.isoformat() in held_by_day(company):
+        logging.info(f"[Cron] {cid}: a held draft covers today — skipping")
+        return
+    # A late approval of yesterday's draft, or a Write now this morning, and the day's run would make a second
+    # post the same day (the "Voyce floods LinkedIn" fear, 2 Nov 2026). One a day: the run is skipped and says so.
+    recent = posted_recently(cid, 20)
+    if recent:
+        try:
+            when = datetime.fromisoformat(recent["timestamp"]).astimezone(ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ))
+            ago = f"at {when.strftime('%H:%M')} today" if when.date() == today else f"at {when.strftime('%H:%M')} yesterday"
+        except Exception:
+            ago = "a few hours ago"
+        logging.info(f"[Cron] {cid}: a post went out {ago} — skipping today's draft")
+        _append_log({"company_id": cid, "company_name": company.get("name", ""), "product_name": company.get("product_name", ""),
+                     "post_type": "", "post_format": "text", "timestamp": datetime.now().isoformat(), "status": "skipped",
+                     "post_text": "", "error": f"A post went out {ago}, so Voyce didn't write a second one for today."})
+        return
+    # Five drafts in a row with no tap: pause rather than keep writing into the void (28 Nov 2026; one user had
+    # 34 drafts and 0 approvals). Daily posting goes off with a reason the card shows; one email says so.
+    if company.get("approval_mode") and unanswered_streak(cid) >= UNANSWERED_PAUSE:
+        toggle_company(cid, False)
+        db.companies.update_one({"id": cid}, {"$set": {"paused_reason": "unanswered", "paused_at": datetime.now().isoformat()}})
+        try:
+            scheduler.remove_job(f"auto_{cid}")
+        except Exception:
+            pass
+        logging.info(f"[Cron] {cid}: {UNANSWERED_PAUSE} drafts unanswered — daily posting paused")
+        try:
+            import notify
+            notify.autopilot_paused(company, reason="unanswered")
+        except Exception:
+            logging.exception("[Cron] paused email failed")
         return
     key = claim_scheduled_run(company)
     if not key:
@@ -682,6 +719,14 @@ def startup():
         notify.sweep_expiries,
         trigger=CronTrigger(hour=13, minute=0, timezone="UTC"),
         id="notify_expiries",
+        replace_existing=True,
+    )
+    # Drafts kept for a later day go out at that day's post time (autonomous.release_held_posts)
+    from autonomous import release_held_posts
+    scheduler.add_job(
+        release_held_posts,
+        trigger=CronTrigger(minute="*/5"),
+        id="release_held",
         replace_existing=True,
     )
     # A held post gets one reminder ~12 hours before it expires unseen.
@@ -2604,7 +2649,7 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
         fields = {"approval_mode": approval}
         if not approval:
             fields["auto_post_consent_at"] = datetime.now().isoformat()
-        db.companies.update_one({"id": company_id}, {"$set": fields})
+        db.companies.update_one({"id": company_id}, {"$set": fields, "$unset": {"paused_reason": "", "paused_at": ""}})
     toggle_company(company_id, request.active)
     analytics.capture(user["id"], "daily_posting_enabled" if request.active else "daily_posting_disabled",
                       {"approval_mode": bool(request.approval_mode is not False)})
@@ -2706,13 +2751,22 @@ def pending_posts(x_token: str = Header(None)):
 
 class ApproveRequest(BaseModel):
     text: str = ""       # caption edited in the queue; empty means publish as generated
+    publish_on: str = ""  # a later posting day (profile-local date) to keep it for; empty posts now
 
 
 @app.post("/pending/{pending_id}/approve")
 def approve_pending(pending_id: str, request: ApproveRequest | None = None,
                     x_token: str = Header(None)):
     user = _require_user(x_token)
-    from autonomous import approve_pending_post
+    from autonomous import approve_pending_post, hold_pending_post
+    if request and request.publish_on:
+        result = hold_pending_post(pending_id, user["id"], request.publish_on[:10], edited_text=request.text)
+        if result.get("error") == "bad_day":
+            raise HTTPException(status_code=400, detail="Pick one of the next days you post on.")
+        if result.get("error"):
+            raise HTTPException(status_code=404, detail="That post is no longer pending.")
+        analytics.capture(user["id"], "post_held", {"via": "app", "edited": bool(request.text)})
+        return result
     # Drafts are written before LinkedIn is connected (a partner's client), so say so instead of "try again"
     pend = db.pending_posts.find_one({"id": pending_id, "user_id": user["id"], "status": "pending"},
                                      {"_id": 0, "company_id": 1, "format": 1})
@@ -2734,6 +2788,19 @@ def approve_pending(pending_id: str, request: ApproveRequest | None = None,
         raise HTTPException(status_code=404, detail="That post is no longer pending.")
     analytics.capture(user["id"], "post_approved", {"via": "app", "edited": bool(request and request.text)})
     return result
+
+
+@app.post("/pending/{pending_id}/unhold")
+def unhold_pending(pending_id: str, x_token: str = Header(None)):
+    """A draft kept for a later day, back to waiting: "Post it now instead" approves it straight after."""
+    user = _require_user(x_token)
+    r = db.pending_posts.update_one({"id": pending_id, "user_id": user["id"], "status": "held"},
+                                    {"$set": {"status": "pending"}, "$unset": {"publish_on": "", "held_at": ""}})
+    if not r.modified_count:
+        raise HTTPException(status_code=404, detail="That post is not on hold.")
+    db.post_log.update_many({"pending_id": pending_id, "status": "held"},
+                            {"$set": {"status": "pending_approval"}, "$unset": {"publish_on": ""}})
+    return {"status": "pending"}
 
 
 _APPROVE_DONE = {
@@ -2811,8 +2878,15 @@ def approve_page(token: str, request: Request):
                               'Your queue in Voyce has everything waiting for you.</p>'
                               f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup", primary=True)}</p>')
     status = pend.get("status")
-    if status == "pending" and is_expired(pend):
+    if status == "pending" and is_expired(pend) and not pend.get("publish_on"):
         status = "expired"
+    if status == "held":
+        return _approve_shell("Kept for later ✓", f'<p style="color:#444;line-height:1.6;">It goes out on '
+                              f'<b>{html_escape(_day_label(pend.get("publish_on", "")))}</b> at your usual time. Nothing new is '
+                              'written for that day.</p>'
+                              + (f'<div style="margin:14px 0 0;">{_btn("Skip it instead", form_action=f"/approve/{token}/skip")}</div>'
+                                 if not partners.current() else "")
+                              + f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup")}</p>')
     if status != "pending":
         title, msg = _APPROVE_DONE.get(status, ("Nothing to do here", "This post is no longer waiting."))
         live = ""
@@ -2838,9 +2912,18 @@ def approve_page(token: str, request: Request):
     elif pend.get("format") == "carousel":
         slides = (f'<p style="margin:14px 0 4px;"><a href="/approve/{html_escape(token)}/slides.pdf" '
                   'style="color:#24365e;font-weight:600;">View the slides (PDF)</a></p>')
-    # With daily posting on, tomorrow's post replaces this one well before it expires, as the email says
-    daily = bool((db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0, "active": 1}) or {}).get("active"))
+    # With daily posting on, the next post replaces this one well before it expires, as the email says
+    company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
+    daily = bool(company.get("active"))
     when = "replaced by your next post" if daily else f"expires in {hours} h"
+    from autonomous import hold_days
+    days = hold_days(company) if company and not partners.current() else []
+    day_pick = ("" if not days else
+                '<p style="font-size:13.5px;color:#3f4554;margin:18px 0 0;line-height:1.5;">Post it '
+                '<select name="publish_on" form="approve-form" style="font:inherit;font-size:13.5px;padding:6px 8px;'
+                'border:1.5px solid #d3d8e0;border-radius:8px;background:#fff;"><option value="">now</option>'
+                + "".join(f'<option value="{html_escape(d["date"])}">on {html_escape(d["label"])}</option>' for d in days)
+                + '</select> <span style="color:#6b7280;">— a later day keeps it until then, at your usual time.</span></p>')
     inner = (f'<p style="font-size:13.5px;color:#6b7280;margin:0;">{html_escape(pend.get("company_name") or "")} · '
              f'{html_escape(pend.get("post_type") or "")} · {fmt} · <b style="color:#b45309;">{when}</b></p>'
              + ("" if partners.current() else
@@ -2852,6 +2935,7 @@ def approve_page(token: str, request: Request):
                 if partners.current() else _edit_box(pend))
              + _style_box(pend, token)
              + ("" if partners.current() else _picture_box(pend, token))
+             + day_pick
              + (_partner_approve_actions() if partners.current() else
                 f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 0;">'
                 f'{_btn("Approve & post to LinkedIn", primary=True, form_action=f"/approve/{token}", form_id="approve-form")}'
@@ -2861,6 +2945,13 @@ def approve_page(token: str, request: Request):
                 'LinkedIn account connected to this profile. This link is just for you, so don\'t forward the email.</p>'
                 + _question_box(pend, token)))
     return _approve_shell("Ready for your OK", inner)
+
+
+def _day_label(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).strftime("%A %d %B")
+    except Exception:
+        return iso
 
 
 def _edit_box(pend: dict) -> str:
@@ -3271,14 +3362,19 @@ def use_today_signed_in(company_id: str, note_id: str, x_token: str = Header(Non
 
 
 @app.post("/approve/{token}")
-def approve_from_link(token: str, request: Request, text: str = Form("")):
+def approve_from_link(token: str, request: Request, text: str = Form(""), publish_on: str = Form("")):
     """text: the review page's editable box (26 Nov 2026). approve_pending_post swaps it in only when it differs
-    from what was generated, so an untouched box changes nothing."""
+    from what was generated, so an untouched box changes nothing. publish_on: a later posting day to keep it for."""
     _rate_limit(f"approvelink:{_client_ip(request)}", 10)
-    from autonomous import approve_pending_post
+    from autonomous import approve_pending_post, hold_pending_post
     pend = _pending_by_token(token)
     if not pend or pend.get("status") != "pending" or partners.current():
         return approve_page(token, request)   # a partner's client approves signed in (_partner_approve_actions)
+    if publish_on:
+        result = hold_pending_post(pend["id"], pend["user_id"], publish_on[:10], edited_text=(text or "").strip()[:6000])
+        if not result.get("error"):
+            analytics.capture(pend["user_id"], "post_held", {"via": "email", "post_type": pend.get("post_type", "")})
+        return approve_page(token, request)
     try:
         result = approve_pending_post(pend["id"], pend["user_id"], edited_text=(text or "").strip()[:6000])
     except Exception as e:
@@ -3305,7 +3401,7 @@ def skip_from_link(token: str, request: Request):
     _rate_limit(f"approvelink:{_client_ip(request)}", 10)
     from autonomous import discard_pending_post
     pend = _pending_by_token(token)
-    if pend and pend.get("status") == "pending" and not partners.current():   # signed in on a partner's address
+    if pend and pend.get("status") in ("pending", "held") and not partners.current():   # signed in on a partner's address
         discard_pending_post(pend["id"], pend["user_id"])
         analytics.capture(pend["user_id"], "post_skipped", {"via": "email"})
     return approve_page(token, request)

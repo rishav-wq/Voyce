@@ -1676,7 +1676,7 @@
               </div>
               </details>
             ` : `
-              <div style="font-size:11.5px;color:#98a0ae;margin:6px 0 0 46px;line-height:1.45;">Off — Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.${_isFreePlan() ? ` <span style="color:#a7aebb;">(Pro)</span>` : ""}</div>
+              <div style="font-size:11.5px;color:#98a0ae;margin:6px 0 0 46px;line-height:1.45;">${p.paused_reason === "unanswered" ? "Paused: five drafts went out without an approve or a skip. Turn it on when you're ready. " : "Off — "}Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.${_isFreePlan() ? ` <span style="color:#a7aebb;">(Pro)</span>` : ""}</div>
             `}
             ${_tzNudge(p)}
           </div>
@@ -2788,12 +2788,22 @@
             <div style="font-size:11.5px;font-weight:600;color:#5b6270;margin-bottom:6px;">🎬 Your video-generation prompt <span style="font-weight:400;color:#98a0ae;">— paste into your AI video tool (Sora, Veo, Runway…), or Claude for a storyboard</span></div>
             <div id="diy-prompt-${p.id}" style="white-space:pre-wrap;font-size:12.5px;color:#555;line-height:1.5;max-height:140px;overflow-y:auto;">${_escHtml(p.gen_prompt || "")}</div>
           </div>` : "";
-        const actions = isDiy ? `
+        const isHeld = p.status === "held";
+        const holdPick = (p.hold_days || []).length ? `
+            <label style="font-size:12.5px;color:#5b6270;display:inline-flex;align-items:center;gap:6px;">Post it
+              <select id="hold-${p.id}" aria-label="When to post it" style="font:inherit;font-size:12.5px;padding:5px 7px;border:1.5px solid #d3d8e0;border-radius:8px;background:#fff;">
+                <option value="">now</option>${p.hold_days.map(d => `<option value="${_escHtml(d.date)}">on ${_escHtml(d.label)}</option>`).join("")}
+              </select></label>` : "";
+        const actions = isHeld ? `
+            <span class="up-pick" style="align-self:center;">Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}</span>
+            <button class="act-btn" onclick="approvePending('${p.id}', this)">Post it now instead</button>
+            <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>` : isDiy ? `
             <button class="act-btn" onclick="copyPendingText('${p.id}', 'caption', this)">📋 Copy caption</button>
             <button class="act-btn" onclick="copyPendingText('${p.id}', 'prompt', this)">📋 Copy video prompt</button>
             <button class="act-btn primary" onclick="approvePending('${p.id}', this, true)">✓ I posted it</button>
             <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>` : `
             <button class="act-btn primary" onclick="approvePending('${p.id}', this)">✓ Approve &amp; post</button>
+            ${holdPick}
             <button class="act-btn" id="pic-btn-${p.id}" onclick="openDraftPicture('${p.id}')">${(p.format === "tweet_card" || p.format === "carousel") ? "Change picture" : "Add a picture"}</button>
             <button class="act-btn" id="style-btn-${p.id}" onclick="toggleDraftStyles('${p.id}')" aria-expanded="false">${p.style ? "Style: " + _escHtml(p.style) : "Change the tone or hook"}</button>
             <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>`;
@@ -2857,7 +2867,11 @@
       return isNaN(d) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
     }
     function _expiresChip(p) {
-      if (!p.expires_at || p.format === "diy_video") return "";
+      if (!p.expires_at || p.format === "diy_video" || p.status === "held") return "";
+      // With daily posting on, the next draft replaces this one well before the 48 hours (the email says so too;
+      // the chip used to promise two days).
+      const prof = (currentProfiles || []).find(x => x.id === p.company_id);
+      if (prof && prof.active) return `<span class="pend-exp" title="Approve, keep it for a day, or skip it before the next draft arrives">Replaced by the next draft unless approved</span>`;
       const h = Math.floor((new Date(p.expires_at) - Date.now()) / 36e5);
       return `<span class="pend-exp${h < 6 ? " soon" : ""}" title="Posts you don't approve expire, so stale news never goes out">${h < 1 ? "Expires within the hour" : `Expires in ${h} h`}</span>`;
     }
@@ -2889,9 +2903,21 @@
       }
     }
 
+    function _holdLabel(iso) {
+      try { return new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); }
+      catch (_) { return iso || ""; }
+    }
     async function approvePending(id, btn, isDiy) {
       const restore = btn ? btn.textContent : "";
-      if (btn) { btn.disabled = true; btn.textContent = isDiy ? "Recording…" : "Posting…"; }
+      const pick = document.getElementById(`hold-${id}`);
+      let publishOn = pick ? pick.value : "";
+      const was = (window._pendingById || {})[id] || {};
+      if (was.status === "held") {   // "Post it now instead": the draft is held, so it is reopened first
+        const r0 = await fetch(`/pending/${id}/unhold`, { method: "POST", headers: { "x-token": getToken() } });
+        if (!r0.ok) { toast("Couldn't reopen it. Try again.", "warn"); return; }
+        publishOn = "";
+      }
+      if (btn) { btn.disabled = true; btn.textContent = isDiy ? "Recording…" : publishOn ? "Keeping…" : "Posting…"; }
       try {
         // Send whatever is in the (editable) caption box — the backend only swaps it
         // in when it actually differs from what was generated.
@@ -2899,9 +2925,14 @@
         const res = await fetch(`/pending/${id}/approve`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-token": getToken() },
-          body: JSON.stringify({ text: box ? box.innerText.trim() : "" }),
+          body: JSON.stringify({ text: box ? box.innerText.trim() : "", publish_on: publishOn }),
         });
         const data = await res.json().catch(() => ({}));
+        if (res.ok && data.status === "held") {
+          toast(`Kept for ${data.label || _holdLabel(data.publish_on)}. It posts that day at your usual time.`, "success");
+          loadPending(); loadLog(); loadProfiles();
+          return;
+        }
         if (res.status === 410) { toast(data.detail || "This post expired, so it won't go out.", "warn"); loadPending(); loadLog(); return; }
         if (res.status === 409 && String(data.detail || "").startsWith("LINKEDIN_NEEDED:")) {
           toast(data.detail.slice("LINKEDIN_NEEDED:".length).trim(), "warn");
@@ -3077,6 +3108,7 @@
     const _DAY_DONE = {
       posted: ["Posted ✓", "ok"], dry_run_fired: ["Test run", "muted"], pending_approval: ["Waiting for you", "wait"],
       expired: ["Not approved", "muted"], discarded: ["Skipped", "muted"], superseded: ["Replaced", "muted"],
+      held: ["Approved · kept for its day", "ok"],
       skipped: ["Skipped", "muted"], error: ["Failed", "bad"], failed: ["Failed", "bad"],
     };
     function _tsLocal(ts) {
@@ -3157,6 +3189,10 @@
           ? `<a class="up-st wait" href="#" onclick="document.getElementById('pending-section').scrollIntoView({behavior:'smooth'});return false;">${label} ↑</a>`
           : url ? `<a class="up-st ok" href="${url}" target="_blank" rel="noopener">${label} · view ↗</a>`
           : `<span class="up-st ${kind}"${entry.error ? ` title="${_escHtml(entry.error)}"` : ""}>${label}</span>`;
+      } else if (fc.held) {
+        what = fc.post_type || "Post";
+        fmt = fc.format;
+        st = `<a class="up-st ok" href="#" onclick="document.getElementById('pending-section').scrollIntoView({behavior:'smooth'});return false;">Approved · kept for this day</a>`;
       } else {
         what = fc.post_type || "Post";
         fmt = fc.format;

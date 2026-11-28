@@ -1836,11 +1836,17 @@ def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
             ran_today = ts.date() == start
         except Exception:
             pass
+    held = held_by_day(company)
     out = []
     for i in range(days):
         d = start + timedelta(days=i)
         if not posts_on(company, d):
             out.append({"date": d.isoformat(), "post_type": "", "format": "", "planned": "", "off": True})
+            continue
+        hp = held.get(d.isoformat())
+        if hp:   # approved already, goes out at the post time; nothing new is written that day
+            fmt = {"carousel": "carousel", "tweet_card": "card"}.get(hp.get("format"), "text")
+            out.append({"date": d.isoformat(), "post_type": hp.get("post_type", ""), "format": fmt, "planned": "", "held": True})
             continue
         label = labels[i] if i < len(labels) else ""
         planned = sched.get(d.isoformat()) or ""
@@ -2325,20 +2331,130 @@ def is_expired(pend: dict) -> bool:
     return bool(exp and datetime.now() >= exp)
 
 
+# ── A draft kept for a later day (28 Nov 2026, Vimal: a Saturday draft that belonged on Monday) ────────────
+# status "held" + publish_on (the profile-local date): it goes out at the profile's post time on that day,
+# that day's scheduled run writes nothing, and the next day's draft does not replace it.
+def hold_days(company: dict, days: int = 7) -> list[dict]:
+    """The days a draft can be kept for: the profile's next posting days after today, without one already held."""
+    today = _local_today(company)
+    taken = {p.get("publish_on") for p in db.pending_posts.find(
+        {"company_id": company.get("id", ""), "status": "held"}, {"_id": 0, "publish_on": 1})}
+    out = []
+    for i in range(1, days + 1):
+        d = today + timedelta(days=i)
+        if posts_on(company, d) and d.isoformat() not in taken:
+            out.append({"date": d.isoformat(), "label": d.strftime("%a %d %b")})
+    return out
+
+
+def hold_pending_post(pending_id: str, user_id: str, publish_on: str, edited_text: str = "") -> dict:
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id, "status": "pending"},
+                                     {"_id": 0, "company_id": 1, "post_text": 1, "format": 1})
+    if not pend or pend.get("format") == "diy_video":
+        return {"error": "not_found"}
+    company = db.companies.find_one({"id": pend.get("company_id", ""), "user_id": user_id}, {"_id": 0})
+    if not company:
+        return {"error": "not_found"}
+    day = next((d for d in hold_days(company) if d["date"] == publish_on), None)
+    if not day:
+        return {"error": "bad_day"}
+    fields = {"status": "held", "publish_on": publish_on, "held_at": datetime.now().isoformat()}
+    edited_text = (edited_text or "").strip()
+    if edited_text and edited_text != (pend.get("post_text") or "").strip():
+        fields.update({"post_text": edited_text, "edited": True})
+    if not db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": fields}).modified_count:
+        return {"error": "not_found"}
+    db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"},
+                            {"$set": {"status": "held", "publish_on": publish_on}})
+    logger.info(f"[Held] {pending_id} kept for {publish_on}")
+    return {"status": "held", "publish_on": publish_on, "label": day["label"]}
+
+
+def held_by_day(company: dict) -> dict:
+    """The profile's held drafts by date, for the forecast and the scheduled run."""
+    return {p.get("publish_on", ""): p for p in db.pending_posts.find(
+        {"company_id": company.get("id", ""), "status": "held"},
+        {"_id": 0, "id": 1, "post_type": 1, "format": 1, "publish_on": 1})}
+
+
+def release_held_posts() -> None:
+    """Every few minutes: publish the held drafts whose day and post time have come in the profile's own zone."""
+    from zoneinfo import ZoneInfo
+    from company import valid_tz, DEFAULT_TZ
+    import llm as _llm
+    for pend in list(db.pending_posts.find({"status": "held"},
+                                           {"_id": 0, "id": 1, "user_id": 1, "company_id": 1, "publish_on": 1, "release_failures": 1})):
+        company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
+        try:
+            tz = ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ)
+            hh, mm = (int(x) for x in (company.get("post_time") or "09:00").split(":"))
+            due = datetime.fromisoformat(pend["publish_on"]).replace(hour=hh, minute=mm, tzinfo=tz)
+        except Exception:
+            logger.exception(f"[Held] bad hold {pend.get('id')}")
+            continue
+        if datetime.now(tz) < due:
+            continue
+        if not db.pending_posts.update_one({"id": pend["id"], "status": "held"}, {"$set": {"status": "pending"}}).modified_count:
+            continue   # another server took it
+        owner = _llm.usage_owner.set((company.get("user_id", ""), company.get("partner_id")))
+        try:
+            result = approve_pending_post(pend["id"], pend.get("user_id", ""))
+            if result.get("error"):
+                logger.warning(f"[Held] {pend['id']} did not publish: {result['error']}")
+        except Exception:
+            # Back on hold for the next pass; after three failures it waits in the queue for a tap instead.
+            logger.exception(f"[Held] publishing {pend['id']} failed")
+            tries = int(pend.get("release_failures") or 0) + 1
+            db.pending_posts.update_one({"id": pend["id"], "status": "pending"},
+                                        {"$set": {"release_failures": tries, **({"status": "held"} if tries < 3 else {})}})
+        finally:
+            _llm.usage_owner.reset(owner)
+
+
+def posted_recently(company_id: str, hours: int) -> dict | None:
+    """The profile's latest LinkedIn post within `hours`, so a late approval and the day's run don't make two."""
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+    return db.post_log.find_one({"company_id": company_id, "status": "posted", "timestamp": {"$gte": cutoff}},
+                                {"_id": 0, "timestamp": 1}, sort=[("timestamp", -1)])
+
+
+UNANSWERED_PAUSE = 5
+
+
+def unanswered_streak(company_id: str) -> int:
+    """How many drafts in a row went out without a tap (replaced or expired), back to the last one the author
+    approved, kept or skipped. Today's open draft is not counted either way."""
+    n = 0
+    for p in db.pending_posts.find({"company_id": company_id}, {"_id": 0, "status": 1}).sort("created_at", -1).limit(20):
+        st = p.get("status")
+        if st in ("superseded", "expired"):
+            n += 1
+        elif st != "pending":
+            break
+    return n
+
+
 def list_pending_posts(user_id: str) -> list:
-    """Pending items for the dashboard queue (assets excluded — they're big).
+    """Pending and held items for the dashboard queue (assets excluded — they're big).
     Lazily expires stale items first."""
     cutoff = (datetime.now() - timedelta(hours=PENDING_TTL_HOURS)).isoformat()
     stale = [p["id"] for p in db.pending_posts.find(
-        {"user_id": user_id, "status": "pending", "created_at": {"$lt": cutoff}}, {"id": 1})]
+        {"user_id": user_id, "status": "pending", "created_at": {"$lt": cutoff}, "publish_on": {"$exists": False}}, {"id": 1})]
     if stale:
         db.pending_posts.update_many({"id": {"$in": stale}}, {"$set": {"status": "expired"}})
         db.post_log.update_many({"pending_id": {"$in": stale}, "status": "pending_approval"},
                                 {"$set": {"status": "expired"}})
     items = list(db.pending_posts.find(
-        {"user_id": user_id, "status": "pending"},
+        {"user_id": user_id, "status": {"$in": ["pending", "held"]}},
         {"_id": 0, "asset_b64": 0, "approve_token": 0}).sort("created_at", -1))
+    companies = {}
     for p in items:
+        cid = p.get("company_id", "")
+        if cid not in companies:
+            companies[cid] = db.companies.find_one({"id": cid}, {"_id": 0, "id": 1, "post_days": 1, "timezone": 1, "post_time": 1}) or {}
+        if p.get("status") == "pending" and p.get("format") != "diy_video":
+            p["hold_days"] = hold_days(companies[cid])   # the days Approve can keep it for
+        p["post_time"] = companies[cid].get("post_time", "")
         exp = expires_at(p)
         # With their offset, so the browser reads them right (server time is UTC
         # in production; a bare "09:00" was read as 9am local — 5½ hours off in India).
@@ -2360,8 +2476,9 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
     pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id}, {"_id": 0})
     if not pend or pend.get("status") != "pending":
         return {"error": "not_found"}
-    if is_expired(pend):
-        # Stale news must not ship — an email link opened days later included.
+    if is_expired(pend) and not pend.get("publish_on"):
+        # Stale news must not ship — an email link opened days later included. A draft kept for a later day
+        # was approved on time; it publishes when that day comes.
         db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": {"status": "expired"}})
         db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"}, {"$set": {"status": "expired"}})
         return {"error": "expired"}
@@ -2446,12 +2563,12 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
 
 def discard_pending_post(pending_id: str, user_id: str) -> dict:
     r = db.pending_posts.update_one(
-        {"id": pending_id, "user_id": user_id, "status": "pending"},
-        {"$set": {"status": "discarded"}, "$unset": {"asset_b64": ""}})
+        {"id": pending_id, "user_id": user_id, "status": {"$in": ["pending", "held"]}},
+        {"$set": {"status": "discarded"}, "$unset": {"asset_b64": "", "publish_on": ""}})
     if r.modified_count:
         import partner_panel
         partner_panel.log_for(user_id, "skipped", pending_id)
-        db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"},
+        db.post_log.update_many({"pending_id": pending_id, "status": {"$in": ["pending_approval", "held"]}},
                                 {"$set": {"status": "discarded"}})
     return {"ok": r.modified_count > 0}
 

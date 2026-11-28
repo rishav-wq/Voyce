@@ -380,12 +380,23 @@ def _autopay(uid: str) -> dict | None:
 def autopilot_paused(company: dict, reason: str = "") -> bool:
     """Autopilot is still switched on but can't run — usually the Pro pass ended."""
     uid = company.get("user_id", "")
+    p = _partner_of(uid)
+    if reason == "unanswered":   # five drafts with no tap (main._scheduled_run, 28 Nov 2026)
+        name = company.get("name") or "your profile"
+        url = (app_url(p) if p else APP_URL) + "/setup#profiles"
+        intro = (f"The last five drafts for {name} went out without an approve or a skip, so Voyce has paused them "
+                 "rather than keep writing posts nobody reads. Nothing is lost: your profile, voice and week are saved.")
+        nxt = ("When you're ready, turn daily posting back on in Settings and the next draft comes at your usual time. "
+               "If the drafts weren't right, reply to this email and say what put you off. That is the most useful "
+               "thing you can send.")
+        return send(uid, f"paused:unanswered:{uid}:{company.get('id', '')}:{datetime.now().date().isoformat()}",
+                    "autopilot_paused", f"Voyce paused the daily posts for {name}", f"{intro}\n\n{nxt}\n\n{url}",
+                    _layout("Daily posts paused", [intro, nxt], button=("Turn them back on", url), partner=p))
     try:
         u = db.users.find_one({"id": uid}, {"plan_expires_at": 1}) or {}
     except Exception:
         u = {}
     marker = (u.get("plan_expires_at") or "free")[:10]
-    p = _partner_of(uid)
     if p:
         refill = partners.next_month_start()
         when = f"{refill.day} {refill.strftime('%b')}"
