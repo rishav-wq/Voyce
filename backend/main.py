@@ -723,6 +723,15 @@ def startup():
         id="tavily_watch",
         replace_existing=True,
     )
+    # Profiles switched on by hand (a setup script for a paying customer, a repair) used to wait for the next
+    # restart before their daily job existed (29 Nov 2026, Maddiee). Re-sync every half hour, off the hour and
+    # half-hour so a refresh never removes a job in the minute it fires.
+    scheduler.add_job(
+        _refresh_all_crons,
+        trigger=CronTrigger(minute="7,37", timezone="UTC"),
+        id="refresh_crons",
+        replace_existing=True,
+    )
     # Expiry warnings (LinkedIn connection, Pro pass) once a day — 13:00 UTC is
     # evening in India and morning on the US east coast.
     import notify
