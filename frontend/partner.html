@@ -159,7 +159,7 @@
       <label for="mi-topics">Topics</label><input id="mi-topics" autocomplete="off" placeholder="cloud cost, AWS partnerships, security for mid-size firms">
       <label for="mi-tone">Tone</label><input id="mi-tone" autocomplete="off" placeholder="Plain, direct, a little dry">
       <label for="mi-rules">Facts and writing rules</label>
-      <textarea id="mi-rules" maxlength="4000" data-count="mi-rules-count" placeholder="20 years in cloud consulting. Founded the firm in 2012. Never name clients. No emojis."></textarea>
+      <textarea id="mi-rules" maxlength="6000" data-count="mi-rules-count" placeholder="20 years in cloud consulting. Founded the firm in 2012. Never name clients. No emojis."></textarea>
       <p class="hint count" id="mi-rules-count" aria-live="polite">0 of 4,000 characters</p>
       <label for="mi-posts">A few of their LinkedIn posts</label>
       <textarea id="mi-posts" placeholder="Paste 1 to 3 posts, with a line of --- between them. This is what makes drafts sound like them."></textarea>
@@ -392,7 +392,7 @@
           <label for="su-topics">Topics</label><input id="su-topics" value="${esc(s.industry || "")}">
           <p class="hint">Separate topics with commas. The writer takes one a day, in turn.</p>
           <label for="su-tone">Tone</label><input id="su-tone" value="${esc(s.tone || "")}">
-          <label for="su-rules">Facts and writing rules</label><textarea id="su-rules" maxlength="4000" data-count="su-rules-count">${esc(s.knowledge || "")}</textarea>
+          <label for="su-rules">Facts and writing rules</label><textarea id="su-rules" maxlength="6000" data-count="su-rules-count">${esc(s.knowledge || "")}</textarea>
           <p class="hint count" id="su-rules-count" aria-live="polite">${(s.knowledge || "").length.toLocaleString("en-US")} of 4,000 characters</p>
           <p class="hint">${d.voice_samples ? `${d.voice_samples} of ${first}'s own posts teach the writer their voice. ` : ""}${P ? `${esc(P.company)}'s house rules are added for every client; ${first}'s own rules win where they differ.` : ""}</p>
           <div style="display:flex;justify-content:flex-end;margin-top:12px;"><button class="btn primary" onclick="saveSetup('${esc(c.id)}', this)">Save setup</button></div>`

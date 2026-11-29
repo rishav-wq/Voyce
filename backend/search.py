@@ -416,7 +416,7 @@ def format_news_context(results: list[dict]) -> str:
 # meets it, and the writer and the fact check see up to NEWS_ARTICLE_CHARS of it. Without a key, or on any
 # failure, nothing changes: the snippet alone, as before. FIRECRAWL_API_KEY="" switches it off.
 FIRECRAWL_API_KEY = os.getenv("FIRECRAWL_API_KEY", "").strip()
-NEWS_ARTICLE_CHARS = int(os.getenv("NEWS_ARTICLE_CHARS", "1500") or 1500)
+NEWS_ARTICLE_CHARS = int(os.getenv("NEWS_ARTICLE_CHARS", "4000") or 4000)
 _ARTICLE_SKIP = re.compile(r"\.(pdf|png|jpe?g|gif|mp4|zip)(\?|$)|linkedin\.com|facebook\.com|x\.com|twitter\.com|youtube\.com", re.I)
 
 

@@ -93,7 +93,7 @@ def process_url(url: str) -> str:
     content = soup.find("article") or soup.find("main") or soup.find("body")
     text = content.get_text(separator="\n", strip=True) if content else ""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    body_text = "\n".join(lines[:200])  # cap to stay within token limits
+    body_text = "\n".join(lines[:600])
 
     # Use the meta description only to enrich real body text — never as the sole
     # source (a bare title would make the model hallucinate a post from nothing).
@@ -198,7 +198,7 @@ def _youtube_via_gemini(url: str, caption_error: Exception) -> str:
     note = ("[Watched and summarised by AI because this video's captions could not be "
             "fetched. Treat it as a faithful account of the content, not as the "
             "speaker's exact words — do not quote it verbatim.]")
-    return (note + chr(10) * 2 + body)[:8000]
+    return (note + chr(10) * 2 + body)[:20000]
 
 
 def process_youtube(url: str) -> str:
@@ -236,7 +236,7 @@ def process_youtube(url: str) -> str:
         note = (f"[Transcript machine-translated from {source_language}. "
                 f"The phrasing is the translator's, not the speaker's.]")
         full_text = note + chr(10) * 2 + full_text
-    return full_text[:8000]  # cap to ~8k chars
+    return full_text[:20000]
 
 
 def extract_youtube_id(url: str) -> str | None:

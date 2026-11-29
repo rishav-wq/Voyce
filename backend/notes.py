@@ -52,7 +52,10 @@ MIN_LEN, MAX_LEN = 12, 8000   # 8000: a written story of a page or two (it was 3
 # days" sat at character 1,100). A note over SPLIT_OVER is split into post-sized story cards, in the author's words;
 # the original stays, counted as used once so its cards come first.
 SPLIT_OVER, CARD_MAX, MAX_CARDS = 700, 480, 6
-DAY_NOTE_CHARS = 1500
+DAY_NOTE_CHARS = 2500
+# What the writer and the gate see of the notes (29 Nov 2026 audit: it was the last 12 at 500 characters, so a
+# profile with 34 notes had 90% of them invisible and a true number from an unseen note read as invented).
+WHOLE_NOTES, WHOLE_NOTE_CHARS, INDEX_CHARS, INDEX_BLOCK_MAX, GATE_NOTES_CHARS = 12, 800, 160, 6000, 40000   # the gate is the only record of the past: every note whole
 logger = logging.getLogger(__name__)
 
 
@@ -202,13 +205,43 @@ def mark_used(company_id: str, note_id: str) -> None:
         pass   # rotation is a nicety; never break a post over it
 
 
-def record_block(company: dict) -> str:
-    """For the writer's author context and the invented-history check: the author's own notes."""
-    notes = company.get("author_notes") or []
+def _note_line(n: dict, chars: int) -> str:
+    text = " ".join(str(n.get("text", "")).split())
+    return f"- ({KINDS.get(n.get('kind'), 'Note')}) {text[:chars]}" + ("…" if len(text) > chars else "")
+
+
+def record_block(company: dict, gate: bool = False) -> str:
+    """The author's own notes. For the writer: the most relevant ones whole (unused first, then newest), then an
+    index line for every other note, so nothing the author told Voyce is unknown to it. For the gate (gate=True):
+    every note whole, within GATE_NOTES_CHARS, newest first, so a real detail never reads as invented."""
+    notes = [n for n in (company.get("author_notes") or []) if str(n.get("text", "")).strip()]
     if not notes:
         return ""
-    lines = [f"- ({KINDS.get(n.get('kind'), 'Note')}) {str(n.get('text', ''))[:500]}" for n in notes[-12:]]
-    return "Things the author told Voyce, in their own words (real; use only what's said, never embellish):\n" + "\n".join(lines)
+    newest_first = list(reversed(notes))
+    head = "Things the author told Voyce, in their own words (real; use only what's said, never embellish):\n"
+    if gate:
+        lines, total = [], 0
+        for n in newest_first:
+            ln = _note_line(n, MAX_LEN)
+            if total + len(ln) > GATE_NOTES_CHARS:
+                ln = _note_line(n, INDEX_CHARS)
+            lines.append(ln); total += len(ln)
+        return head + "\n".join(lines)
+    whole = sorted(newest_first, key=lambda n: bool(n.get("used_at")))[:WHOLE_NOTES]   # stable: unused first, then newest
+    whole_ids = {id(n) for n in whole}
+    lines = [_note_line(n, WHOLE_NOTE_CHARS) for n in whole]
+    rest, total = [], 0
+    for n in newest_first:
+        if id(n) in whole_ids:
+            continue
+        ln = _note_line(n, INDEX_CHARS)
+        if total + len(ln) > INDEX_BLOCK_MAX:
+            rest.append(f"- (and {len(newest_first) - len(whole) - len(rest)} more notes on file)"); break
+        rest.append(ln); total += len(ln)
+    out = head + "\n".join(lines)
+    if rest:
+        out += "\nAlso on file (the start of each; real, so never contradict them; ask nothing of them beyond what is shown):\n" + "\n".join(rest)
+    return out
 
 
 def prompt_block(note: dict) -> str:

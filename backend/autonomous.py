@@ -573,8 +573,10 @@ Why it matters for anyone in {industry}: 1-2 sentences max.
 
 Closing: end on the lesson, said so someone could repeat it.
 
-IMPORTANT: If website context is marked EXTERNAL REFERENCE MATERIAL, draw the story from general {industry} experience instead.
-Never invent personal events ("I spent...", "I built...", "I invested...") unless present in AUTHOR CONTEXT.
+THIS WEEK'S NEWS (context only: use it where it genuinely connects to the story, else leave it out entirely):
+{news}
+
+Never invent personal events ("I spent...", "I built...", "I invested...") unless present in AUTHOR CONTEXT or TODAY'S MATERIAL. If neither holds a story, write the lesson as an observation, not a memory.
 
 Return ONLY the post text.""",
 
@@ -645,9 +647,10 @@ Takeaway (1 sentence): The clean lesson. Should apply to anyone in {industry}.
 
 Closing: end on the takeaway.
 
-IMPORTANT: If website context is marked EXTERNAL REFERENCE MATERIAL, do NOT invent personal stories.
-Write an analysis-led post using attributed third-party examples ("Klarna showed...", "Report X found..."),
-and only use first-person claims if they are explicitly present in AUTHOR CONTEXT.
+THIS WEEK'S NEWS (context only: use it where it genuinely connects to the story, else leave it out entirely):
+{news}
+
+If AUTHOR CONTEXT and TODAY'S MATERIAL hold no story, do NOT invent one: write the point as an observation, and use first-person claims only where they are explicitly present in AUTHOR CONTEXT or TODAY'S MATERIAL.
 
 Return ONLY the post text.""",
 
@@ -831,10 +834,10 @@ def _build_company_brief(company: dict, with_knowledge: bool = True, with_notes:
             parts.append(
                 f"\nEXTERNAL REFERENCE MATERIAL (use as inspiration/context to react to — "
                 f"do NOT present this as the author's own work or personal experience):\n"
-                f"{company['website_content'][:1200]}"
+                f"{company['website_content'][:3000]}"
             )
         else:
-            parts.append(f"\nAuthor's own website/blog (treat as their personal background and experience):\n{company['website_content'][:1200]}")
+            parts.append(f"\nAuthor's own website/blog (treat as their personal background and experience):\n{company['website_content'][:3000]}")
 
     li_analysis = company.get("linkedin_analysis", {})
     if li_analysis:
@@ -853,7 +856,7 @@ def _build_company_brief(company: dict, with_knowledge: bool = True, with_notes:
                          f"they have asked to shift their register toward '{company['tone']}') ---")
         else:
             parts.append("\n--- REAL POSTS BY THIS AUTHOR (match this voice exactly — rhythm, vocabulary, quirks) ---")
-        for i, post in enumerate(top_posts[:5], 1):
+        for i, post in enumerate(top_posts[:6], 1):
             parts.append(f"Example {i}:\n{post[:EXAMPLE_CHARS]}")
         # Without this the daily posts lifted an example's hook and its story as
         # if new ("my last 7 posts bombed", every day, as a carousel).
@@ -909,7 +912,7 @@ def _repeats_opening(text: str, openings: list[str]) -> str:
 def _openings_to_avoid(company: dict, n: int = 10) -> list[str]:
     """First lines of the author's example posts and of this profile's recent posts."""
     out = []
-    for post in (company.get("linkedin_top_posts") or [])[:5]:
+    for post in (company.get("linkedin_top_posts") or [])[:6]:
         line = next((ln.strip() for ln in str(post).splitlines() if ln.strip()), "")
         if line:
             out.append(line[:160])
@@ -981,7 +984,7 @@ LinkedIn about these topics{(', for readers in ' + region + ' and beyond') if re
 {chr(10).join('- ' + t for t in topics)}
 
 What they know and who they write for:
-{(company.get('knowledge') or '')[:900] or '(not given)'}
+{(company.get('knowledge') or '')[:2000] or '(not given)'}
 
 For each topic, write 4 web-search phrases that would find this week's news about it: 2-6 words each,
 worded the way business and trade-press headlines put it, naming the programmes, companies, roles or
@@ -1534,7 +1537,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
         name=company["name"],
         industry=industry,
         tone=company.get("tone", "conversational" if is_personal else "professional"),
-        news=news_context or "No specific news today — draw from general industry knowledge.",
+        news=news_context or "No news this week: write from the author's own material only, and add no outside facts, figures or events.",
         company_brief=_build_company_brief(company, with_notes=note is None),
         quality_rules=_PERSONAL_QUALITY_RULES if is_personal else "",
     )
@@ -1570,6 +1573,9 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
             prompt + f"\n\nYOUR LAST DRAFT OPENED LIKE THIS EARLIER POST: \"{copied}\". "
                      "Write the post again with a completely different first line and angle.",
             max_tokens=1024, temperature=0.9))
+    import llm as _llm_mod
+    if report is not None:   # the model that wrote the draft (the editor and the gate come after)
+        report["model"] = getattr(_llm_mod, "last_model", "")
     facts = news_context if gate_context is None else gate_context
     post = _revise_post(draft, industry, company, facts)
 
@@ -1624,14 +1630,14 @@ def _author_record(company: dict, day_note: dict | None = None) -> str:
     if analysis.get("products_services"):
         parts.append(f"Products/services: {', '.join(analysis['products_services'])}")
     if company.get("website_content") and company.get("website_type") != "external":
-        parts.append("Their own website:\n" + company["website_content"][:1200])
-    for i, post in enumerate((company.get("linkedin_top_posts") or [])[:5], 1):
+        parts.append("Their own website:\n" + company["website_content"][:3000])
+    for i, post in enumerate((company.get("linkedin_top_posts") or [])[:6], 1):
         parts.append(f"Their past post {i}:\n{str(post)[:EXAMPLE_CHARS]}")
     if (company.get("knowledge") or "").strip():   # whole, as the writer saw it: a fact past a cut read as invented
         parts.append("Facts they gave:\n" + company["knowledge"].strip()[:KNOWLEDGE_CHARS])
     if (company.get("profile_facts") or "").strip():
         parts.append("Their LinkedIn profile (career):\n" + company["profile_facts"].strip()[:FACTS_CHARS])
-    told = notes_mod.record_block(company)
+    told = notes_mod.record_block(company, gate=True)
     if told:
         parts.append(told)
     if day_note and (day_note.get("text") or "").strip():
@@ -2195,6 +2201,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         # approval mode off and even on a manual run: it waits for a human.
         held_reason = "" if report.get("passed", True) else _held_reason(report)
         payload["held_reason"] = held_reason
+        log_entry["model"] = report.get("model", "")   # which model wrote it (29 Nov 2026: a silent fallback was invisible)
 
         log_entry["post_text"] = payload["post_text"]
         # DIY video items can never auto-publish (the asset doesn't exist until

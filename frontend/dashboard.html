@@ -1168,7 +1168,7 @@
 
           <div class="form-group pf-rules" id="pf-rules">
             <label for="p-knowledge"><span class="pf-who" data-own="Your rules" data-other="Their rules">Your rules</span> <span class="optional-tag">(optional)</span></label>
-            <textarea id="p-knowledge" rows="5" maxlength="4000" data-count="p-knowledge-count" placeholder="One per line, for example:&#10;Length: 120–180 words&#10;Never name a client&#10;No emojis&#10;Only numbers I can stand behind"></textarea>
+            <textarea id="p-knowledge" rows="5" maxlength="6000" data-count="p-knowledge-count" placeholder="One per line, for example:&#10;Length: 120–180 words&#10;Never name a client&#10;No emojis&#10;Only numbers I can stand behind"></textarea>
             <p class="form-hint">Every post follows these and won't contradict them. Voyce adds the usual length when it reads the posts. <span class="count" id="p-knowledge-count" aria-live="polite"></span></p>
           </div>
 
@@ -3982,7 +3982,7 @@
     function _paintCount(ta) {
       const out = ta && document.getElementById(ta.dataset.count);
       if (!out) return;
-      const n = ta.value.length, max = +ta.maxLength || 4000;
+      const n = ta.value.length, max = +ta.maxLength || 6000;
       out.textContent = `${n.toLocaleString("en-US")} of ${max.toLocaleString("en-US")} characters`;
       out.classList.toggle("count-near", n >= max * 0.9);
     }

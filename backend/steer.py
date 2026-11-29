@@ -96,7 +96,7 @@ def remember(company_id: str, user_id: str, instruction: str) -> int:
         return 1
 
 
-def rules_text(knowledge: str, instruction: str, cap: int = 4000) -> str:
+def rules_text(knowledge: str, instruction: str, cap: int = 6000) -> str:
     """The knowledge box with the ask added under one heading, once, within the writers' cap."""
     text = clean(instruction)
     base = (knowledge or "").rstrip()

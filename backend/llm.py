@@ -33,9 +33,10 @@ FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
 # missing key never stops a post. ~$0.12 a post on Opus 5.5 at medium effort.
 CLAUDE_MODEL  = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
 CLAUDE_EFFORT = os.getenv("CLAUDE_EFFORT", "medium")
-_claude = (anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=90, max_retries=1)
+_claude = (anthropic.Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=180, max_retries=1)
            if os.getenv("ANTHROPIC_API_KEY") else None)
 usage_log: list = []   # (model, input tokens, output tokens) of recent Claude calls, so a job can report its cost
+last_model: str = ""   # the model the latest call answered with (a post-log row records it)
 
 # Who a call is made for, (user id, partner id): set by main._require_user for a request and by the background
 # jobs for the profile they work on. A partner seat's calls are kept in db.ai_usage, so the partner's bill can be
@@ -147,6 +148,8 @@ def _claude_call(prompt: str, system: str, json_mode: bool, image: bytes = None,
     resp = (_claude.with_options(timeout=timeout) if timeout else _claude).messages.create(**kw)
     print(f"[claude] {resp.model} in={resp.usage.input_tokens} out={resp.usage.output_tokens} "
           f"stop={resp.stop_reason}", flush=True)
+    global last_model
+    last_model = resp.model
     usage_log.append((resp.model, resp.usage.input_tokens, resp.usage.output_tokens))
     _record_usage("claude", resp.model, resp.usage.input_tokens, resp.usage.output_tokens)
     del usage_log[:-200]
@@ -210,19 +213,23 @@ def generate(prompt: str, system: str = None, max_tokens: int = 2048,
     surfaces an accurate message, and a single blip no longer shows 'temporarily
     unavailable'. No long blocking sleep (which used to risk exceeding the request
     timeout). temperature only reaches Gemini: Claude's current models refuse it."""
+    global last_model
     if _claude:
         try:
             text = _claude_call(prompt, system, json_mode, model=model, effort=effort)
             if text:
                 return text
             print("[claude] no answer, using Gemini", flush=True)
+            last_model = "gemini-fallback"
         except Exception as e:
             print(f"[claude] {type(e).__name__}: {e}; using Gemini", flush=True)
+            last_model = f"gemini-fallback ({type(e).__name__})"
     last_exc = None
     for attempt, model_name in enumerate((MODEL, FALLBACK_MODEL, MODEL)):
         try:
             text = _call(model_name, prompt, system, max_tokens, temperature, json_mode)
             if text:
+                last_model = model_name
                 return text
             # Empty = safety block or thinking consumed the whole budget — retryable.
             last_exc = RuntimeError("empty response (safety block or output-token exhaustion)")

@@ -210,7 +210,7 @@ class InviteSetup(BaseModel):
     designation: str = Field("", max_length=160)     # their role line
     industry: str = Field("", max_length=400)        # their topics; without them the client sets up themselves
     tone: str = Field("", max_length=80)
-    knowledge: str = Field("", max_length=4000)      # facts and writing rules
+    knowledge: str = Field("", max_length=6000)      # facts and writing rules
     voice_posts: str = Field("", max_length=15000)   # a few of their LinkedIn posts, with --- between them
     post_time: str = Field("09:00", max_length=5)
     timezone: str = Field("", max_length=64)
@@ -339,7 +339,7 @@ def edit_setup(uid: str, req: SetupEdit, x_token: str = Header(None)):
         raise HTTPException(status_code=400, detail="This client hasn't created their profile yet.")
     data = {k: v.strip() if isinstance(v, str) else v for k, v in req.model_dump().items() if v is not None}
     if "knowledge" in data:
-        data["knowledge"] = data["knowledge"][:4000]
+        data["knowledge"] = data["knowledge"][:6000]
     updated = update_company(comps[0]["id"], data)
     log(c, "setup_edited", ", ".join(sorted(data)), by=user.get("email", ""))
     return {"ok": True, "setup": {k: (updated or {}).get(k) for k in ("designation", "industry", "tone", "knowledge")}}

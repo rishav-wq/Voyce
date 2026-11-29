@@ -9,7 +9,7 @@ from llm import generate, generate_json, CLAUDE_EDIT_MODEL, CLAUDE_EDIT_EFFORT
 # post (their last line, their hashtags): about two in three examples were longer than that.
 KNOWLEDGE_CHARS = 6000   # rules + facts summary; was 4000 (29 Nov 2026: Maddiee's 14 rules filled it)
 FACTS_CHARS = 16000      # THEIR CAREER: was 8000, which cut a LinkedIn profile plus case studies in half
-EXAMPLE_CHARS = 1500
+EXAMPLE_CHARS = 2500   # was 1,500 (29 Nov 2026 audit: an author's endings sat past it)
 
 # Said wherever the box reaches a writer. Without it the general rules (130-260 words, no hashtags, end on
 # the takeaway) beat the author's own, and lines quoted in the box as examples of a style came back as
@@ -98,7 +98,7 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "") 
                    "any of them or reword one closely; rewrite any sentence that echoes one:\n"
                    + "\n".join(f"- {s}" for s in sig))
     if (source or "").strip():
-        out.append("WHAT THE POST WAS WRITTEN FROM (check its facts against this):\n" + source.strip()[:4000] +
+        out.append("WHAT THE POST WAS WRITTEN FROM (check its facts against this):\n" + source.strip()[:8000] +
                    "\n\nA statistic, amount or date about the world (a study, survey, market figure or news event) "
                    "that is in neither this nor the author's rules stays only if the post says where it comes from "
                    "(the organisation or publication, and the year) and it is widely documented. Otherwise cut it "
@@ -185,7 +185,16 @@ def fit_length(post: str, company: dict | None) -> str:
         out = generate(f"Limit: {cap} words. The post has {n}.\n\nPost:\n\n{post}", system=_TRIM_PROMPT,
                        max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
         out = (out or "").strip()
-        return out if out and cap * 0.6 <= post_words(out) < n else post
+        if out and cap * 0.6 <= post_words(out) <= cap * 1.04:
+            return out
+        # A trim that cut two words used to count as done (28 Nov 2026 audit: 242-251 against a 220 cap).
+        # One more pass with the exact number to cut; the shorter honest result wins.
+        base = out if out and cap * 0.6 <= post_words(out) < n else post
+        m = post_words(base)
+        out2 = generate(f"Limit: {cap} words. The post has {m}: cut at least {m - cap} words." + chr(10) * 2 + "Post:" + chr(10) * 2 + base,
+                        system=_TRIM_PROMPT, max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
+        out2 = (out2 or "").strip()
+        return out2 if out2 and cap * 0.6 <= post_words(out2) < m else base
     except Exception:
         return post
 
@@ -520,7 +529,7 @@ def _build_voice_block(company: dict | None) -> str:
                          f"Match the VOICE, never the content:")
         else:
             parts.append("\nREAL POSTS BY THIS AUTHOR — study these to learn the VOICE only:")
-        for i, post in enumerate(top_posts[:5], 1):
+        for i, post in enumerate(top_posts[:6], 1):
             parts.append(f"--- Example {i} ---\n{post[:EXAMPLE_CHARS]}")
         # The examples teach how the author sounds, not what to say. Without this the
         # model lifts hooks verbatim (it reused "my last 7 posts bombed" across posts).
@@ -546,7 +555,7 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
     draft = generate_json(
         # main.py has cut the source to 6,000 before putting the profile's context (up to ~4,800 with a
         # full rules box) in front of it, so this cap only guards other callers
-        f"Source content to repurpose:\n\n{raw_text[:11500]}{voice_section}{brief_section}",
+        f"Source content to repurpose:\n\n{raw_text[:24000]}{voice_section}{brief_section}",
         system=SYSTEM_PROMPT,
         max_tokens=2048,
         temperature=0.85,

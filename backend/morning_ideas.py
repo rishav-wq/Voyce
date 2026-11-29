@@ -143,9 +143,11 @@ def make_ideas(company: dict, recent: list[str] | None = None) -> dict:
             if n.get("url") and n["url"] not in seen:
                 seen.add(n["url"])
                 news.append({**n, "topic": t})
-    facts = (company.get("profile_facts") or "").strip()[:8000]
-    from generator import author_rules, past_post_gist
+    from generator import author_rules, past_post_gist, FACTS_CHARS
+    import notes as _notes_mod
+    facts = (company.get("profile_facts") or "").strip()[:FACTS_CHARS]
     rules = author_rules(company)
+    told = _notes_mod.record_block(company)   # what they told Voyce (29 Nov 2026: the morning ideas never saw a note)
     # each past post's opening AND ending: from the first 300 characters alone, an idea restated an old
     # post's argument as new (8 Nov 2026)
     posted = [past_post_gist(x) for x in (company.get("linkedin_top_posts") or [])[:8]] + \
@@ -163,6 +165,9 @@ THEIR RULES (every opening line follows them; where they say nothing, name the r
 THEIR CAREER (real facts):
 {facts or '(none)'}
 
+THINGS THEY TOLD US (their own words, real; at least two ideas should build on these):
+{told or '(nothing yet)'}
+
 WHAT THEY POSTED OR MADE LATELY (no idea may repeat one of these topics or openings):
 {chr(10).join('- ' + p.replace(chr(10), ' ') for p in posted) or '(nothing yet)'}
 
@@ -171,7 +176,7 @@ THIS WEEK'S NEWS ON THEIR TOPICS:
 
 Propose {CANDIDATES} candidate posts, each something only this person could write well, about one of
 their topics, useful to the people they write for. Build most on a specific item from this week's news
-(cite it as N<number>) and at least two on their own career. Spread them across their topics.
+(cite it as N<number>) and at least two on their own career or on what they told us. Spread them across their topics.
 
 For each:
 - topic: which of their topics

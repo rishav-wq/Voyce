@@ -938,7 +938,7 @@ class CompanyRequest(BaseModel):
     tone_shift: bool = False  # opt-in: keep the voice from examples but shift register toward `tone`
     # curated facts/rules/angles the AI must ground every post in; writers read 4,000 (generator.KNOWLEDGE_CHARS)
     # and the box stops there, so more would only be ignored
-    knowledge: str = Field("", max_length=4000)
+    knowledge: str = Field("", max_length=6000)
     li_photo: str = ""      # their photo from "Fill from LinkedIn" (data URL), for previews and image cards
     goal: str = ""          # what they want from posting: leads | authority | network | "" (26 Nov 2026)
     audience: str = Field("", max_length=200)   # who should read the posts, in their words
@@ -1801,7 +1801,7 @@ def generate(request: GenerateRequest, x_token: str = Header(None)):
         raise HTTPException(status_code=400, detail="No content could be extracted")
     try:
         profile = _resolve_profile(user["id"], request.profile_id)
-        context_text = _with_profile_context(profile, raw_text, 6000)
+        context_text = _with_profile_context(profile, raw_text, 12000)
         result = generate_content(context_text, company=profile, instruction=steer.clean(request.instruction))
     except Exception as e:
         raise HTTPException(status_code=502, detail=_friendly_generation_error(e))
@@ -1840,7 +1840,7 @@ async def generate_carousel_manual(request: GenerateRequest, x_token: str = Head
             profile = {**(profile or {}), "carousel_theme": request.carousel_theme}
         if steer.clean(request.instruction):   # the brief rides with the source; the carousel writer has no prompt slot for it
             raw_text = f"{raw_text}\n\n[The author's brief for this carousel: {steer.clean(request.instruction)}]"
-        context_text = _with_profile_context(profile, raw_text, 6000)
+        context_text = _with_profile_context(profile, raw_text, 12000)
         content   = generate_carousel_from_text(context_text, company=profile)
         author    = li.author_for_profile(profile, user["id"]) or None   # cover and last slide carry their photo
         pdf_bytes = render_carousel_pdf(content, profile or {"name": "Voyce"}, author=author)
@@ -2079,7 +2079,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
     try:
         import base64
         profile = _resolve_profile(user["id"], request.profile_id)
-        context_text = _with_profile_context(profile, raw_text, 6000)
+        context_text = _with_profile_context(profile, raw_text, 12000)
         ref = _style_reference_bytes(request.reference_b64)
         if ref:   # a picture they like: every drawing in this request follows its look
             import llm as _llm
@@ -2282,7 +2282,7 @@ async def generate_caption_manual(request: GenerateRequest, x_token: str = Heade
     try:
         from carousel import generate_caption_from_text
         profile = _resolve_profile(user["id"], request.profile_id)
-        context_text = _with_profile_context(profile, raw_text, 6000)
+        context_text = _with_profile_context(profile, raw_text, 12000)
         data = generate_caption_from_text(context_text, company=profile)
         auth_module.increment_gens(user["id"])
         return {"post_text": data.get("post_text", ""), "alt_text": data.get("alt_text", "")}
@@ -3563,7 +3563,7 @@ def preview_post(company_id: str, post_type: str = "", seed: str = "",
         news_context = format_news_context(news_results)
         if seed.strip():
             # A chosen idea: make the generator build the post around this angle.
-            news_context = f"PRIORITY ANGLE — write the post around this idea: {seed.strip()[:200]}\n\n" + news_context
+            news_context = f"PRIORITY ANGLE — write the post around this idea: {seed.strip()[:400]}\n\n" + news_context
         post_text = generate_autonomous_post(subject, news_context, pt)
         _spend_free_generation(user, tier)
         analytics.capture(user["id"], "preview_generated", {"post_type": pt, "plan": tier})
@@ -3671,16 +3671,18 @@ def suggest_ideas(company_id: str, request: IdeasRequest | None = None,
                     "'never say' rules; do not contradict or invent around them:\n" + kb + "\n") if kb else ""
         # What makes ideas theirs: their career (profile PDF), what they posted lately, what they told us
         role = (subject.get("designation") or "").strip()
+        from generator import FACTS_CHARS
         facts = (subject.get("profile_facts") or "").strip()
-        facts_block = ("\nTHEIR CAREER (their LinkedIn profile; real facts to build ideas on):\n" + facts[:8000] + "\n") if facts else ""
+        facts_block = ("\nTHEIR CAREER (their LinkedIn profile; real facts to build ideas on):\n" + facts[:FACTS_CHARS] + "\n") if facts else ""
         recent = [past_post_gist(p) for p in (subject.get("linkedin_top_posts") or [])[:5] if str(p).strip()]
         recent_block = ("\nTHEIR RECENT POSTS (don't repeat these topics or hooks; build on what they're focused on now):\n"
                         + "\n---\n".join(recent) + "\n") if recent else ""
-        told = [str(n.get("text", ""))[:300] for n in (subject.get("author_notes") or [])[:8] if n.get("text")]
-        notes_block = ("\nTHINGS THEY TOLD US (their own words, real):\n- " + "\n- ".join(told) + "\n") if told else ""
+        import notes as _notes_mod
+        told = _notes_mod.record_block(subject)   # every note (29 Nov 2026: it was the 8 oldest at 300 characters)
+        notes_block = ("\nTHINGS THEY TOLD US (their own words, real; at least two ideas should build on these):\n" + told + "\n") if told else ""
         today_str = datetime.now(timezone.utc).strftime("%d %B %Y")
         NL = chr(10)
-        steer = (request.context if request else "").strip()[:1200]
+        steer = (request.context if request else "").strip()[:2000]
         steer_block = ((NL + "WHAT THEY WANT TO POST ABOUT — this is the brief, and it "
                         "outranks the news below. Every idea must be about this. Use the "
                         "news only where it genuinely supports it, and ignore it entirely "

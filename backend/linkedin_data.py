@@ -25,7 +25,8 @@ def parse_linkedin_pdf(file_bytes: bytes) -> dict:
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if len(text) < 80:
         raise ValueError("That PDF has no readable text. Download it again from their LinkedIn profile: More → Save to PDF.")
-    return {"type": "pdf", "profile_text": text[:8000], "posts_found": 0}
+    # 24,000 (was 8,000, which stored two profiles cut mid-word; the writer reads generator.FACTS_CHARS of it)
+    return {"type": "pdf", "profile_text": text[:24000], "posts_found": 0, "cut": len(text) > 24000}
 
 
 # ── ZIP Archive Parser ────────────────────────────────────────────────────────

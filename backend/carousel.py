@@ -1038,7 +1038,7 @@ def generate_image_post_from_text(raw_text: str, company: dict = None) -> dict:
         from generator import _build_voice_block
         vb = _build_voice_block(company)
         if vb:
-            voice_section = f"\n\nVOICE PROFILE:\n{vb[:1200]}"
+            voice_section = f"\n\nVOICE PROFILE:\n{vb[:3000]}"
     prompt = f"""Content to turn into a single branded image post:
 
 {raw_text[:_FROM_TEXT_MAX]}{voice_section}
@@ -2292,7 +2292,7 @@ def generate_ai_image_post(raw_text: str, company: dict = None, force_format: st
         from generator import _build_voice_block
         vb = _build_voice_block(company)
         if vb:
-            voice_section = f"\n\nVOICE PROFILE:\n{vb[:1200]}"
+            voice_section = f"\n\nVOICE PROFILE:\n{vb[:3000]}"
     industry = (company or {}).get("industry", "").strip()
     world = (f"\nAUTHOR'S WORLD: {industry} — the SETTING only (place, people, props) where it fits; "
              "the post's own point is the subject.") if industry else ""
@@ -3523,7 +3523,7 @@ def generate_carousel_from_text(raw_text: str, company: dict = None) -> dict:
         from generator import _build_voice_block
         voice_block = _build_voice_block(company)
         if voice_block:
-            voice_section = f"\n\nVOICE PROFILE:\n{voice_block[:1200]}"
+            voice_section = f"\n\nVOICE PROFILE:\n{voice_block[:3000]}"
 
     prompt = f"""Content to turn into a LinkedIn carousel:
 
@@ -3549,7 +3549,7 @@ def generate_carousel_content(company: dict, news_context: str, post_type: str) 
     is_personal = company.get("profile_type") == "personal"
     voice_note = ("First person (I, my, I've) — write as if the author is speaking directly."
                   if is_personal else "Third person — company voice, authoritative.")
-    company_brief = _build_company_brief(company, with_knowledge=False)[:1400]
+    company_brief = _build_company_brief(company, with_knowledge=False)   # whole (29 Nov 2026: 1,400 dropped the examples, career and notes)
     # Their own facts and rules get their own place: inside the brief they came after the voice
     # examples, so the 1,400-character cut above always dropped them.
     from generator import author_rules
