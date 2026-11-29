@@ -7,7 +7,8 @@ from llm import generate, generate_json, CLAUDE_EDIT_MODEL, CLAUDE_EDIT_EFFORT
 # characters (the partner setup's limit), but the writers took 2,000, so a long box lost its writing rules
 # (all of Mandar's, six of Raj's). Example posts were cut at 600, so no writer ever saw how an author ends a
 # post (their last line, their hashtags): about two in three examples were longer than that.
-KNOWLEDGE_CHARS = 4000
+KNOWLEDGE_CHARS = 6000   # rules + facts summary; was 4000 (29 Nov 2026: Maddiee's 14 rules filled it)
+FACTS_CHARS = 16000      # THEIR CAREER: was 8000, which cut a LinkedIn profile plus case studies in half
 EXAMPLE_CHARS = 1500
 
 # Said wherever the box reaches a writer. Without it the general rules (130-260 words, no hashtags, end on
@@ -500,7 +501,7 @@ def _build_voice_block(company: dict | None) -> str:
         parts.append(f"Preferred tone: {company['tone']}")
     if (company.get("profile_facts") or "").strip():
         parts.append("Their career (from their LinkedIn profile; real background to draw on when it fits, "
-                     "never embellished):\n" + company["profile_facts"].strip()[:8000])
+                     "never embellished):\n" + company["profile_facts"].strip()[:FACTS_CHARS])
 
     li = company.get("linkedin_analysis", {})
     if li.get("writing_style"):

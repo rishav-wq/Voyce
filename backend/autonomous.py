@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
 
 from llm import generate as llm_generate
-from generator import (HUMANIZE_PROMPT, _strip_markdown, drop_author_furniture, author_rules, editor_brief,
+from generator import (FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown, drop_author_furniture, author_rules, editor_brief,
                        RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length)
 from llm import CLAUDE_EDIT_MODEL, CLAUDE_EDIT_EFFORT
 import analytics
@@ -873,7 +873,7 @@ def _build_company_brief(company: dict, with_knowledge: bool = True, with_notes:
         parts.append(
             "\n--- THEIR CAREER (from their LinkedIn profile; real facts you may draw on when they fit. "
             "Never embellish them or add scenes, feelings or results they don't state) ---\n"
-            + company["profile_facts"].strip()[:8000])
+            + company["profile_facts"].strip()[:FACTS_CHARS])
     told = notes_mod.record_block(company) if with_notes else ""
     if told:
         parts.append("\n--- " + told)
@@ -1630,7 +1630,7 @@ def _author_record(company: dict, day_note: dict | None = None) -> str:
     if (company.get("knowledge") or "").strip():   # whole, as the writer saw it: a fact past a cut read as invented
         parts.append("Facts they gave:\n" + company["knowledge"].strip()[:KNOWLEDGE_CHARS])
     if (company.get("profile_facts") or "").strip():
-        parts.append("Their LinkedIn profile (career):\n" + company["profile_facts"].strip()[:8000])
+        parts.append("Their LinkedIn profile (career):\n" + company["profile_facts"].strip()[:FACTS_CHARS])
     told = notes_mod.record_block(company)
     if told:
         parts.append(told)
