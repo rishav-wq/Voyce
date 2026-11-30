@@ -1215,6 +1215,10 @@ STEP 2, format, from post_shape (follow this table; a picked format the table do
   a person: in the 22 Nov 2026 image audit stock-like photos were the weakest picture of all).
 When a post fits two shapes, take the one its middle is built on (a post that lists four controls is
 a list, even if it opens with a claim).
+THE AUTHOR'S OWN METHOD: when the post names the author's own method or framework with named parts ("five words sit
+behind every programme I plan: Clarity, Compassion, Competence, Confidence and Charisma"), fill fw_name (its name,
+e.g. "The five C's") and fw_parts (its parts in the post's order, in the post's own words). Voyce then draws the
+method itself; never invent, rename or reorder a part. Leave both empty for anyone else's framework.
 The formats:
 - "concept": ONE visual metaphor built from ordinary physical things that makes the post's argument
   at a glance, with a two-part headline drawn on the image (see CONCEPT below).
@@ -1230,7 +1234,9 @@ The formats:
 - "diagram": drawn by Voyce, so the words are always exact. diagram_kind and its fields:
   "steps": dg_title (max 8 words) + dg_items (3-5 steps, each max 6 words, starting with a verb).
   "compare": dg_title + dg_left_head / dg_right_head (2-3 words each, e.g. "Most teams" / "What
-    works") + dg_left / dg_right (3 rows each, max 6 words, row 1 left answers row 1 right).
+    works") + dg_left / dg_right (3 rows each, max 6 words, row 1 left answers row 1 right). Both columns are
+    things people DO, each row the same situation done two ways ("Push them onto a bigger stage" / "Name the
+    trigger first"), never a feeling or symptom on the left ("Freezing up" is not something anyone does).
   "matrix": dg_title + dg_x / dg_y (each axis's name, max 5 words, low to high) + dg_cells (4 cells,
     max 4 words each, in order top left, top right, bottom left, bottom right) + dg_pick (0-3: the
     cell the post argues for).
@@ -2481,6 +2487,21 @@ def _chart_points(points, text: str) -> list:
     return out[:8]
 
 
+def _framework_parts(name, parts, text: str) -> dict:
+    """The author's own named framework (1 Dec 2026: Sujata Mukherjee's five C's came out as a generic grid): its name
+    and 3-7 parts, kept only when every part's words appear in the post, so a method is never invented or reworded."""
+    body = " " + re.sub(r"[^a-z0-9 ]", " ", (text or "").lower()) + " "
+    keep = []
+    for p in parts if isinstance(parts, list) else []:
+        p = " ".join(str(p or "").split()[:4]).strip(" .,:;")
+        words = [w for w in re.sub(r"[^a-z0-9 ]", " ", p.lower()).split() if len(w) > 2]
+        if p and words and all(f" {w}" in body for w in words):
+            keep.append(p)
+    if not 3 <= len(keep) <= 7 or len(keep) != len(parts or []):
+        return {"fw_name": "", "fw_parts": []}
+    return {"fw_name": " ".join(str(name or "").split()[:6]), "fw_parts": keep}
+
+
 def _chart_share(value: str, label: str, rest: str, text: str) -> dict:
     """A share of a whole the post states ("68%", "1 in 3", "2 out of 5"), as a percentage for the ring;
     dg_share_pct is None when the value isn't one the post gives."""
@@ -2633,6 +2654,8 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "dg_right_head": "...", "dg_left": ["..."], "dg_right": ["..."], "dg_x": "...", "dg_y": "...", "dg_cells": ["...", "...", "...", "..."],
 "dg_pick": 0, "dg_number": "...", "dg_line": "...", "dg_source": "...", "dg_bars": [{{"label": "...", "value": "..."}}],
 "dg_points": [{{"label": "...", "value": "..."}}], "dg_share_value": "...", "dg_share_label": "...", "dg_rest_label": "...",
+"fw_name": "... (only when the post names the AUTHOR'S OWN method or framework: its name, e.g. The five C's)",
+"fw_parts": ["... its 3-7 parts in the post's order, each in the post's own words, max 4 words"],
 "dg_from": "...", "dg_to": "...", "dg_stops": ["..."], "dg_a": "...", "dg_b": "...", "dg_overlap": "...",
 "dg_top": "...", "dg_bottom": "...", "dg_gap": "...", "dg_before_num": "...", "dg_after_num": "...", "dg_num_label": "...",
 "dg_bands": ["..."], "dg_cols": ["..."], "dg_rows": ["..."], "dg_marks": ["..."], "dg_events": [{{"when": "...", "what": "..."}}],
@@ -2711,6 +2734,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_source":     g("dg_source")[:60],
         "dg_bars":       _chart_bars(result.get("dg_bars"), raw_text),
         "dg_points":     _chart_points(result.get("dg_points"), raw_text),
+        **_framework_parts(result.get("fw_name"), result.get("fw_parts"), raw_text),
         "dg_pick_any":   pick,
         **_chart_share(g("dg_share_value"), g("dg_share_label"), g("dg_rest_label"), raw_text),
         "dg_from":       " ".join(g("dg_from").split()[:4]),

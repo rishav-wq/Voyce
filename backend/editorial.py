@@ -360,12 +360,23 @@ def _pairs(content: dict) -> list:
     return out[:5]
 
 
-def choose_layout(content: dict, has_photo: bool, last_kind: str = "") -> str:
-    """The layout for this post, from its shape, with the author's last card kept different."""
+def _framework(content: dict) -> list:
+    """The author's own named framework's parts, in order (her five C's), when the post names one."""
+    v = content.get("fw_parts") or []
+    return [" ".join(str(x).split()) for x in v if str(x).strip()][:7] if len(v) >= 3 else []
+
+
+def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: str = "") -> str:
+    """The layout for this post, from its shape, with the author's last card kept different. prefer "words" (a profile
+    setting, 1 Dec 2026): the author's line on a quote or photo card instead of the compare and list grids."""
     shape = (content.get("post_shape") or "").lower()
     last = (last_kind or "").replace("editorial:", "")
     pairs, items = _pairs(content), _items(content)
     left, right = content.get("dg_left") or [], content.get("dg_right") or []
+    if _framework(content):
+        return "list"       # the author's own method, drawn as their method: its parts, in order, in their words
+    if prefer == "words":
+        shape = "" if shape in ("contrast", "list") else shape
     if shape == "contrast" and len(left) >= 2 and len(right) >= 2:
         return "compare"
     if shape == "list":
@@ -625,9 +636,14 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
     import author_photos
     cid = (company or {}).get("id", "")
     has_photo = photo is not None or (bool(cid) and author_photos.count(cid) > 0)
-    layout = layout if layout in LAYOUTS + ("explainer",) else choose_layout(content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""))
+    layout = layout if layout in LAYOUTS + ("explainer",) else choose_layout(
+        content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""),
+        prefer=str((company or {}).get("card_prefer") or ""))
     if not layout:
         return None, ""
+    fw = _framework(content)
+    if layout == "list" and fw:   # the method's own name over its own parts, numbered in its order
+        content = {**content, "dg_title": content.get("fw_name") or content.get("dg_title") or "", "dg_items": fw}
     L = _looks(company)
     _, avatar = C._card_author((company or {}).get("name", ""), author)
     if layout == "explainer":

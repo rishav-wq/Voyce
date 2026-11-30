@@ -44,6 +44,7 @@ import analytics
 import meta_ads
 import notes
 import author_photos
+import work_media
 from pymongo.errors import DuplicateKeyError
 
 logging.basicConfig(level=logging.INFO)
@@ -53,6 +54,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(sales.router)   # the team's outreach tracker, /sales/*
 app.include_router(notes.router)   # what Voyce knows about each author: weekly question, notes, talks
 app.include_router(author_photos.router)   # photos of the author for "Your photo" images
+app.include_router(work_media.router)   # their campaign, results, award and team pictures, used when a post is about them
 app.include_router(partner_panel.router)   # a partner's team panel (/partner/api/*) and Voyce's partner view
 import draft_pictures
 app.include_router(draft_pictures.router)   # a waiting draft's picture, changed from the Queue (24 Nov 2026)
@@ -2611,8 +2613,15 @@ def get_companies(x_token: str = Header(None)):
             {"$group": {"_id": "$company_id", "n": {"$sum": 1}}}])}
     except Exception:
         counts = {}
+    try:   # and their work pictures (campaigns, results, awards, team: 1 Dec 2026)
+        wcounts = {r["_id"]: r["n"] for r in db.work_media.aggregate([
+            {"$match": {"company_id": {"$in": [c["id"] for c in companies]}}},
+            {"$group": {"_id": "$company_id", "n": {"$sum": 1}}}])}
+    except Exception:
+        wcounts = {}
     for c in companies:
         c["photo_count"] = counts.get(c["id"], 0)
+        c["work_count"] = wcounts.get(c["id"], 0)
     accounts: dict = {}
     for c in companies:
         # Which LinkedIn this profile publishes to: its own (a client's), or the user's.
@@ -3900,7 +3909,8 @@ def set_news_sites(company_id: str, request: NewsSitesRequest, x_token: str = He
 
 
 class PictureStyleRequest(BaseModel):
-    style: str = ""
+    style: str | None = None
+    card_prefer: str | None = None   # "" mix (default) | "words": the author's line on quote or photo cards, no grids
 
 
 @app.put("/companies/{company_id}/picture-style")
@@ -3913,9 +3923,18 @@ def set_picture_style(company_id: str, request: PictureStyleRequest, x_token: st
     if not company or company.get("user_id") != user["id"]:
         raise HTTPException(status_code=404, detail="Not found")
     import picture_style
-    style = picture_style.clean(request.style)
-    db.companies.update_one({"id": company_id}, {"$set": {"picture_style": style}})
-    return {"picture_style": style, "max": picture_style.MAX_LEN}
+    upd = {}
+    if request.style is not None:
+        upd["picture_style"] = picture_style.clean(request.style)
+    if request.card_prefer is not None:
+        if request.card_prefer not in ("", "words"):
+            raise HTTPException(status_code=400, detail="Unknown card setting.")
+        upd["card_prefer"] = request.card_prefer
+    if upd:
+        db.companies.update_one({"id": company_id}, {"$set": upd})
+    fresh = get_company(company_id) or {}
+    return {"picture_style": fresh.get("picture_style", ""), "card_prefer": fresh.get("card_prefer", ""),
+            "max": picture_style.MAX_LEN}
 
 
 @app.post("/companies/{company_id}/picture-style/suggest")

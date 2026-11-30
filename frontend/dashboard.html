@@ -2256,6 +2256,9 @@
         tile("Your photos", it.photos.ok, it.photos.ok ? `<div class="kn-thumbs" id="kn-ph-${id}"></div>For picture posts, used as they are.`
              : "Real photos of you for picture posts. AI never changes them.",
              btn(it.photos.ok ? "Manage" : "Add photos", `openProfilePhotos('${id}')`, !it.photos.ok), it.photos.ok ? `✓ ${raw.photo_count}` : "Not yet"),
+        // Work pictures (1 Dec 2026): their real campaign, results, award and team pictures, used only when a post is about them
+        ...(raw.work_count > 0 ? [tile("Your work", true, `<div class="kn-thumbs" id="kn-wm-${id}"></div>${raw.work_count} pictures of your campaigns, results, awards and team. Each is used only when a post names that brand or award, or is about your team.`,
+             "", `✓ ${raw.work_count}`)] : []),
         tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
              : "Voyce's own colours for now. Ask us and we'll set up your brand colours.", "", looks.length ? "✓ Set" : "Default"),
         // Picture style (30 Nov 2026): one line every AI picture follows, so pictures look like their own feed
@@ -2265,7 +2268,12 @@
                  placeholder="e.g. Warm natural light; plants, soil, gardens and calm spaces; greens and golds; Indian settings">${_escHtml(pstyle)}</textarea>
                <div style="font-size:12px;color:#6d7482;margin-top:4px;">The places, light, colours and mood of your own pictures. AI photos and Idea pictures follow it.</div>
              </div>`,
-             `<span id="kn-ps-acts-${id}">${btn(pstyle ? "Edit" : "Write it", `editPictureStyle('${id}')`, !pstyle)}${btn("Suggest from my LinkedIn", `suggestPictureStyle('${id}', this)`)}</span>`,
+             `<span id="kn-ps-acts-${id}">${btn(pstyle ? "Edit" : "Write it", `editPictureStyle('${id}')`, !pstyle)}${btn("Suggest from my LinkedIn", `suggestPictureStyle('${id}', this)`)}</span>
+              <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;color:#3b4350;">Cards
+                <select onchange="saveCardPrefer('${id}', this)" style="font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid #d5dae3;border-radius:6px;">
+                  <option value="" ${raw.card_prefer === "words" ? "" : "selected"}>A mix that fits each post</option>
+                  <option value="words" ${raw.card_prefer === "words" ? "selected" : ""}>My line and my photo, no grids</option>
+                </select></label>`,
              pstyle ? "✓ Set" : "Not yet"),
       ];
       return `<section class="knows" aria-label="What Voyce knows about ${_escHtml(raw.name || "")}">
@@ -2285,6 +2293,17 @@
         }
         const box = document.getElementById(`kn-ph-${p.id}`);
         if (box) box.innerHTML = list.slice(0, 5).map(x => x.thumb ? `<img src="data:image/jpeg;base64,${x.thumb}" alt="">` : "").join("");
+      }
+      window._wmCache = window._wmCache || {};
+      for (const p of profiles || []) {   // work pictures: a few thumbnails in their tile
+        if (!(p.work_count > 0)) continue;
+        let list = window._wmCache[p.id];
+        if (!list || list.length !== p.work_count) {
+          try { const r = await fetch(`/profiles/${encodeURIComponent(p.id)}/work-media`, { headers: ah() }); list = r.ok ? await r.json() : []; } catch (_) { list = []; }
+          window._wmCache[p.id] = list;
+        }
+        const box = document.getElementById(`kn-wm-${p.id}`);
+        if (box) box.innerHTML = list.slice(0, 5).map(x => x.thumb ? `<img src="data:image/jpeg;base64,${x.thumb}" alt="" title="${_escHtml((x.tags || []).join(", ") || x.kind || "")}">` : "").join("");
       }
     }
 
@@ -2311,6 +2330,13 @@
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "Save"; }
       }
+    }
+    async function saveCardPrefer(id, sel) {
+      const r = await fetch(`/companies/${id}/picture-style`, { method: "PUT", headers: ah(), body: JSON.stringify({ card_prefer: sel.value }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.detail || "Couldn't save that.", "warn"); return; }
+      (currentProfiles || []).forEach(p => { if (p.id === id) p.card_prefer = d.card_prefer; });
+      toast(d.card_prefer === "words" ? "Saved. Cards carry your line and your photo; grids only for your own method or numbers." : "Saved. Voyce picks the card that fits each post.", "success");
     }
     async function suggestPictureStyle(id, btn) {
       if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Looking at your posts…"; }

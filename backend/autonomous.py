@@ -1381,6 +1381,23 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
     try:
         import carousel as C
         import author_photos
+        # The post is about the author's own campaign, award or team, and we hold a real picture of it: that picture,
+        # as it is (1 Dec 2026, work_media), before anything is drawn
+        try:
+            import io
+            import work_media
+            wm = work_media.match(company, post_text)
+            if wm is not None:
+                im = work_media.picture(wm)
+                buf = io.BytesIO()
+                im.save(buf, format="PNG")
+                work_media.mark_used(wm)
+                first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
+                tags = ", ".join(wm.get("tags") or [])
+                return {"png": buf.getvalue(), "format": "work", "kind": wm.get("kind", ""), "band": "photo",
+                        "alt": ((wm.get("note") or "") + (f" ({tags})" if tags else "") or first or "post picture")[:200]}
+        except Exception as e:
+            logger.warning(f"[Autonomous] work picture skipped: {e}")
         has_photos = author_photos.count(company.get("id", "")) > 0
         last_fmt, last_kind = _last_daily_picture(company.get("id", ""))
         subject = {**company, "last_picture_format": last_fmt or company.get("last_picture_format", ""),

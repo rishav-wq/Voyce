@@ -1,0 +1,178 @@
+"""The author's work pictures (1 Dec 2026): real pictures of their own campaigns, results, awards and team, kept on
+the profile and used only when a post is about them.
+
+Why: an agency founder's best proof is the work itself (Maddiee Amrutkar's Domino's campaign: creator frames, the
+results card, the ET Brand Disruption trophy), but the photo store (author_photos) is "photos of you", used in turn
+on any post, so a Domino's creative would land on a hiring post. Here every picture carries what it is about (the
+brands or awards it shows, or "team"), and the daily picture uses one only when the post names that brand or award,
+or is about the team. Nothing is generated or retouched: the picture goes out as it is, cropped to the post's shape
+when it is upright, or whole on a softened copy of itself when it is wide (a results card keeps all its numbers).
+"""
+import base64
+import io
+import os
+import re
+import secrets
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Header, HTTPException
+
+import db
+import notes   # its sign-in and ownership checks
+
+router = APIRouter()
+MAX_ITEMS = int(os.getenv("MAX_WORK_MEDIA", "300") or 300)
+LONG_SIDE = 1600
+KINDS = ("campaign", "results", "award", "team")
+_TEAM_WORDS = re.compile(r"\b(team|teammates?|hiring|hire|interns?|culture|our people|colleagues|office|celebrat\w*|"
+                         r"offsite|joined us|welcome|workshops?|sessions?|students?|participants?|classroom|class|"
+                         r"trainees?|batch|cohort|masterclass)\b", re.I)
+_OCCASION = re.compile(r"costume|halloween|party|diwali|holi|christmas|birthday|puja|pooja|dance|cake|festival|ghost|navratri|ganpati")
+_WORK_WORDS = {"team", "office", "working", "work", "meeting", "desk", "discussion", "brainstorm", "interns", "intern",
+               "colleagues", "planning", "group", "session", "workshop", "laptop", "laptops", "table", "together",
+               "students", "participants", "classroom", "class", "training", "trainer", "speaking", "audience", "children"}
+
+
+def _col():
+    return db.work_media
+
+
+def count(company_id: str) -> int:
+    try:
+        return _col().count_documents({"company_id": company_id}) if company_id else 0
+    except Exception:
+        return 0
+
+
+def _jpeg(im, q: int = 86) -> bytes:
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=q, optimize=True)
+    return buf.getvalue()
+
+
+def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = "", source: str = "") -> dict:
+    """Store one work picture: kind (campaign|results|award|team) and tags (the brands or awards it shows)."""
+    from PIL import Image, ImageOps
+    if kind not in KINDS:
+        raise ValueError(f"kind must be one of {KINDS}")
+    if count(company["id"]) >= MAX_ITEMS:
+        raise ValueError(f"a profile keeps up to {MAX_ITEMS} work pictures")
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
+    if min(im.size) < 400:
+        raise ValueError("too small")
+    im.thumbnail((LONG_SIDE, LONG_SIDE), Image.LANCZOS)
+    tags = [t.strip() for t in tags or [] if str(t).strip()][:6]
+    doc = {"id": "wm_" + secrets.token_hex(5), "company_id": company["id"], "user_id": company.get("user_id", ""),
+           "image": base64.b64encode(_jpeg(im)).decode(), "w": im.width, "h": im.height, "kind": kind, "tags": tags,
+           "note": (note or "")[:140], "source": (source or "")[:300],
+           "created_at": datetime.now(timezone.utc).isoformat(), "uses": 0, "used_at": ""}
+    _col().insert_one(dict(doc))
+    return _public(doc)
+
+
+def _public(doc: dict, thumb: bool = True) -> dict:
+    out = {k: doc.get(k) for k in ("id", "w", "h", "kind", "tags", "note", "source", "created_at", "uses")}
+    if thumb and doc.get("image"):
+        try:
+            from PIL import Image
+            im = Image.open(io.BytesIO(base64.b64decode(doc["image"])))
+            im.thumbnail((320, 320))
+            out["thumb"] = base64.b64encode(_jpeg(im, 80)).decode()
+        except Exception:
+            out["thumb"] = ""
+    return out
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9 ]", "", (s or "").lower().replace("’", "'").replace("'", ""))
+
+
+def _named(tag: str, text: str) -> bool:
+    """Whether the post names this brand or award ("Domino's" matches "Dominos"; a two-word tag matches on its
+    distinctive first word only when that word is long, so "ET Brand Disruption Awards" matches "Brand Disruption")."""
+    t, body = _norm(tag), " " + _norm(text) + " "
+    if not t:
+        return False
+    if f" {t} " in body:
+        return True
+    words = [w for w in t.split() if len(w) >= 5 and w not in ("awards", "award", "india", "brand", "media", "group")]
+    return any(f" {w} " in body for w in words)
+
+
+def match(company: dict | None, post_text: str) -> dict | None:
+    """The work picture for this post, or None: one whose brand or award the post names (results first when the post
+    gives numbers, then campaign, then award), else a team picture when the post is about the team. Least used first."""
+    cid = (company or {}).get("id")
+    if not cid or not post_text:
+        return None
+    try:
+        docs = list(_col().find({"company_id": cid}, {"_id": 0}))
+    except Exception:
+        return None
+    if not docs:
+        return None
+    named = [d for d in docs if d.get("kind") != "team" and any(_named(t, post_text) for t in d.get("tags") or [])]
+    has_numbers = bool(re.search(r"\d[\d,.]*\s*(%|x\b|m\b|cr\b|crore|lakh|million|k\b)", post_text, re.I))
+    order = {"results": 0 if has_numbers else 2, "campaign": 1, "award": 1}
+    pool = sorted(named, key=lambda d: (order.get(d.get("kind"), 3), int(d.get("uses") or 0), d.get("used_at") or ""))
+    if not pool and _TEAM_WORDS.search(post_text):
+        # a team picture that fits the post: people at work by default; a party, costume or festival picture only when
+        # the post is about that occasion (1 Dec 2026: a hiring post first drew a Halloween ghost-bride prize photo)
+        body = set(re.findall(r"[a-z]{4,}", _norm(post_text)))
+        def fit(d):
+            note = _norm(d.get("note") or "")
+            occasion = _OCCASION.search(note)
+            if occasion and occasion.group(0) not in _norm(post_text):
+                return None
+            words = set(re.findall(r"[a-z]{4,}", note))
+            return len(words & body) * 2 + len(words & _WORK_WORDS)
+        scored = [(fit(d), d) for d in docs if d.get("kind") == "team"]
+        scored = [(s, d) for s, d in scored if s is not None and s > 0]
+        pool = [d for s, d in sorted(scored, key=lambda x: (-x[0], int(x[1].get("uses") or 0), x[1].get("used_at") or ""))]
+    return pool[0] if pool else None
+
+
+def picture(doc: dict, w: int = 1080, h: int = 1350):
+    """The work picture at the post's size: an upright picture cropped to fill, a wide one whole on a softened,
+    darkened copy of itself. A PIL image."""
+    from PIL import Image, ImageFilter, ImageEnhance
+    im = Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB")
+    target = w / h
+    if im.width / im.height <= target * 1.25:      # upright or near the post's shape: fill and crop the centre
+        scale = max(w / im.width, h / im.height)
+        r = im.resize((int(im.width * scale + 0.5), int(im.height * scale + 0.5)), Image.LANCZOS)
+        x, y = (r.width - w) // 2, (r.height - h) // 2
+        return r.crop((x, y, x + w, y + h))
+    scale = max(w / im.width, h / im.height)        # wide: whole picture on a blurred copy of itself
+    bg = im.resize((int(im.width * scale + 0.5), int(im.height * scale + 0.5)), Image.LANCZOS)
+    x, y = (bg.width - w) // 2, (bg.height - h) // 2
+    bg = ImageEnhance.Brightness(bg.crop((x, y, x + w, y + h)).filter(ImageFilter.GaussianBlur(40))).enhance(0.55)
+    fit = min(w / im.width, h / im.height)
+    fg = im.resize((int(im.width * fit), int(im.height * fit)), Image.LANCZOS)
+    bg.paste(fg, ((w - fg.width) // 2, (h - fg.height) // 2))
+    return bg
+
+
+def mark_used(doc: dict) -> None:
+    try:
+        _col().update_one({"id": doc["id"]}, {"$inc": {"uses": 1}, "$set": {"used_at": datetime.now(timezone.utc).isoformat()}})
+    except Exception:
+        pass
+
+
+# ── API: Settings lists them and can remove one ───────────────────────────────────────────────────────────────────
+@router.get("/profiles/{company_id}/work-media")
+def list_work_media(company_id: str, x_token: str = Header(None)):
+    user = notes._user(x_token)
+    notes._owned(company_id, user["id"])
+    return [_public(d) for d in _col().find({"company_id": company_id}, {"_id": 0}).sort("created_at", 1)]
+
+
+@router.delete("/profiles/{company_id}/work-media/{media_id}")
+def delete_work_media(company_id: str, media_id: str, x_token: str = Header(None)):
+    user = notes._user(x_token)
+    notes._owned(company_id, user["id"])
+    res = _col().delete_one({"company_id": company_id, "id": media_id})
+    if not res.deleted_count:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
