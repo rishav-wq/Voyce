@@ -609,6 +609,9 @@ _ED_THEMES = {
 # author's face on the cover); CARD_DESIGN=v1 goes back to the editorial design below, and so
 # does any card or deck the new design fails to draw.
 CARD_DESIGN = os.getenv("CARD_DESIGN", "v2").strip().lower()
+# 30 Nov 2026 visual audit: the editorial cards (editorial.py) draw every daily picture they can; CARD_FAMILY=v2 goes
+# back to the chain below (hand-lettered ladders, dark compare cards, AI concept pictures).
+CARD_FAMILY_EDITORIAL = os.getenv("CARD_FAMILY", "editorial").strip().lower() == "editorial"
 # The icons designs.py draws; a writer names one per point, or none
 CARD_ICONS = ("pulse", "alert", "network", "link", "growth", "decline", "money", "clock", "people",
               "target", "check", "shield", "idea", "gear", "calendar", "chat", "search", "doc")
@@ -1676,7 +1679,7 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # AI-drawn pictures, with a floor per format; exact drawn cards never go through it. A judge that can't answer lets
 # the picture through. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
-JUDGE_MIN = {"concept": 7, "explainer": 6, "notebook": 5}
+JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5}   # explainer raised 6->7 (30 Nov 2026 visual audit)
 
 _CRAFT_SYSTEM = """You are a strict art director for senior B2B LinkedIn creators (consultants, founders, CXOs). You judge ONE
 image the way a busy senior reader sees it on a phone in the feed: is it top-level, the kind that stops the scroll and
@@ -1856,6 +1859,9 @@ def _explainer_image(content: dict, company: dict | None):
     words = ([title] if title else []) + labels + ([sig] if sig else [])
     prompt = ("A hand-drawn explainer sketch in the style of Sketchplanations: simple, confident black ink lines on warm "
               "off-white paper, lots of empty space, flat, no shading, no photo, no frame, no desk. "
+              "Draw the mechanism with objects, arrows and labelled parts, like a clean diagram from a good textbook; "
+              "no speech bubbles, no crowd scenes, no cartoon faces (a person, if needed, is one simple featureless figure); "
+              "at most one small scene, never a strip of panels. "
               + (f'Hand-lettered title at the top: "{title}". ' if title else "")
               + f"{content.get('ex_scene', '')} Hand-lettered labels, exactly these words and no others: "
               + "; ".join(f'"{w}"' for w in labels)
@@ -2527,6 +2533,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         out = _vary(out, company)
     if out["format"] == "concept" and out["image_concept"] and out["card_headline"]:
         out.update(concept_metaphor(out, company))
+    out["forced"] = force_format in _IMAGE_FORMATS   # the user chose this format by name (Write page)
     return out
 
 
@@ -2672,6 +2679,22 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
     brand = (company or {}).get("name", "Voyce")
     concept = (content.get("image_concept") or "").strip()
     fmt = (content.get("format") or "scene").strip().lower()
+
+    if CARD_FAMILY_EDITORIAL and not content.get("forced"):
+        # one design system per author (editorial.py); the chain below only for the shapes it leaves alone
+        try:
+            import editorial
+            img, layout = editorial.render(content, company, author=author,
+                                           last_kind=(company or {}).get("last_picture_kind", ""), photo=photo)
+            if img is not None:
+                meta.update(format="editorial", kind=layout, theme="",
+                            band={"photo": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
+                                  "list": "paper", "stat": "dark"}.get(layout, "paper"))
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                return buf.getvalue()
+        except Exception as e:
+            logging.warning(f"[Editorial] card failed, using the v2 chain: {e}")
 
     def _png(img) -> bytes:
         buf = io.BytesIO()

@@ -1,0 +1,670 @@
+"""Voyce's editorial cards (30 Nov 2026 visual audit): one design system per author, drawn in Pillow.
+
+Why: since 1 Nov the daily pictures were a hand-lettered pyramid, a dark tech card and an AI stock metaphor, in
+turns, for the same author. Graded 3-6 by the audit. What a strong feed has instead is one look, many posts:
+two brand colours, a serif display face against a sans, a real photo of the author whenever there is one, and
+no AI pictures. Six layouts, rotated so no two consecutive posts share one:
+
+  photo    the author's own photo (duotone in the brand's dark colour) with the line in serif
+  quote    a pull quote: big quotation mark, the line in sans with its turn in italic serif
+  poster   one big serif phrase, a short body, the key line in a dark panel
+  compare  two columns, what most do against what works
+  list     numbered points with large serif numerals
+  stat     one number from the post, large, with its line and source
+
+Colours come from the profile's brand kit looks (carousel._brand_looks); without a kit, from brand_color; without
+that, Voyce's house navy and paper. Fonts: Instrument Serif (OFL) for display, the brand's sans when held
+(Poppins, Instrument Sans, Montserrat), else Inter. Everything is drawn at 4x and downscaled.
+
+render(content, company, author) -> (PIL.Image 1080x1350, layout) or (None, "") when the post's shape is one the
+v2 diagrams still draw better (chart, spectrum, venn, gap, scorecard, table, timeline, matrix). carousel.py calls
+this first when CARD_FAMILY=editorial and falls back to its own chain if it raises.
+"""
+import os
+import re
+import logging
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+import carousel as C
+
+logger = logging.getLogger("voyce.editorial")
+
+S = C._SCALE
+W, H = C.SLIDE_W * S, C.SLIDE_H * S
+M = 80 * S
+_FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+LAYOUTS = ("photo", "quote", "poster", "compare", "list", "stat")
+CARD_FAMILY = os.getenv("CARD_FAMILY", "editorial").strip().lower()
+EDITORIAL_JUDGE = os.getenv("EDITORIAL_JUDGE", "0") != "0"      # the vision judge on code-drawn cards (cost: one Sonnet look)
+
+_HOUSE_ACCENT = (16, 42, 67)          # Voyce navy, for a profile with no colours of its own
+_PAPER = (247, 246, 242)
+
+
+# ── fonts ─────────────────────────────────────────────────────────────────────────────────────────
+def _tt(name: str, px: float):
+    try:
+        return ImageFont.truetype(os.path.join(_FONTS, name), max(8, int(px * S)))
+    except Exception:
+        return None
+
+
+def serif(px: float, italic: bool = False):
+    return _tt("InstrumentSerif-Italic.ttf" if italic else "InstrumentSerif-Regular.ttf", px) \
+        or _tt("CrimsonText-Regular.ttf", px) or C._font(int(px * S), bold=True)
+
+
+def sans(px: float, weight: str = "regular", family: str = ""):
+    """weight: regular | semi | bold. family: the brand kit's font key when held."""
+    fam = (family or "").strip().lower()
+    if fam == "poppins":
+        f = _tt({"regular": "Poppins-Regular.ttf", "semi": "Poppins-SemiBold.ttf", "bold": "Poppins-Bold.ttf"}[weight], px)
+        if f:
+            return f
+    if fam == "instrument sans":
+        f = _tt("InstrumentSans-Variable.ttf", px)
+        if f:
+            try:
+                f.set_variation_by_axes([100, {"regular": 400, "semi": 600, "bold": 700}[weight]])
+            except Exception:
+                pass
+            return f
+    if fam == "montserrat" and weight == "bold":
+        f = _tt("Montserrat-Bold.ttf", px)
+        if f:
+            return f
+    return C._font(int(px * S), bold=(weight == "bold"), semi=(weight == "semi"))
+
+
+# ── colour ────────────────────────────────────────────────────────────────────────────────────────
+def _rgb(v):
+    if isinstance(v, (tuple, list)) and len(v) == 3:
+        return tuple(int(x) for x in v)
+    if isinstance(v, str):
+        return C._hex_to_rgb(v)
+    return None
+
+
+def _lum(c) -> float:
+    return C._luminance(c)
+
+
+def _looks(company: dict | None) -> dict:
+    """{dark, light, tint, accent, font, site, logo} for the profile."""
+    kit_looks = [l for l in C._brand_looks(company) if l]
+    font = str(((company or {}).get("brand_kit") or {}).get("font") or "")
+    site = (kit_looks[0].get("site") if kit_looks else "") or ""
+    logo = (kit_looks[0].get("logo") if kit_looks else {}) or {}
+    accent = None
+    for l in kit_looks:
+        a = _rgb(l.get("accent"))
+        if a and 0.08 < _lum(a) < 0.9:
+            accent = a
+            break
+    accent = accent or C._brand_accent(company) or _HOUSE_ACCENT
+    dark = next((l for l in kit_looks if _lum(_rgb(l["bg"])) < 0.25), None)
+    light = next((l for l in kit_looks if _lum(_rgb(l["bg"])) > 0.85), None)
+    tint = next((l for l in kit_looks if 0.25 <= _lum(_rgb(l["bg"])) <= 0.85), None)
+
+    def norm(l, fallback):
+        if not l:
+            return fallback
+        return {k: _rgb(l[k]) for k in ("bg", "ink", "body", "muted", "rule", "accent", "marker", "on_marker")}
+
+    base_dark = C._mix(accent, (0, 0, 0), 0.72) if _lum(accent) > 0.2 else C._mix(accent, (0, 0, 0), 0.35)
+    d_fallback = {"bg": base_dark, "ink": (255, 255, 255), "body": (222, 228, 234), "muted": (158, 172, 186),
+                  "rule": C._mix(base_dark, (255, 255, 255), 0.14), "accent": C._mix(accent, (255, 255, 255), 0.45) if _lum(accent) < 0.3 else accent,
+                  "marker": accent, "on_marker": (255, 255, 255)}
+    l_fallback = {"bg": _PAPER, "ink": (21, 25, 33), "body": (52, 58, 70), "muted": (108, 114, 126), "rule": (224, 222, 216),
+                  "accent": accent, "marker": C._mix(accent, (255, 255, 255), 0.75), "on_marker": (21, 25, 33)}
+    t_fallback = {"bg": C._mix(accent, (255, 255, 255), 0.80), "ink": (21, 25, 33), "body": (52, 58, 70), "muted": (96, 104, 116),
+                  "rule": C._mix(accent, (255, 255, 255), 0.55), "accent": accent if _lum(accent) < 0.5 else C._mix(accent, (0, 0, 0), 0.4),
+                  "marker": accent, "on_marker": (255, 255, 255)}
+    out = {"dark": norm(dark, d_fallback), "light": norm(light, l_fallback), "tint": norm(tint, t_fallback),
+           "accent": accent, "font": font, "site": site, "logo": logo}
+    # a dark look whose accent is as dark as its page gets a readable accent
+    for key in ("dark",):
+        t = out[key]
+        if abs(_lum(t["accent"]) - _lum(t["bg"])) < 0.25:
+            t["accent"] = C._mix(t["accent"], (255, 255, 255), 0.55)
+    return out
+
+
+# ── text ──────────────────────────────────────────────────────────────────────────────────────────
+def _tw(d, text, f) -> int:
+    return C._tw(d, text, f)
+
+
+def _lh(d, f) -> int:
+    return d.textbbox((0, 0), "Hg", font=f)[3]
+
+
+def _wrap(d, words: list, f_of, max_w: int) -> list:
+    """words: [(word, hot)]; f_of(hot) -> font. Lines of [(word, hot)]."""
+    lines, cur, cur_w = [], [], 0
+    for w, hot in words:
+        f = f_of(hot)
+        ww = _tw(d, w, f)
+        sp = _tw(d, " ", f)
+        if cur and cur_w + sp + ww > max_w:
+            lines.append(cur)
+            cur, cur_w = [(w, hot)], ww
+        else:
+            cur_w = cur_w + (sp if cur else 0) + ww
+            cur.append((w, hot))
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def _split_emph(text: str, emph: str) -> list:
+    """(word, hot) for the text; hot = the emphasis phrase (given, else the last clause of a two-part line)."""
+    text = " ".join((text or "").split())
+    words = text.split()
+    norm = lambda w: w.strip('.,!?;:"\'“”‘’()').lower()
+    hot = set()
+    target = [norm(w) for w in (emph or "").split() if norm(w)]
+    if target:
+        for i in range(len(words) - len(target) + 1):
+            if [norm(w) for w in words[i:i + len(target)]] == target:
+                hot = set(range(i, i + len(target)))
+                break
+    if not hot:
+        # the turn: after the last full stop or colon that is not the final character
+        m = None
+        for mm in re.finditer(r"[.:]\s+", text):
+            m = mm
+        if m and len(text[m.end():].split()) >= 2:
+            start = len(text[:m.end()].split())
+            hot = set(range(start, len(words)))
+    return [(w, i in hot) for i, w in enumerate(words)]
+
+
+def _draw_rich(d, words: list, x: int, y: int, max_w: int, f_plain, f_hot, ink, hot_ink, gap: int = 0,
+               align: str = "left") -> int:
+    """Wrapped mixed-font text. Returns the y under it."""
+    f_of = lambda hot: f_hot if hot else f_plain
+    step = max(_lh(d, f_plain), _lh(d, f_hot))
+    for line in _wrap(d, words, f_of, max_w):
+        lw = sum(_tw(d, w, f_of(h)) for w, h in line) + sum(_tw(d, " ", f_of(h)) for w, h in line[:-1])
+        px = x + ((max_w - lw) // 2 if align == "center" else 0)
+        base = y + step
+        for w, h in line:
+            f = f_of(h)
+            # align baselines of the two faces
+            asc = d.textbbox((0, 0), "H", font=f)[3]
+            d.text((px, base - asc), w, font=f, fill=hot_ink if h else ink)
+            px += _tw(d, w, f) + _tw(d, " ", f)
+        y += step + gap
+    return y
+
+
+def _measure_rich(d, words, max_w, f_plain, f_hot, gap=0) -> tuple:
+    f_of = lambda hot: f_hot if hot else f_plain
+    lines = _wrap(d, words, f_of, max_w)
+    step = max(_lh(d, f_plain), _lh(d, f_hot))
+    return len(lines), len(lines) * (step + gap)
+
+
+def _fit_rich(d, words, max_w, sizes, maker_plain, maker_hot, max_lines, gap_ratio=0.0):
+    """The largest size whose wrapped lines are no more than max_lines. (f_plain, f_hot, gap, height)."""
+    for px in sizes:
+        fp, fh = maker_plain(px), maker_hot(px)
+        gap = int(px * S * gap_ratio)
+        n, h = _measure_rich(d, words, max_w, fp, fh, gap)
+        if n <= max_lines:
+            return fp, fh, gap, h
+    px = sizes[-1]
+    fp, fh = maker_plain(px), maker_hot(px)
+    gap = int(px * S * gap_ratio)
+    return fp, fh, gap, _measure_rich(d, words, max_w, fp, fh, gap)[1]
+
+
+def _plain(d, text: str, x: int, y: int, max_w: int, f, ink, gap: int = 0, max_lines: int = 0) -> int:
+    words = [(w, False) for w in " ".join((text or "").split()).split()]
+    lines = _wrap(d, words, lambda h: f, max_w)
+    if max_lines and len(lines) > max_lines:
+        lines = lines[:max_lines]
+        last = [w for w, _ in lines[-1]]
+        while last and _tw(d, " ".join(last) + "…", f) > max_w:
+            last.pop()
+        lines[-1] = [(w, False) for w in last[:-1]] + [(last[-1] + "…" if last else "…", False)]
+    step = _lh(d, f)
+    for line in lines:
+        d.text((x, y), " ".join(w for w, _ in line), font=f, fill=ink)
+        y += step + gap
+    return y
+
+
+def _spaced(d, text: str, x: int, y: int, f, ink, tracking: float = 0.22, right: bool = False):
+    """Letter-spaced small caps label; returns its width."""
+    text = (text or "").upper()
+    adv = int(f.size * tracking)
+    width = sum(_tw(d, ch, f) + adv for ch in text) - adv if text else 0
+    px = x - width if right else x
+    for ch in text:
+        d.text((px, y), ch, font=f, fill=ink)
+        px += _tw(d, ch, f) + adv
+    return width
+
+
+# ── parts ─────────────────────────────────────────────────────────────────────────────────────────
+def _page(t: dict):
+    img = Image.new("RGB", (W, H), t["bg"])
+    return img, ImageDraw.Draw(img)
+
+
+def _done(img):
+    return img.resize((W // S, H // S), Image.LANCZOS)
+
+
+def _avatar(img, avatar, name: str, x: int, y: int, size: int, t: dict):
+    d = ImageDraw.Draw(img)
+    if avatar is not None:
+        av = ImageOps.fit(avatar.convert("RGB"), (size, size), Image.LANCZOS, centering=(0.5, 0.3))
+        m = Image.new("L", (size, size), 0)
+        ImageDraw.Draw(m).ellipse([0, 0, size, size], fill=255)
+        img.paste(av, (x, y), m)
+        return
+    d.ellipse([x, y, x + size, y + size], fill=t["accent"])
+    f = sans(size / S * 0.42, "bold")
+    ini = ((name or "V").strip()[:1] or "V").upper()
+    b = d.textbbox((0, 0), ini, font=f)
+    d.text((x + (size - (b[2] - b[0])) // 2 - b[0], y + (size - (b[3] - b[1])) // 2 - b[1]), ini, font=f, fill=t["on_marker"])
+
+
+def _byline(img, d, t: dict, L: dict, name: str, title: str, y_bottom: int, avatar=None, rule: bool = True,
+            x: int = M, max_w: int = 0):
+    """Name and title at the bottom left; the brand mark at the bottom right. Returns the top y used."""
+    fn, ft = sans(27, "semi", L["font"]), sans(22, "regular", L["font"])
+    size = 84 * S if avatar is not None else 0
+    text_h = _lh(d, fn) + 6 * S + _lh(d, ft)
+    block = max(size, text_h)
+    top = y_bottom - block
+    tx = x + (size + 20 * S if avatar is not None else 0)
+    if avatar is not None:
+        _avatar(img, avatar, name, x, top, size, t)
+    ty = top + (block - text_h) // 2
+    max_w = max_w or (W - M - tx - 300 * S)
+    d.text((tx, ty), C._fit_one_line(d, name, fn, max_w), font=fn, fill=t["ink"])
+    d.text((tx, ty + _lh(d, fn) + 6 * S), C._fit_one_line(d, title, ft, max_w), font=ft, fill=t["muted"])
+    if rule:
+        d.line([(x, top - 30 * S), (W - M, top - 30 * S)], fill=t["rule"], width=max(2, S // 2))
+    return top - 30 * S
+
+
+def _mark(d, t: dict, L: dict, y: int, x_right: int = W - M, px: float = 19):
+    """The brand mark at the top right: the company's short name or site, letter-spaced."""
+    label = (L["site"] or "").replace("https://", "").replace("http://", "").replace("www.", "").strip("/")
+    label = label or ""
+    if not label:
+        return
+    _spaced(d, label, x_right, y, sans(px, "semi", L["font"]), t["accent"], 0.26, right=True)
+
+
+def _duotone(photo: Image.Image, t: dict) -> Image.Image:
+    """The author's photo in the brand's dark colour: a mono photo tinted between the page and near-white."""
+    g = ImageOps.autocontrast(photo.convert("L"), cutoff=1)
+    dark = C._mix(t["bg"], (0, 0, 0), 0.25)
+    light = C._mix(t["bg"], (255, 255, 255), 0.88)
+    return ImageOps.colorize(g, black=dark, white=light, mid=C._mix(dark, light, 0.5))
+
+
+def _fit_photo(photo: Image.Image, box_w: int, box_h: int, focus_y: float = 0.25) -> Image.Image:
+    return ImageOps.fit(photo, (box_w, box_h), Image.LANCZOS, centering=(0.5, focus_y))
+
+
+# ── content ───────────────────────────────────────────────────────────────────────────────────────
+def _first_line(text: str) -> str:
+    return next((l.strip() for l in (text or "").splitlines() if l.strip()), "")
+
+
+def _headline(content: dict) -> str:
+    for k in ("card_headline", "key_line", "dg_line", "dg_title", "nb_title", "ex_title"):
+        v = " ".join(str(content.get(k) or "").split())
+        if len(v.split()) >= 3:
+            return v
+    return _first_line(content.get("post_text", ""))[:140]
+
+
+def _subtext(content: dict, headline: str) -> str:
+    for k in ("card_subtext", "dg_line", "key_line", "page_setup"):
+        v = " ".join(str(content.get(k) or "").split())
+        if v and v != headline and len(v.split()) >= 4:
+            return v
+    return ""
+
+
+def _items(content: dict) -> list:
+    for k in ("dg_items", "dg_levels", "nb_items", "card_points", "checklist"):
+        v = content.get(k)
+        if isinstance(v, list) and len([x for x in v if str(x).strip()]) >= 3:
+            return [" ".join(str(x).split()) for x in v if str(x).strip()][:6]
+    return []
+
+
+def _pairs(content: dict) -> list:
+    v = content.get("dg_pairs")
+    out = []
+    if isinstance(v, list):
+        for p in v:
+            if isinstance(p, dict):
+                a, b = p.get("problem") or p.get("from") or p.get("left") or "", p.get("fix") or p.get("to") or p.get("right") or ""
+            elif isinstance(p, (list, tuple)) and len(p) >= 2:
+                a, b = p[0], p[1]
+            else:
+                continue
+            if str(a).strip() and str(b).strip():
+                out.append((" ".join(str(a).split()), " ".join(str(b).split())))
+    return out[:5]
+
+
+def choose_layout(content: dict, has_photo: bool, last_kind: str = "") -> str:
+    """The layout for this post, from its shape, with the author's last card kept different."""
+    shape = (content.get("post_shape") or "").lower()
+    last = (last_kind or "").replace("editorial:", "")
+    pairs, items = _pairs(content), _items(content)
+    left, right = content.get("dg_left") or [], content.get("dg_right") or []
+    if shape == "contrast" and len(left) >= 2 and len(right) >= 2:
+        return "compare"
+    if shape == "list":
+        if len(pairs) >= 3 and (last != "compare" or len(items) < 3):
+            return "compare"
+        if len(items) >= 3:
+            return "list"
+    if shape == "stat" and content.get("dg_number"):
+        return "stat"
+    if shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer":
+        return "explainer"      # the one AI drawing kept (30 Nov 2026): a mechanism, drawn, judged at 7, else a card
+    if shape in ("numbers", "range", "overlap", "gap", "self_check", "options", "journey", "tradeoff"):
+        return ""          # the v2 diagrams draw these
+    # claim, argument, mechanism, moment and anything else: the author, or a typographic card
+    if has_photo and last != "photo":
+        return "photo"
+    head = _headline(content)
+    two_part = bool(re.search(r"[.:;,!?]\s+\S", head)) and len(head.split()) >= 6
+    if not two_part:
+        return "quote"          # the poster needs a big phrase and a rest; a one-line claim reads best as a quote
+    return "poster" if last == "quote" else "quote"
+
+
+# ── layouts ───────────────────────────────────────────────────────────────────────────────────────
+def _photo_layout(content, company, L, author, photo):
+    t = L["dark"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    eyebrow = _eyebrow_text(content)
+    y = M
+    if eyebrow:
+        _spaced(d, eyebrow, M, y, sans(21, "semi", L["font"]), t["accent"], 0.22)
+    _mark(d, t, L, y)
+    # the photo: bottom right, about 46% wide, 50% tall; duotone
+    pw, ph = int(W * 0.46), int(H * 0.50)
+    pic = _duotone(_fit_photo(photo, pw, ph, 0.2), t)
+    img.paste(pic, (W - pw, H - ph))
+    # the line: serif, the turn in italic accent; sits above the photo's top, in the full width
+    words = _split_emph(_headline(content), content.get("card_emphasis", ""))
+    top = M + 70 * S
+    avail_h = (H - ph) - top - 60 * S
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (112, 104, 96, 88, 80, 72, 64), lambda p: serif(p), lambda p: serif(p, True), 6, 0.02)
+    if hh > avail_h:
+        fp, fh, gap, hh = _fit_rich(d, words, int(W * 0.56) - M, (88, 80, 72, 64, 56), lambda p: serif(p), lambda p: serif(p, True), 8, 0.02)
+    _draw_rich(d, words, M, top, W - 2 * M if hh <= avail_h else int(W * 0.56) - M, fp, fh, t["ink"], t["accent"], gap)
+    # byline bottom left, left of the photo
+    d.line([(M, H - M - 150 * S), (M + 300 * S, H - M - 150 * S)], fill=t["accent"], width=3 * S)
+    fn, ft = sans(27, "semi", L["font"]), sans(23, "regular", L["font"])
+    d.text((M, H - M - 120 * S), C._fit_one_line(d, name, fn, W - pw - M - 30 * S), font=fn, fill=t["ink"])
+    d.text((M, H - M - 120 * S + _lh(d, fn) + 8 * S), C._fit_one_line(d, title, ft, W - pw - M - 30 * S), font=ft, fill=t["accent"])
+    return img
+
+
+def _quote_layout(content, company, L, author, avatar):
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    # the big quotation mark in the marker tint
+    fq = serif(400)
+    d.text((M - 14 * S, M - 90 * S), "“", font=fq, fill=t["marker"])
+    words = _split_emph(_headline(content), content.get("card_emphasis", ""))
+    sizes = (96, 88, 80, 74, 68, 62, 56, 50, 44) if len(words) <= 12 else (74, 68, 62, 56, 50, 44)
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, sizes, lambda p: sans(p, "semi", L["font"]), lambda p: serif(p * 1.16, True), 5, 0.08)
+    sub = _subtext(content, _headline(content))
+    fs = sans(30, "regular", L["font"])
+    sub_h = 0
+    if sub:
+        n_sub = min(4, len(_wrap(d, [(w, False) for w in sub.split()], lambda h: fs, int((W - 2 * M) * 0.92))))
+        sub_h = 34 * S + n_sub * (_lh(d, fs) + 10 * S)
+    top, bottom = M + 220 * S, H - M - 200 * S
+    y = top + max(0, (bottom - top - hh - sub_h) // 2) - 40 * S
+    y = _draw_rich(d, words, M, y, W - 2 * M, fp, fh, t["ink"], t["accent"], gap)
+    if sub:
+        y = _plain(d, sub, M, y + 34 * S, int((W - 2 * M) * 0.92), fs, t["body"], 10 * S, max_lines=4)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    _spaced(d, L["site"].replace("www.", "") if L["site"] else "", W - M, H - M - 50 * S, sans(19, "semi", L["font"]), t["accent"], 0.26, right=True)
+    return img
+
+
+def _poster_layout(content, company, L, author, avatar):
+    t = L["tint"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    eyebrow = _eyebrow_text(content)
+    if eyebrow:
+        _spaced(d, eyebrow, M, M, sans(20, "semi", L["font"]), t["accent"], 0.24)
+    _mark(d, t, L, M)
+    head = _headline(content)
+    # the big phrase: the first clause, up to 4 words; the rest is the body
+    m = re.search(r"[.:;,!?]\s", head)
+    big = head[:m.end()].strip() if m and len(head[:m.end()].split()) <= 5 else " ".join(head.split()[:3])
+    rest = head[len(big):].strip() if head.startswith(big) else head
+    big = big.rstrip(",;:")
+    if not big.endswith((".", "?", "!")):
+        big += "."
+    y = M + 150 * S
+    fb = None
+    for px in (200, 180, 160, 140, 120, 104):
+        fb = serif(px)
+        n, hh = _measure_rich(d, [(w, False) for w in big.split()], W - 2 * M, fb, fb)
+        if n <= 2:
+            break
+    y = _draw_rich(d, [(w, False) for w in big.split()], M, y, W - 2 * M, fb, fb, t["ink"], t["ink"], 0)
+    if rest and len(rest.split()) >= 2:
+        y = _plain(d, rest, M, y + 40 * S, int((W - 2 * M) * 0.9), sans(32, "regular", L["font"]), t["body"], 12 * S, max_lines=4)
+    key = _subtext(content, head)
+    if key:
+        # the dark panel with the key line
+        words = _split_emph(key, "")
+        fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M - 2 * 44 * S, (50, 46, 42, 38, 34), lambda p: serif(p), lambda p: serif(p, True), 3, 0.06)
+        py = y + 60 * S
+        d.rectangle([M, py, W - M, py + hh + 2 * 40 * S], fill=L["dark"]["bg"])
+        _draw_rich(d, words, M + 44 * S, py + 40 * S, W - 2 * M - 2 * 44 * S, fp, fh, (255, 255, 255), L["dark"]["accent"], gap)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar, rule=False)
+    return img
+
+
+def _compare_layout(content, company, L, author, avatar):
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    pairs = _pairs(content)
+    if pairs:
+        left, right = [a for a, _ in pairs], [b for _, b in pairs]
+        lh, rh = content.get("dg_left_head") or "What most do", content.get("dg_right_head") or "What works"
+    else:
+        left, right = list(content.get("dg_left") or [])[:5], list(content.get("dg_right") or [])[:5]
+        lh, rh = content.get("dg_left_head") or "Most teams", content.get("dg_right_head") or "What works"
+    _mark(d, t, L, M)
+    eyebrow = _eyebrow_text(content)
+    if eyebrow:
+        _spaced(d, eyebrow, M, M, sans(20, "semi", L["font"]), t["accent"], 0.24)
+    head = content.get("dg_title") or _headline(content)
+    words = [(w, False) for w in head.split()]
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (76, 70, 64, 58, 52), lambda p: serif(p), lambda p: serif(p), 3, 0.02)
+    y = _draw_rich(d, words, M, M + 70 * S, W - 2 * M, fp, fh, t["ink"], t["ink"], gap) + 50 * S
+    col_w = (W - 2 * M - 56 * S) // 2
+    xl, xr = M, M + col_w + 56 * S
+    fhd = sans(21, "semi", L["font"])
+    _spaced(d, lh, xl, y, fhd, t["muted"], 0.2)
+    _spaced(d, rh, xr, y, fhd, t["accent"], 0.2)
+    y += _lh(d, fhd) + 26 * S
+    d.line([(xl, y), (xl + col_w, y)], fill=t["rule"], width=2 * S)
+    d.line([(xr, y), (xr + col_w, y)], fill=t["accent"], width=2 * S)
+    y += 30 * S
+    n = max(len(left), len(right))
+    avail = (H - M - 150 * S) - y
+    fi = sans(31, "regular", L["font"]); fr = sans(31, "semi", L["font"])
+    for px in (42, 39, 36, 33, 31, 29, 27, 25, 23):
+        fi, fr = sans(px, "regular", L["font"]), sans(px, "semi", L["font"])
+        need = 0
+        for i in range(n):
+            a = left[i] if i < len(left) else ""; b = right[i] if i < len(right) else ""
+            la = len(_wrap(d, [(w, False) for w in a.split()], lambda h: fi, col_w - 46 * S))
+            lb = len(_wrap(d, [(w, False) for w in b.split()], lambda h: fr, col_w - 46 * S))
+            need += max(la, lb) * (_lh(d, fi) + 6 * S) + 34 * S
+        if need <= avail * 0.8:
+            break
+    y += max(0, int((avail - need) * 0.25))
+    for i in range(n):
+        a = left[i] if i < len(left) else ""; b = right[i] if i < len(right) else ""
+        ya = _plain(d, a, xl + 46 * S, y, col_w - 46 * S, fi, t["body"], 6 * S) if a else y
+        yb = _plain(d, b, xr + 46 * S, y, col_w - 46 * S, fr, t["ink"], 6 * S) if b else y
+        if a:
+            d.text((xl, y), "×", font=sans(fi.size / S, "regular", L["font"]), fill=t["muted"])
+        if b:
+            d.ellipse([xr + 2 * S, y + 10 * S, xr + 24 * S, y + 32 * S], fill=t["accent"])
+        y = max(ya, yb) + int(fi.size * 0.9)
+        d.line([(xl, y - 10 * S), (xr + col_w, y - 10 * S)], fill=t["rule"], width=max(1, S // 2))
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+def _list_layout(content, company, L, author, avatar):
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    items = _items(content)
+    _mark(d, t, L, M)
+    eyebrow = _eyebrow_text(content)
+    if eyebrow:
+        _spaced(d, eyebrow, M, M, sans(20, "semi", L["font"]), t["accent"], 0.24)
+    head = content.get("dg_title") or content.get("nb_title") or _headline(content)
+    words = [(w, False) for w in head.split()]
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (78, 72, 66, 60, 54), lambda p: serif(p), lambda p: serif(p), 3, 0.02)
+    y = _draw_rich(d, words, M, M + 70 * S, W - 2 * M, fp, fh, t["ink"], t["ink"], gap) + 46 * S
+    avail = (H - M - 150 * S) - y
+    num_w = 120 * S
+    fi = sans(33, "semi", L["font"])
+    for px in (42, 39, 36, 33, 31, 29, 27, 25, 23):
+        fi = sans(px, "semi", L["font"])
+        need = sum(len(_wrap(d, [(w, False) for w in it.split()], lambda h: fi, W - 2 * M - num_w)) * (_lh(d, fi) + 6 * S) + 44 * S for it in items)
+        if need <= avail * 0.85:
+            break
+    y += max(0, int((avail - need) * 0.25))
+    fnum = serif(72)
+    for i, it in enumerate(items, 1):
+        d.text((M, y - 10 * S), f"{i:02d}", font=fnum, fill=t["accent"])
+        y2 = _plain(d, it, M + num_w, y, W - 2 * M - num_w, fi, t["ink"], 6 * S)
+        y = max(y2, y + _lh(d, fnum)) + int(fi.size * 0.5)
+        d.line([(M, y - 2 * S), (W - M, y - 2 * S)], fill=t["rule"], width=max(1, S // 2))
+        y += int(fi.size * 0.5)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+def _stat_layout(content, company, L, author, avatar):
+    t = L["dark"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    _mark(d, t, L, M)
+    eyebrow = _eyebrow_text(content)
+    if eyebrow:
+        _spaced(d, eyebrow, M, M, sans(20, "semi", L["font"]), t["accent"], 0.24)
+    num = str(content.get("dg_number") or "").strip()
+    fnum = serif(300)
+    for px in (300, 260, 220, 180, 150):
+        fnum = serif(px)
+        if _tw(d, num, fnum) <= W - 2 * M:
+            break
+    y = M + 160 * S
+    d.text((M - 6 * S, y), num, font=fnum, fill=t["ink"])
+    y += _lh(d, fnum) + 40 * S
+    line = content.get("dg_line") or _headline(content)
+    words = _split_emph(line, content.get("card_emphasis", ""))
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (60, 54, 48, 44, 40), lambda p: serif(p), lambda p: serif(p, True), 4, 0.06)
+    y = _draw_rich(d, words, M, y, W - 2 * M, fp, fh, t["body"], t["accent"], gap)
+    src = str(content.get("dg_source") or "").strip()
+    if src:
+        _plain(d, "Source: " + src, M, y + 30 * S, W - 2 * M, sans(22, "regular", L["font"]), t["muted"], 0, max_lines=2)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+def _who(company: dict, author: dict | None) -> tuple:
+    name, _ = C._card_author((company or {}).get("name", ""), author)
+    title = (company or {}).get("designation") or (author or {}).get("title") or ""
+    title = " ".join(str(title).split()).split(" | ")[0].strip()
+    if len(title) > 56:
+        title = title[:53].rsplit(" ", 1)[0] + "…"
+    return name, title
+
+
+def _eyebrow_text(content: dict) -> str:
+    """A short label, four words at most: the writer's tag, else nothing (the audience line is too long for a label)."""
+    for k in ("card_tag", "reader_artifact"):
+        v = " ".join(str(content.get(k) or "").split())
+        if 1 <= len(v.split()) <= 4 and len(v) <= 30:
+            return v
+    return ""
+
+
+# ── entry ─────────────────────────────────────────────────────────────────────────────────────────
+def render(content: dict, company: dict, author: dict | None = None, last_kind: str = "",
+           photo: Image.Image | None = None, layout: str = "") -> tuple:
+    """(image at 1080x1350, layout) or (None, "")."""
+    import author_photos
+    cid = (company or {}).get("id", "")
+    has_photo = photo is not None or (bool(cid) and author_photos.count(cid) > 0)
+    layout = layout if layout in LAYOUTS + ("explainer",) else choose_layout(content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""))
+    if not layout:
+        return None, ""
+    L = _looks(company)
+    _, avatar = C._card_author((company or {}).get("name", ""), author)
+    if layout == "explainer":
+        try:
+            pic = C._explainer_image(content, company)
+        except Exception as e:
+            logger.warning(f"[Editorial] explainer failed: {e}")
+            pic = None
+        if pic is not None:
+            return C._cover_crop(pic, C.IMG_POST_W, C.IMG_POST_H), "explainer"
+        layout = "photo" if has_photo and (last_kind or "").replace("editorial:", "") != "photo" else "quote"
+    if layout == "photo":
+        photo = photo or author_photos.pick(company)
+        if photo is None:
+            layout = "quote"
+    if layout == "compare" and not (_pairs(content) or (len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)):
+        layout = "quote"
+    if layout == "list" and len(_items(content)) < 3:
+        layout = "quote"
+    if layout == "stat" and not str(content.get("dg_number") or "").strip():
+        layout = "quote"
+    draw = {"photo": lambda: _photo_layout(content, company, L, author, photo),
+            "quote": lambda: _quote_layout(content, company, L, author, avatar),
+            "poster": lambda: _poster_layout(content, company, L, author, avatar),
+            "compare": lambda: _compare_layout(content, company, L, author, avatar),
+            "list": lambda: _list_layout(content, company, L, author, avatar),
+            "stat": lambda: _stat_layout(content, company, L, author, avatar)}[layout]
+    img = _done(draw())
+    if EDITORIAL_JUDGE:
+        try:
+            score = C._craft_score(img)
+            if score is not None and score < 6:
+                logger.info(f"[Editorial] {cid} {layout} judged {score}; trying another layout")
+                alt = "quote" if layout != "quote" else "poster"
+                img = _done(draw if False else {"quote": lambda: _quote_layout(content, company, L, author, avatar),
+                                                "poster": lambda: _poster_layout(content, company, L, author, avatar)}[alt]())
+                layout = alt
+        except Exception:
+            pass
+    return img, layout
