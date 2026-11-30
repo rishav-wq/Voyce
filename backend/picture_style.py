@@ -123,7 +123,7 @@ def suggest(company: dict) -> dict:
               "name things like plants or props as must-haves. Leave out text, fonts, logos, watermarks and layout: "
               "the tool sets those itself. Never one specific scene or pose.\n"
               'Return JSON: {"style": "one line, max 40 words, e.g. Warm natural daylight; greens, golds and earthy '
-              'tans; calm, uplifting mood; lived-in Indian homes, classrooms and green outdoor spaces", '
+              'tans; calm, uplifting mood; real, well-kept Indian homes, classrooms and green outdoor spaces", '
               '"avoid": "max 12 words: the look of their '
               'weakest pictures (not their text or layout), or empty", "seen": "max 25 words: what kinds of pictures '
               'are on the sheet"}')

@@ -1470,8 +1470,8 @@ def _build_ai_image_prompt(concept: str, p: dict, region: str = "", ratio: str =
         f"Medium documentary photograph, {_shape_words(ratio)}, for a business magazine feature. {concept} "
         + (f"Set in {region}: the people, their clothes and the place belong there. " if region else "")
         + "Ordinary working people in a candid, unposed moment, faces natural, eyes on each other or on the work. "
-        "35mm lens at f/2.8 from chest height, real window or room light from one side. Natural skin texture, real "
-        "wear on things, true-to-life colour. Papers lie face down, laptop lids are closed and plain, walls are bare. "
+        "35mm lens at f/2.8 from chest height, real window or room light from one side. Natural skin texture, "
+        "true-to-life colour, a real and well-kept place. Papers lie face down, laptop lids are closed and plain, walls are bare. "
         "No text, logos or watermark."
     )
 
@@ -1527,8 +1527,10 @@ Work in this order.
      post for the author. The author may appear only from behind or at the edge of the frame; the faces belong to the
      people the post is about or for (the team, the buyer, the students).
    action: the one gesture, caught mid-movement, that carries the thesis.
-   place: a specific kind of place in the author's region (city, building, room), the time of day, and 2-3 lived-in
-     details that prove where we are.
+   place: a specific kind of place in the author's region (city, building, room), the time of day, and 2-3 real
+     details that prove where we are. The place is real and well kept, at the level of these people's normal working
+     day (a good office, a training room, a clean school or home): never run-down, stained or shabby unless the post
+     is about hardship (1 Dec 2026: a "worn" brief turned a coach's session into a run-down corridor).
    props: at most 3, from the post, large and recognisable.
    camera: shot type and angle; lens (28-35mm for people in their place, 50mm for a conversation, 85mm for one face);
      aperture; where the sharp focus falls.
@@ -1537,7 +1539,8 @@ Work in this order.
      down or blank, laptop lids closed, screens dark, bare walls.
 6. image_prompt: ONE flowing paragraph of 90-140 words for the image model, in this order: the shot type and
    "documentary photograph, {_shape_words(ratio)}"; place and time; people and action; props; camera and light; then
-   "Candid and unposed, natural skin texture, real wear on things, true-to-life colour."; then the surfaces sentence;
+   "Candid and unposed, natural skin texture, true-to-life colour, a real and well-kept place."; then the surfaces
+   sentence;
    end with "No text, logos or watermark." Say what IS there in positive words: no lists of things to avoid.
    Never use: hyper-realistic, 8k, masterpiece, flawless, stunning, stock, AI. No handshakes, pointing at screens,
    high-fives, thumbs up, anyone looking into the lens, holograms, glowing icons, lightbulbs, rockets, chess.
@@ -1787,7 +1790,8 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # AI-drawn pictures, with a floor per format; exact drawn cards never go through it. A judge that can't answer lets
 # the picture through. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
-JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 7}   # explainer raised 6->7 (30 Nov 2026 visual audit)
+JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 8}   # explainer raised 6->7 (30 Nov 2026 visual audit)
+# photo 7 -> 8 (1 Dec 2026): a 7 let through a coaching chat outside a boardroom whose link to the post needed explaining
 # AI pictures are drawn at 2K and set down to post size (30 Nov 2026: side by side, the same model at 2K gave a sharper,
 # richer photo than at 1K, which was stretched from 928 px; about half as much again per picture). AI_IMAGE_SIZE=1K
 # goes back to the cheaper size.
