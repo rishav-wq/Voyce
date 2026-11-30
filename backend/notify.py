@@ -229,6 +229,13 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
             ask = f"One question this week (optional): {q['text']} Answer on the approve page.\n\n"
     except Exception:
         pass
+    try:
+        import author_photos
+        if not in_partner and not held_reason and author_photos.count(company.get("id", "")) == 0:
+            after.append("<b>Add a few photos of yourself</b> (optional): on the dashboard, under Photos. Your posts then carry "
+                         "your real photo, in your colours, instead of a typographic card. Five to eight clear ones are plenty.")
+    except Exception:
+        pass
     # With daily posting on, tomorrow's post replaces this one (_save_pending), well before the 48 hours.
     expiry = ("If you don't approve it, it never goes out, and your next post replaces it, so stale news never goes out."
               if company.get("active") else "Posts you don't approve expire after 48 hours, so stale news never goes out.")

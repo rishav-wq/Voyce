@@ -1427,8 +1427,10 @@ def _tweet_card_for(post_text: str, company: dict):
             return None
         # The account it posts as: its LinkedIn name and photo, else the profile name
         author = li.author_for_profile(company, company.get("user_id", ""))
-        if C.NOTE_CARD and len(hook.split()) <= 30:
-            return C.render_ai_image_png({"format": "note_card", "card_headline": hook}, company, author=author, meta={})
+        if C.CARD_FAMILY_EDITORIAL or (C.NOTE_CARD and len(hook.split()) <= 30):
+            # editorial: the line on the author's quote card, or on their photo (30 Nov 2026)
+            return C.render_ai_image_png({"format": "note_card", "card_headline": hook, "post_shape": "claim"}, company,
+                                         author=author, meta={})
         return C.render_statement_card_png(hook, company, author=author)
     except Exception as e:
         logger.warning(f"[Autonomous] card render failed, posting plain text: {e}")

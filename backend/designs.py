@@ -28,7 +28,14 @@ SCALES = (1.0, 0.93, 0.86, 0.79, 0.72)   # a slide's sizes shrink in these steps
 
 # ── type ─────────────────────────────────────────────────────────────────────────────────────────
 def _display(px: float, t: dict | None = None):
-    """The headline face: the brand kit's font when we hold it, else the one every other card uses."""
+    """The headline face: with the editorial family (30 Nov 2026) the serif every other card uses, so diagrams and
+    decks read as the same desk; else the brand kit's font when we hold it, else Inter Black."""
+    if C.CARD_FAMILY_EDITORIAL:
+        try:
+            import editorial
+            return editorial.serif(px)
+        except Exception:
+            pass
     return C._display_font(int(px * S), (t or {}).get("font", ""))
 
 
