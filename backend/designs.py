@@ -1595,7 +1595,8 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
     n = max(1, len(bars))
     top = max(b[2] for b in bars) if bars else 1
     fl, fv = _body(34, semi=True), _display(56, t)
-    row = min(260 * S, (foot - y) // n)
+    row = min((300 if n <= 3 else 260) * S, (foot - y) // n)
+    y += max(0, (foot - y) - n * row) // 3   # two or three bars sit in the middle of the page, not in its top half
     bh = int(row * 0.34)
     vw = max((C._tw(d, b[1], fv) for b in bars), default=0) + 24 * S
     for i, (label, shown, val) in enumerate(bars):
@@ -1607,6 +1608,95 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
         bw = max(int(full * (val / top if top else 0)), 14 * S)
         d.rectangle([M, by, M + bw, by + bh], fill=t["accent"] if hot else _grey(t))
         d.text((M + bw + 18 * S, by + (bh - _lh(d, fv)) // 2), shown, font=fv, fill=t["accent"] if hot else t["ink"])
+    return _diagram_sign(img, d, t, name, author_title, avatar)
+
+
+def line_card(t: dict, title: str, points: list, pick: int, source: str, name: str, author_title: str, avatar,
+              tag: str = "") -> Image.Image:
+    """A number over time (30 Nov 2026): the claim, then one line through 3-8 dated points, each point's value above
+    it as the post states it, the point the claim is about in the accent. points = [(period, shown value, number)].
+    The scale starts at zero unless the values sit in a narrow band far from it (92%, 94%, 95%), where a zero
+    baseline would flatten the line into nothing."""
+    img, d = _page(t)
+    y = (_eyebrow(d, tag, M, M, t["accent"]) + 26 * S) if tag else M
+    y = _claim_title(d, t, title, y)
+    foot = _source_line(d, t, source, H - M - 130 * S)
+    pts = [p for p in points if p and len(p) == 3][:8]
+    if len(pts) < 2:
+        return _diagram_sign(img, d, t, name, author_title, avatar)
+    fl, fv, fvh = _body(26, semi=True), _body(28, semi=True), _display(54, t)
+    vals = [p[2] for p in pts]
+    hi_v, lo_v = max(vals), min(vals)
+    lo = 0.0 if lo_v >= 0 and lo_v <= 0.6 * hi_v else lo_v - (hi_v - lo_v) * 0.35
+    hi = hi_v + (hi_v - lo) * 0.08 or 1.0
+    top, base = y + _lh(d, fvh) + 26 * S, foot - _lh(d, fl) - 30 * S
+    left, right = M + 30 * S, W - M - 30 * S
+    step = (right - left) / (len(pts) - 1)
+    xy = [(int(left + i * step), int(base - (v - lo) / (hi - lo) * (base - top))) for i, v in enumerate(vals)]
+    for k in (0.0, 0.5, 1.0):   # three faint guides, no axis numbers: every point carries its own value
+        gy = int(base - k * (base - top))
+        d.line([(M, gy), (W - M, gy)], fill=C._mix(t["bg"], t["ink"], 0.10), width=2 * S)
+    light_bg = sum(t["bg"][:3]) / 3 > 128   # a dark accent over a light page greys out fast: a lighter wash there
+    d.polygon(xy + [(xy[-1][0], base), (xy[0][0], base)], fill=C._mix(t["bg"], t["accent"], 0.07 if light_bg else 0.14))
+    d.line(xy, fill=t["accent"], width=7 * S, joint="curve")
+    pick = pick if 0 <= pick < len(pts) else len(pts) - 1
+    for i, ((period, shown, _), (px, py)) in enumerate(zip(pts, xy)):
+        hot = i == pick
+        r = (15 if hot else 10) * S
+        d.ellipse([px - r, py - r, px + r, py + r], fill=t["accent"] if hot else t["bg"], outline=t["accent"], width=5 * S)
+        f = fvh if hot else fv
+        tw = C._tw(d, shown, f)
+        # the value sits on the side the line isn't: upper left where the line climbs on, upper right where it falls,
+        # centred above the last point
+        nxt = vals[i + 1] if i + 1 < len(vals) else None
+        if nxt is None:
+            tx, ty = px - tw // 2, py - r - 14 * S - _lh(d, f)
+        elif nxt >= vals[i]:
+            tx, ty = px - tw - r - 8 * S, py - r - 4 * S - _lh(d, f)
+        else:
+            tx, ty = px + r + 8 * S, py - r - 4 * S - _lh(d, f)
+        tx = min(max(tx, M), W - M - tw)
+        if nxt is not None and nxt >= vals[i] and tx + tw > px:
+            # pushed right by the page edge (the first point): lift it clear of the climbing line
+            slope = (py - xy[i + 1][1]) / max(1, xy[i + 1][0] - px)
+            ty = min(ty, int(py - (tx + tw - px) * slope - 10 * S - _lh(d, f)))
+        d.text((tx, ty), shown, font=f, fill=t["accent"] if hot else t["ink"])
+        lw = C._tw(d, period, fl)
+        lx = min(max(px - lw // 2, M), W - M - lw)
+        d.text((lx, base + 18 * S), period, font=fl, fill=t["ink"] if hot else t["muted"])
+    return _diagram_sign(img, d, t, name, author_title, avatar)
+
+
+def share_card(t: dict, title: str, shown: str, pct: float, label: str, rest_label: str, source: str, name: str,
+               author_title: str, avatar, tag: str = "") -> Image.Image:
+    """Part of a whole (30 Nov 2026): the claim, a ring with the share in the accent and the rest in grey, the number
+    large in its centre as the post states it, and a two-line key."""
+    img, d = _page(t)
+    y = (_eyebrow(d, tag, M, M, t["accent"]) + 26 * S) if tag else M
+    y = _claim_title(d, t, title, y)
+    foot = _source_line(d, t, source, H - M - 130 * S)
+    fk = _body(30, semi=True)
+    key_h = 2 * (_lh(d, fk) + 18 * S)
+    room = foot - y - key_h - 30 * S
+    dia = int(min(room, W - 2 * M, 560 * S))
+    cx, cy = W // 2, y + dia // 2
+    box = [cx - dia // 2, cy - dia // 2, cx + dia // 2, cy + dia // 2]
+    ring = max(int(dia * 0.16), 30 * S)
+    pct = max(0.0, min(100.0, float(pct)))
+    d.arc(box, 0, 360, fill=_grey(t), width=ring)
+    if pct > 0:
+        d.arc(box, -90, -90 + 360 * pct / 100.0, fill=t["accent"], width=ring)
+    fn = _display(min(150, int(dia / S * 0.30)), t)
+    tw = C._tw(d, shown, fn)
+    d.text((cx - tw // 2, cy - _lh(d, fn) // 2 - 6 * S), shown, font=fn, fill=t["ink"])
+    ky = cy + dia // 2 + 36 * S
+    for col, text in ((t["accent"], label), (_grey(t), rest_label)):
+        if not text:
+            continue
+        sq = 26 * S
+        d.rectangle([M, ky + (_lh(d, fk) - sq) // 2, M + sq, ky + (_lh(d, fk) - sq) // 2 + sq], fill=col)
+        d.text((M + sq + 18 * S, ky), C._fit_one_line(d, text, fk, W - 2 * M - sq - 18 * S), font=fk, fill=t["ink"])
+        ky += _lh(d, fk) + 18 * S
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 

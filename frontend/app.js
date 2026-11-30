@@ -1816,12 +1816,13 @@ function _showImageOptions(options, format) {
   }));
 }
 
-async function attachGenerateImage() {
+async function attachGenerateImage(extra = null) {
+  // extra: fields for one request that isn't a picked style (the chart from your numbers sends style "data_chart")
   const post = _postText().trim();
   const source = post || document.getElementById("content-input").value.trim();
   if (!source) { toast("Generate or write a post first.", "warn"); return; }
 
-  const imgStyle = (document.querySelector('input[name="img-style"]:checked') || {}).value || "illustration";
+  const imgStyle = (extra && extra.style) || (document.querySelector('input[name="img-style"]:checked') || {}).value || "illustration";
   // Source cards render from the article's own page — they need the URL, not the post text.
   const articleUrl = activeType === "url" ? document.getElementById("content-input").value.trim() : "";
   if (imgStyle === "source" && !articleUrl) {
@@ -1841,7 +1842,8 @@ async function attachGenerateImage() {
           ? { input_type: "url", content: articleUrl, style: "source", post_text: source, profile_id: getActiveProfileId() }
           : { input_type: "text", content: source, style: imgStyle, profile_id: getActiveProfileId(), theme: _imgTheme,
               reference_b64: _styleRefB64 && _AI_STYLES.includes(imgStyle) ? _styleRefB64 : "",
-              options: (document.getElementById("img-three") || {}).checked && _DESIGNED.includes(imgStyle) ? 3 : 1 }
+              options: (document.getElementById("img-three") || {}).checked && _DESIGNED.includes(imgStyle) ? 3 : 1,
+              ...(extra || {}) }
       )
     });
     const data = await res.json();
@@ -1863,6 +1865,11 @@ async function attachGenerateImage() {
         toast(String(data.detail).slice("AI_PICTURES_USED:".length), "warn");
         _attachState(_attachB64 ? "has" : "empty");
         return;
+      }
+      if (String(data.detail || "").startsWith("CHART_DATA:")) {   // their numbers couldn't make an honest chart
+        toast(String(data.detail).slice("CHART_DATA:".length), "warn");
+        _attachState(_attachB64 ? "has" : "empty");
+        return false;
       }
       throw new Error(data.detail || "Image generation failed.");
     }
@@ -2305,6 +2312,62 @@ async function makeFormat(kind, el) {
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "Make it"; }
+  }
+}
+
+// Chart from your numbers (30 Nov 2026): their own figures, pasted or in a screenshot, drawn exactly as given.
+function openDataChart(el) {
+  const f = document.getElementById("formats");
+  if (!f || f.dataset.mode !== "make") {
+    toast("Write the post first: then each format is one click.", "warn");
+    return;
+  }
+  const panel = document.getElementById("data-chart");
+  if (!panel) return;
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const ta = document.getElementById("chart-data");
+  if (ta) ta.focus();
+}
+
+function closeDataChart() {
+  const panel = document.getElementById("data-chart");
+  if (panel) panel.hidden = true;
+}
+
+function _fileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || "").split(",").pop());
+    r.onerror = () => reject(new Error("That screenshot couldn't be read."));
+    r.readAsDataURL(file);
+  });
+}
+
+async function makeDataChart(btn) {
+  const data = (document.getElementById("chart-data") || {}).value || "";
+  const shotInput = document.getElementById("chart-shot");
+  const shot = shotInput && shotInput.files && shotInput.files[0];
+  const source = (document.getElementById("chart-source") || {}).value || "";
+  if (!data.trim() && !shot) { toast("Paste your numbers or add a screenshot first.", "warn"); return; }
+  if (shot && shot.size > 10 * 1024 * 1024) { toast("That screenshot is over 10 MB: try a smaller one.", "warn"); return; }
+  if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Making…"; }
+  try {
+    const before = _attachB64;
+    const extra = { style: "data_chart", chart_data: data, chart_source: source,
+                    chart_image_b64: shot ? await _fileAsBase64(shot) : "" };
+    openPreview();   // the chart is drawn inside the post, like every other picture
+    await attachGenerateImage(extra);
+    if (_attachB64 && _attachB64 !== before) {
+      document.querySelectorAll(".fmt.made:not([data-fmt='carousel'])").forEach(x => x.classList.remove("made"));
+      const tile = document.querySelector(".fmt[data-fmt='data_chart']");
+      if (tile) tile.classList.add("made");
+      closeDataChart();
+    }
+  } catch (err) {
+    toast(err.message || "The chart couldn't be made.", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "Make the chart"; }
   }
 }
 // Six formats on show, the rest behind one button (23 Nov 2026: fourteen at once was too much). The open or

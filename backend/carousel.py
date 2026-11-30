@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 from dotenv import load_dotenv
 
 from llm import generate_json, CLAUDE_CAROUSEL_MODEL, CLAUDE_CAROUSEL_EFFORT
+import picture_style
 
 load_dotenv()
 
@@ -1171,6 +1172,9 @@ STEP 1, post_shape: what the post IS, judged from its body, not its topic:
 - "tradeoff": it weighs options on two dimensions (effort vs impact, risk vs reward, cost vs speed).
 - "stat": one number from the post, with its named source, IS the story.
 - "numbers": the post compares 2-6 figures it states (shares, costs, before/after amounts) with a source.
+- "trend": one figure the post states at 3 or more dates or periods (revenue by year, a rate by quarter): the
+  change over time is the story.
+- "share": one part of a whole is the story ("68% of buyers...", "1 in 3 managers..."), stated in the post.
 - "range": it says where something sits between two ends (on paper vs enforced, guess vs measured).
 - "overlap": the point is where two things meet (what you know and what they can repeat).
 - "gap": two things pull apart over time and the gap between them is the point.
@@ -1198,6 +1202,8 @@ STEP 2, format, from post_shape (follow this table; a picked format the table do
 - tradeoff → "diagram" with diagram_kind "matrix".
 - stat → "diagram" with diagram_kind "stat".
 - numbers → "diagram" with diagram_kind "chart".
+- trend → "diagram" with diagram_kind "line".
+- share → "diagram" with diagram_kind "share".
 - range → "diagram" with diagram_kind "spectrum".
 - overlap → "diagram" with diagram_kind "venn".
 - gap → "diagram" with diagram_kind "gap".
@@ -1234,6 +1240,13 @@ The formats:
   "chart": dg_title = the CLAIM the numbers prove, as a sentence (max 12 words: "Those cutting SDRs
     are hiring SDRs", not "SDR hiring data") + dg_bars (2-6 of {"label": max 4 words, "value": exactly
     as the post states it, e.g. "28%"}) + dg_pick (the bar the claim is about) + dg_source.
+  "line": dg_title = the CLAIM the change proves, as a sentence (max 12 words) + dg_points (3-8 of
+    {"label": the date or period exactly as the post states it, max 3 words, e.g. "2021", "Q3", "Year 1";
+    "value": exactly as the post states it, e.g. "Rs 60 Cr"}, oldest first) + dg_pick (the point the claim
+    is about, usually the last) + dg_source. Only dates and values the post states.
+  "share": dg_title = the CLAIM (max 12 words) + dg_share_value (exactly as the post states it: "68%",
+    "1 in 3") + dg_share_label (who or what that share is, max 6 words: "buyers who never reply") +
+    dg_rest_label (the rest, max 4 words: "everyone else") + dg_source.
   "spectrum": dg_title (the claim or question) + dg_from / dg_to (the two ends, max 3 words each) +
     dg_stops (3-5 points along it, max 4 words each, from the dg_from end) + dg_pick (the stop the
     post argues for).
@@ -1348,19 +1361,18 @@ How good concept pictures work:
   arrows, ladders, targets, mountains, globes, screens showing apps.
 
 PHOTO (photo_card and scene) — a decorative metaphor is NOT a photo; describe a real moment.
-image_concept: FIRST boil the post down to its ONE core message in a short phrase (e.g. "prepare for
-  the buyer's pushback before the meeting", "talk to users instead of just coding"). THEN describe, in
-  2-3 sentences for a PHOTOGRAPHER, a real, candid moment that shows THAT message — the kind of frame a
-  business magazine (Bloomberg Businessweek, HBR, The Economic Times) would run beside the story. A
-  stranger seeing the photo beside the post should think "yes, that's what this is about."
-  Example — post about preparing for a tough B2B negotiation: "Over-the-shoulder shot in a small meeting
-  room the evening before a big deal: a sales manager leans in across the table while a colleague, arms
-  folded, plays the hard-nosed buyer. Warm desk light, a closed laptop and coffee cups, city dusk through
-  the window."
-  Example — post about "talk to your users, don't just build": "A founder seen from behind, sitting across
-  a cafe table from a customer, notebook closed, listening; the customer slightly out of focus, mid-gesture."
-  THE READER IN THE FRAME: the people are THE READER at work (their role, their kind of office or site), so a
-  prospect scrolling past sees their own day.
+image_concept: in 2-3 sentences for a PHOTOGRAPHER, the one real, candid moment from the post's OWN world (the
+  people, place and objects the post names) that shows its point: the kind of frame a business magazine
+  (Mint, ET Prime, HBR) would run beside the story. Describe only the scene; never write the post's message
+  or a "core message" sentence into it. A stranger seeing the photo beside the post should think "yes,
+  that's what this is about." When the post has its own image or phrase (a door, a road, "the floor on
+  Monday", a sink), build the moment around it.
+  Example — post about winning a builder by talking about his problem, not the product's features: "In an
+  unfinished show-flat kitchen in a Mumbai tower, a builder's project head rests his palm on an empty sink
+  cut-out in the granite counter, mid-sentence, while a young sales manager leans in to listen; a new sink
+  sits in its half-opened carton on the floor."
+  THE PEOPLE IN THE FRAME are the people the post is about or for (the team, the buyer, the students) at
+  work, so a prospect scrolling past sees their own day.
   SUBJECT vs SETTING: the post's core message is the SUBJECT — what the people in the frame are doing.
   If an AUTHOR'S WORLD is given, it is only the SETTING (the kind of office, site, clients, props) and only
   when it fits. Never swap the post's subject for the author's industry: a negotiation post by an
@@ -1368,11 +1380,10 @@ image_concept: FIRST boil the post down to its ONE core message in a short phras
   machine standing alone.
   HARD RULES:
   - It MUST show the post's actual subject. If you can't say in one line why it fits, pick another moment.
-  - PEOPLE: welcome, as real working professionals in candid moments — but seen from behind, over the
-    shoulder, or turned away, with anyone facing the camera softly out of focus. Put the sharp focus on
-    hands, objects or the nearest person's back. NO sharp, clearly visible faces (AI faces look fake, and
-    could be mistaken for a real person), no direct eye contact with the camera. If an AUTHOR'S REGION is
-    given, the people and places belong there.
+  - PEOPLE: ordinary working people in a candid moment, faces visible and natural, eyes on each other or on
+    the work, never on the camera. Never the AUTHOR's face: readers take an invented face beside a
+    first-person post for the author, so the author appears only from behind or at the edge of the frame.
+    If an AUTHOR'S REGION is given, the people, clothes and places belong there.
   - NO readable text anywhere: the image tool writes gibberish on anything that carries writing, so no
     screens or phones showing content, no documents facing the camera, no whiteboards with writing, no
     signs, labels, logos, price tags or charts. Laptops closed or seen from behind; papers face down or blurred.
@@ -1446,26 +1457,119 @@ def _region_for(company: dict | None) -> str:
     return _TZ_REGION.get(((company or {}).get("timezone") or "").strip(), "")
 
 
+def _shape_words(ratio: str) -> str:
+    return "vertical 4:5" if ratio == "4:5" else f"landscape {ratio}"
+
+
 def _build_ai_image_prompt(concept: str, p: dict, region: str = "", ratio: str = "4:5") -> str:
-    # Realistic editorial photography (was a flat illustration until Oct 2026: owners' own posts are
-    # photographic, and a cartoon beside a B2B post read as clip art).
-    shape = "Vertical 4:5 composition." if ratio == "4:5" else f"Landscape {ratio} composition."
+    """The fallback photo prompt, used when the photo art director (photo_direction) can't answer.
+    30 Nov 2026 prompt research: the image model follows a described scene; stacks of "NO X" were ignored or
+    drew the thing named, and the faceless rule ("backs of heads, hands on laptops") was what made our photos
+    read as stock. So: the scene, the camera and the light in positive words, faces natural, one short ban."""
     return (
-        f"A realistic editorial photograph for a business magazine feature. Scene: {concept}. "
-        "Shot on a full-frame camera with a 35mm or 50mm lens, natural or practical light, shallow depth "
-        "of field, true-to-life colour with a gentle, slightly warm grade, real textures and believable "
-        "imperfections — candid and documentary, like a Bloomberg Businessweek or HBR feature photo, not a "
-        "posed stock photo. One clear moment, simple uncluttered composition. "
-        + (f"Set in {region}: the people, offices and places look like {region}. " if region else "")
-        + "People: natural and candid. The sharp focus falls on hands, objects or the back and shoulder of "
-        "the nearest person; anyone facing the camera is turned away or softly blurred by the shallow depth "
-        "of field — NO sharp, clearly visible faces, nobody looking into the camera, hands relaxed and natural. "
-        "Devices are plain, with NO brand logos (blank laptop lids). "
-        "CRITICAL: absolutely NO text, NO words, NO letters, NO numbers, NO gibberish writing, NO labels, "
-        "NO signs, NO logos, NO watermark, NO charts — screens off or turned away, papers face down or blurred. "
-        "NO illustration, NO cartoon, NO 3D render, NO CGI sheen, NO robots, holograms or glowing AI imagery, "
-        "NO grinning stock models. " + shape
+        f"Medium documentary photograph, {_shape_words(ratio)}, for a business magazine feature. {concept} "
+        + (f"Set in {region}: the people, their clothes and the place belong there. " if region else "")
+        + "Ordinary working people in a candid, unposed moment, faces natural, eyes on each other or on the work. "
+        "35mm lens at f/2.8 from chest height, real window or room light from one side. Natural skin texture, real "
+        "wear on things, true-to-life colour. Papers lie face down, laptop lids are closed and plain, walls are bare. "
+        "No text, logos or watermark."
     )
+
+
+# ── the photo art director (30 Nov 2026 prompt research) ─────────────────────────────────────────────────────────
+# Side by side, the same image model drew a far better photo from one specific, art-directed scene (a named place,
+# people with age, role and clothes, one action, the post's own props, one lens, one light) than from our list of
+# constraints, and the photos that readers tied to their post were built from the post's own nouns and its governing
+# image. This step writes that scene from the post; the judge then checks the finished photo against the post.
+_PHOTO_AD_SYSTEM = """You are the photo editor of a serious business magazine (Mint, ET Prime, HBR, Bloomberg Businessweek).
+You commission ONE documentary photograph to run beside a LinkedIn post. A reader who sees the photo for two seconds
+on a phone, before reading a word, should already sense the post's point. You write the brief an image model shoots from."""
+
+
+def _photo_ad_brief(content: dict, company: dict | None, ratio: str) -> str:
+    c = company or {}
+    region = _region_for(company) or "the author's country"
+    world = ", ".join(x for x in (c.get("designation"), c.get("all_topics") or c.get("industry")) if x)[:300]
+    hint = (content.get("image_concept") or "").strip()
+    import picture_style
+    style = picture_style.for_prompt(company)
+    style_line = ("THE AUTHOR'S PICTURE STYLE (the look of their own feed): " + style + "\nUse it for the light, colours "
+                  "and mood, and for the setting when the moment allows. The moment, people and props still come from "
+                  "the post: never add a plant, a place or any other thing just because the style names it.") if style else ""
+    return f"""THE POST:
+{(content.get('post_text') or '')[:2500]}
+
+AUTHOR: {c.get('name', '')}
+AUTHOR'S REGION: {region}
+AUTHOR'S WORLD (the setting only, and only when it fits): {world}
+{style_line}
+{('A FIRST IDEA FOR THE MOMENT (use it only if it passes step 3): ' + hint) if hint else ''}
+
+Work in this order.
+1. thesis: the post's one point in under 12 words, in the post's own terms.
+2. world: the concrete nouns the post itself names: people (role, how many), places, objects, numbers, when it
+   happens. The photo is built from these, never from a generic office.
+3. Three candidate MOMENTS. Each is one real instant in the post's own world where the thesis is visible as something
+   a person is doing. Prefer the moment the post says matters (the consequence, the proof, the turning point) over the
+   habit the post argues against: a photo of the thing being criticised reads as an advert for it. When the post has
+   its own governing image or phrase (a door, a road, "the floor on Monday", a sink), build the moment around that
+   image, staged literally in a real place: readers tie a photo to a post through the post's own words. A moment that
+   shows only the topic (a manager coaching, a teacher teaching, a meeting) is generic: the frame must also hold the
+   post's contrast or its telling detail. For each write
+     moment: one sentence;
+     blind_read: what a stranger who sees ONLY this photo would honestly say it is about, in one line;
+     generic: true if the same photo would fit another post on this topic just as well.
+4. pick: the candidate whose blind_read is closest to the thesis and is not generic.
+5. The shot, for the pick:
+   people: 1-3 people, each specific: age, gender, role, build, clothing typical of the region and trade, one
+     expression. Ordinary-looking working people, not models. Faces visible and natural; eyes on each other or on the
+     work, never on the camera. Never cast the AUTHOR as a face: readers take an invented face beside a first-person
+     post for the author. The author may appear only from behind or at the edge of the frame; the faces belong to the
+     people the post is about or for (the team, the buyer, the students).
+   action: the one gesture, caught mid-movement, that carries the thesis.
+   place: a specific kind of place in the author's region (city, building, room), the time of day, and 2-3 lived-in
+     details that prove where we are.
+   props: at most 3, from the post, large and recognisable.
+   camera: shot type and angle; lens (28-35mm for people in their place, 50mm for a conversation, 85mm for one face);
+     aperture; where the sharp focus falls.
+   light: the real light source and its direction.
+   surfaces: wherever writing could appear (papers, screens, walls, boards), say what is there instead: papers face
+     down or blank, laptop lids closed, screens dark, bare walls.
+6. image_prompt: ONE flowing paragraph of 90-140 words for the image model, in this order: the shot type and
+   "documentary photograph, {_shape_words(ratio)}"; place and time; people and action; props; camera and light; then
+   "Candid and unposed, natural skin texture, real wear on things, true-to-life colour."; then the surfaces sentence;
+   end with "No text, logos or watermark." Say what IS there in positive words: no lists of things to avoid.
+   Never use: hyper-realistic, 8k, masterpiece, flawless, stunning, stock, AI. No handshakes, pointing at screens,
+   high-fives, thumbs up, anyone looking into the lens, holograms, glowing icons, lightbulbs, rockets, chess.
+
+Return JSON: {{"thesis": "...", "world": "...", "candidates": [{{"moment": "...", "blind_read": "...", "generic": false}}],
+"pick": 0, "why_it_fits": "one line", "image_prompt": "...", "alt_text": "<= 100 chars"}}"""
+
+
+def photo_direction(content: dict, company: dict | None, ratio: str = "4:5") -> dict:
+    """{image_prompt, alt_text, moment} for the post's photo from the art director, or {} when it can't answer
+    (then the fallback prompt is built from image_concept). Kept on content, so colour versions reuse it."""
+    key = f"_photo_ad_{ratio}"
+    if content.get(key):
+        return content[key]
+    try:
+        r = generate_json(_photo_ad_brief(content, company, ratio), system=_PHOTO_AD_SYSTEM, max_tokens=2500,
+                          temperature=0.7)
+    except Exception as e:
+        logging.info(f"[Image] photo art director skipped: {e}")
+        return {}
+    prompt = " ".join(str(r.get("image_prompt") or "").split())
+    if len(prompt) < 200:
+        return {}
+    cands = r.get("candidates") or []
+    try:
+        moment = str((cands[int(r.get("pick") or 0)] or {}).get("moment") or "")
+    except (ValueError, TypeError, IndexError):
+        moment = ""
+    out = {"image_prompt": prompt, "alt_text": str(r.get("alt_text") or "")[:100], "moment": moment,
+           "thesis": str(r.get("thesis") or "")}
+    content[key] = out
+    return out
 
 
 def _split_turn(headline: str, emphasis: str) -> tuple[str, str]:
@@ -1522,9 +1626,10 @@ def _remember_concept_look(company: dict | None, look: str) -> None:
         logging.exception("[Image] could not store the picture's look")
 
 
-def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = "still") -> str:
+def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = "still", style: str = "") -> str:
     """The image model's brief for a concept picture: the metaphor in the lower part of the frame,
-    on a flat background in the card's colours, with the top left empty for the headline we set."""
+    on a flat background in the card's colours, with the top left empty for the headline we set. style: the
+    author's picture style line (picture_style), which shapes the objects' materials and light, never the set-up."""
     bg = "#%02X%02X%02X" % tuple(int(x) for x in t["bg"][:3])
     words = "; ".join(f'"{w}"' for w in content.get("image_words") or [])
     medium = CONCEPT_LOOKS.get(look, CONCEPT_LOOKS["still"]).format(
@@ -1538,6 +1643,9 @@ def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = 
         f"edge to edge behind them: no white or light sweep under them, no desk, no table, no wall, no "
         f"frame, no inset photo, no panel, no box, no border, no second background colour. "
         + (f"Any hand belongs to a person from {region}. " if region else "")
+        + (f"Within this flat set-up, the objects' materials, textures and light follow the author's own picture "
+           f"style where they can ({style}), without adding any object the description above doesn't name. "
+           if style else "")
         + (f"The only words in the image are these, written on the objects: {words}. Spell every word "
            f"exactly as given; each one sits whole on a single object, never split across two, never "
            f"repeated. " if words else "There are no words anywhere in the image. ")
@@ -1679,7 +1787,11 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # AI-drawn pictures, with a floor per format; exact drawn cards never go through it. A judge that can't answer lets
 # the picture through. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
-JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5}   # explainer raised 6->7 (30 Nov 2026 visual audit)
+JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 7}   # explainer raised 6->7 (30 Nov 2026 visual audit)
+# AI pictures are drawn at 2K and set down to post size (30 Nov 2026: side by side, the same model at 2K gave a sharper,
+# richer photo than at 1K, which was stretched from 928 px; about half as much again per picture). AI_IMAGE_SIZE=1K
+# goes back to the cheaper size.
+AI_IMAGE_SIZE = os.getenv("AI_IMAGE_SIZE", "2K").strip().upper() or "2K"
 
 _CRAFT_SYSTEM = """You are a strict art director for senior B2B LinkedIn creators (consultants, founders, CXOs). You judge ONE
 image the way a busy senior reader sees it on a phone in the feed: is it top-level, the kind that stops the scroll and
@@ -1696,35 +1808,51 @@ Score 1-10:
 Judge the image itself, not whether you agree with its message."""
 
 
-def _craft_score(im) -> int | None:
-    """The judge's 1-10 for a finished picture; None when it can't answer (then nothing is blocked)."""
+def _craft_score(im, point: str = "") -> int | None:
+    """The judge's 1-10 for a finished picture; None when it can't answer (then nothing is blocked). Given the post,
+    the lower of craft and relevance (30 Nov 2026: a well-made deflated cushion printed with stars went out with a post
+    about training that is only fun; judged on craft alone, a picture readers can't connect to the post got through)."""
     if not IMAGE_JUDGE:
         return None
     try:
         from llm import look_json
-        r = look_json('Return JSON: {"score": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}',
-                      _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM) or {}
-        s = r.get("score")
-        return int(s) if isinstance(s, (int, float)) else None
+        if point:
+            ask = ("THE POST THIS PICTURE GOES WITH (start):\n" + point[:700] + "\n\n"
+                   "Score two things. score: the craft, as above. relevance: shown beside this post in the feed, would "
+                   "a stranger connect the picture to the post's point within two seconds? 9-10: the picture is the "
+                   "point; 7-8: clearly about it; 5-6: the same topic, not the point; 1-4: unrelated, or a metaphor "
+                   "that needs explaining.\n"
+                   'Return JSON: {"score": 1-10, "relevance": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}')
+        else:
+            ask = 'Return JSON: {"score": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}'
+        r = look_json(ask, _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM) or {}
+        s, rel = r.get("score"), r.get("relevance")
+        if not isinstance(s, (int, float)):
+            return None
+        if point and isinstance(rel, (int, float)):
+            logging.info(f"[Image] judge: craft {int(s)}, relevance {int(rel)} ({r.get('why', '')})")
+            return min(int(s), int(rel))
+        return int(s)
     except Exception:
         return None
 
 
 def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K", compose=None, quick: bool = False,
-                   judge_min: int = 0):
+                   judge_min: int = 0, point: str = ""):
     """Draw an image (a second drawing if the first fails or can't be finished), finish it
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
     Claude looks again. The PIL image, or None when no drawing passes, so the caller shows a card
     instead of a picture known to be wrong. A check that can't run lets the drawing through.
     judge_min: a picture that passes must also score at least this with the craft judge (above); one that reads as
-    generic gets one fresh drawing (none when quick), then None, so the caller's exact fallback is used."""
+    generic gets one fresh drawing (none when quick), then None, so the caller's exact fallback is used.
+    point: the post's text, so the judge also asks whether a stranger would tie the picture to it."""
     from llm import generate_image, look_json
 
     def _good(im) -> bool:
         if not judge_min:
             return True
-        s = _craft_score(im)
+        s = _craft_score(im, point)
         if s is not None and s < judge_min:
             logging.info(f"[Image] craft judge {s} < {judge_min}: reads as generic, not used")
             return False
@@ -1788,9 +1916,8 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
 
 
 def _concept_image(content: dict, company: dict, look: dict, footer: str):
-    """The concept picture for a post: drawn, our type set on it, then checked. Drawn at 1K: side
-    by side with 2K at post size the writing on the objects read the same, at two thirds of the
-    price and half the time (1 Nov 2026)."""
+    """The concept picture for a post: drawn, our type set on it, then checked against the post (craft and
+    relevance). Drawn at AI_IMAGE_SIZE (2K since 30 Nov 2026; it was 1K from 1 Nov to save a third of the price)."""
     words = content.get("image_words") or []
     check = (f"This concept image was made for a LinkedIn post. The headline at the top and the small "
              f"footer are set by Voyce in the author's brand font, so never ask to change their words "
@@ -1812,15 +1939,17 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
                                    f"{json.dumps(meta_c['image_words'], ensure_ascii=False)}") \
                          .replace(f"WHAT THE PICTURE SHOULD SHOW: {content.get('image_concept', '')}",
                                   f"WHAT THE PICTURE SHOULD SHOW: {meta_c['image_concept']}")
-        img = _checked_image(_build_concept_prompt(meta_c, look, _region_for(company), "metaphor"), meta_check, ratio="4:5",
-                             size="1K", compose=lambda pic: _letter_concept(pic, meta_c, look, footer, font_key), quick=True,
-                             judge_min=JUDGE_MIN["concept"])
+        img = _checked_image(_build_concept_prompt(meta_c, look, _region_for(company), "metaphor",
+                                                   style=picture_style.for_prompt(company)), meta_check, ratio="4:5",
+                             size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, meta_c, look, footer, font_key), quick=True,
+                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""))
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
-        img = _checked_image(_build_concept_prompt(content, look, _region_for(company), medium), check, ratio="4:5",
-                             size="1K", compose=lambda pic: _letter_concept(pic, content, look, footer, font_key),
-                             judge_min=JUDGE_MIN["concept"])
+        img = _checked_image(_build_concept_prompt(content, look, _region_for(company), medium,
+                                                   style=picture_style.for_prompt(company)), check, ratio="4:5",
+                             size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, content, look, footer, font_key),
+                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""))
         if img is not None and content.get("metaphor_concept"):
             content["concept_used"] = "artifact"
     if img is not None:
@@ -1871,8 +2000,9 @@ def _explainer_image(content: dict, company: dict | None):
                 "read on a phone.")
     check = _words_check("a hand-drawn explainer sketch", words,
                          f"a simple ink sketch: {content.get('ex_scene', '')} Red accent on {content.get('ex_accent', '')}.")
-    return _checked_image(prompt, check, ratio="4:5", size="1K",
-                          compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["explainer"])
+    return _checked_image(prompt, check, ratio="4:5", size=AI_IMAGE_SIZE,
+                          compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["explainer"],
+                          point=content.get("post_text", ""))
 
 
 def _notebook_image(content: dict, company: dict | None):
@@ -1911,14 +2041,19 @@ def _notebook_image(content: dict, company: dict | None):
         words = words + [sign]
     prompt = (f"A close-up photo from above of an open spiral notebook lying on {random.choice(_NB_SURFACES)}"
               f"{_where(company)}, soft natural daylight, a plain unbranded pen beside it. {page}"
-              "Natural, slightly uneven handwriting with real pen pressure, the way a person writes, never a handwriting "
-              "font. Clear and large enough to read on a phone. Every word spelled exactly as given and "
-              "nothing else written anywhere: no page numbers, no margin notes, no logos. Shot close: the written page "
-              "fills most of the frame, the blank left page only a sliver at the edge. Vertical 4:5.")
+              "A facilitator's quick, confident print handwriting with real pen pressure, the way a person writes, never a "
+              "handwriting font. Clear and large enough to read on a phone, every word spelled exactly as given. Shot "
+              "close: the written page fills most of the frame, the blank left page only a sliver at the edge. The only "
+              "writing on the page is those words. Vertical 4:5.")
+    style = picture_style.for_prompt(company)
+    if style:   # the desk, light and colours around the page in the author's own look; the page stays as written
+        prompt += (f" The light and colours around the notebook follow the author's own picture style ({style}), "
+                   "without adding objects to the scene.")
     check = _words_check("a notebook sketchnote", words, "a hand-drawn framework on a notebook page: " + "; ".join(items)
                          + ". Section numbers (1, 2, 3...) and small hand-drawn icons are part of the design, not extra words.")
-    return _checked_image(prompt, check, ratio="4:5", size="1K",
-                          compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["notebook"])
+    return _checked_image(prompt, check, ratio="4:5", size=AI_IMAGE_SIZE,
+                          compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["notebook"],
+                          point=content.get("post_text", ""))
 
 
 def _house_highlighter(company: dict | None) -> str:
@@ -1942,22 +2077,26 @@ def _signature_name(company: dict | None) -> str:
 
 
 _OBJECTS = {
-    "whiteboard": ("A photo of a whiteboard in a bright modern meeting room{where}, slightly angled, faint traces of "
-                   "earlier wiped-off notes, no markers in the frame. Handwritten across the board in dark blue marker in "
-                   "natural, slightly uneven handwriting, large and clear: '{line}'. "
-                   "{emph}No other writing on the board, no people. The board fills most of the frame.",
-                   "The words '{e}' underlined in red marker. "),
+    # 30 Nov 2026 prompt research: "faint traces of earlier notes" drew readable fake formulas, and cursive turned
+    # letters into others; neat upright print, a clean board and "the only writing is" kept every word right.
+    "whiteboard": ("A photo of a whiteboard in a bright meeting room{where}, slightly angled, daylight from one side. "
+                   "Written across the board in dark blue marker, in a person's neat, upright print handwriting with real "
+                   "pressure, large and clear: '{line}'. {emph}The rest of the board is clean white with a soft sheen. "
+                   "The board fills most of the frame. The only writing on the board is that line.",
+                   "The words '{e}' underlined twice in red marker. "),
     "notebook": ("A close-up photo of an open lined notebook on a desk{where}, warm daylight, a plain unbranded pen "
-                 "resting on the page. Handwritten in black ink across the page, large and clear: '{line}'. {emph}No other writing "
-                 "anywhere. The page fills most of the frame.",
+                 "resting on the page. Written in black ink across the page, in neat, upright print handwriting with real "
+                 "pen pressure, large and clear: '{line}'. {emph}The page fills most of the frame. The only writing on "
+                 "the page is that line.",
                  "The words '{e}' marked with a {accent} highlighter. "),
     "book": ("A close-up photo of an open hardcover book, the right-hand page filling most of the frame, warm window "
              "light, shallow depth of field. Printed in the middle of that page in a large classic serif typeface, the "
              "only words on the page: '{line}'. The rest of the page is blank paper with natural texture; no page "
              "numbers, no other text.", ""),
     "sticky": ("A close-up photo of a yellow sticky note stuck on the edge of a plain laptop screen with no logo on "
-               "a desk{where}, soft daylight. Handwritten on the note in black marker, large and clear: '{line}'. {emph}No other writing "
-               "anywhere, the laptop screen dark. The note fills a third of the frame.",
+               "a desk{where}, soft daylight. Written on the note in black marker, in neat, upright print handwriting, "
+               "large and clear: '{line}'. {emph}The laptop screen is dark. The note fills a third of the frame. The "
+               "only writing in the picture is that line.",
                "The words '{e}' underlined. "),
 }
 
@@ -1977,8 +2116,12 @@ def _object_quote_image(content: dict, company: dict | None):
     e = str(content.get("card_emphasis") or "").replace("'", "’").strip()
     emph = emph_tmpl.format(e=e, accent="yellow") if e and emph_tmpl and e.lower() in line.lower() else ""
     prompt = tmpl.format(where=_where(company), line=line, emph=emph) + " Vertical 4:5."
+    style = picture_style.for_prompt(company)
+    if style:   # the room and light around the line in the author's own look; the writing stays exactly as given
+        prompt += (f" The light and colours around it follow the author's own picture style ({style}), "
+                   "without adding objects to the scene.")
     img = _checked_image(prompt, _words_check(f"a {obj}", [line], f"the line '{line}' written on a {obj}"),
-                         ratio="4:5", size="1K", compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H))
+                         ratio="4:5", size=AI_IMAGE_SIZE, compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H))
     if img is not None:
         try:
             if (company or {}).get("id"):
@@ -2015,6 +2158,15 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
             bars = [(b["label"], b["value"], b["num"]) for b in g("dg_bars")]
             pick = int(content.get("dg_pick") or 0)
             img = designs.chart_card(t, g("dg_title"), bars, pick if 0 <= pick < len(bars) else 0, g("dg_source"),
+                                     name, title, avatar)
+        elif kind == "line" and len(g("dg_points")) >= 3:
+            pts = [(p["label"], p["value"], p["num"]) for p in g("dg_points")]
+            pick = content.get("dg_pick_any")
+            pick = int(pick) if isinstance(pick, (int, float)) and 0 <= int(pick) < len(pts) else len(pts) - 1
+            img = designs.line_card(t, g("dg_title"), pts, pick, g("dg_source"), name, title, avatar)
+        elif kind == "share" and content.get("dg_share_pct") is not None:
+            img = designs.share_card(t, g("dg_title"), g("dg_share_value"), float(content["dg_share_pct"]),
+                                     g("dg_share_label"), g("dg_rest_label") or "Everyone else", g("dg_source"),
                                      name, title, avatar)
         elif kind == "spectrum" and g("dg_from") and g("dg_to") and len(g("dg_stops")) >= 2:
             pick = int(content.get("dg_pick") or 0)
@@ -2065,6 +2217,92 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
     return buf.getvalue()
 
 
+# ── a chart from the author's own numbers (30 Nov 2026) ──────────────────────────────────────────────────────────
+# Posts read as generic when they carry nothing of the author's own (post quality audit, Oct 2026); their numbers are
+# the most proprietary thing they have. On Write they paste a few figures or add a screenshot of their analytics or
+# results, and Voyce draws the honest chart for the post: line, share, bars or one big number, in their colours.
+# Every value is copied from what they gave and checked against it, so nothing is rounded or made up.
+_DATA_CHART_SYSTEM = """You turn an author's own numbers into ONE honest chart for a LinkedIn post. You never invent,
+round or estimate a number: every value is copied exactly as the author wrote it, or exactly as it reads in their
+screenshot."""
+
+
+def chart_from_data(data_text: str, image: bytes | None, post_text: str, company: dict | None = None,
+                    source: str = "") -> dict:
+    """A diagram content dict (format "diagram", kind line|chart|share|stat) charting the author's own numbers, or
+    {"error": "..."} saying why it can't. Every value must appear in what the author gave: the pasted numbers, or for a
+    screenshot the transcript of it written first."""
+    from llm import look_json
+    shot = " and the screenshot" if image else ""
+    brief = f"""THE POST THE CHART GOES WITH (for the title only; its numbers are not data):
+{(post_text or '')[:1500]}
+
+THE AUTHOR'S NUMBERS{' (pasted)' if (data_text or '').strip() else ''}:
+{((data_text or '').strip() or '(in the screenshot)')[:3000]}
+{('WHERE THEY COME FROM (the author says): ' + source.strip()) if (source or '').strip() else ''}
+
+1. transcript: every label and number you can read in the author's numbers{shot}, one per line, exactly as written.
+2. kind: "line" when one figure is given at 3 or more dates or periods; "share" when the point is one part of a
+   whole (a percentage, "1 in 3"); "chart" when 2-6 figures are compared side by side; "stat" when it is one
+   number. Pick the one the post's point needs.
+3. dg_title: the claim these numbers prove, max 12 words, in the author's plain words and tied to the post's point:
+   a sentence ("Same team, four times the revenue in six years"), never a label ("Revenue data").
+4. The fields for the kind, every value copied exactly from the transcript:
+   line: dg_points (3-8 of {{"label": the date or period, "value": "..."}}, oldest first) and dg_pick (the index of
+     the point the claim is about, usually the last).
+   chart: dg_bars (2-6 of {{"label": max 4 words, "value": "..."}}) and dg_pick (the bar the claim is about).
+   share: dg_share_value ("68%", "1 in 3"), dg_share_label (who or what that share is, max 6 words), dg_rest_label
+     (the rest, max 4 words).
+   stat: dg_number and dg_line (what it means, max 12 words).
+5. dg_source: where the numbers come from in max 6 words: what the author says, else "Our own data".
+If the numbers can't make an honest chart (no numbers, units that can't be compared, too few points), return kind ""
+and say why in problem, in one plain sentence to the author.
+
+Return JSON: {{"transcript": "...", "kind": "line|chart|share|stat|", "dg_title": "...", "dg_points": [], "dg_bars": [],
+"dg_pick": 0, "dg_share_value": "", "dg_share_label": "", "dg_rest_label": "", "dg_number": "", "dg_line": "",
+"dg_source": "...", "problem": ""}}"""
+    try:
+        r = (look_json(brief, image, system=_DATA_CHART_SYSTEM) if image
+             else generate_json(brief, system=_DATA_CHART_SYSTEM, max_tokens=1800, temperature=0.2)) or {}
+    except Exception as e:
+        logging.info(f"[Chart] reading the numbers failed: {e}")
+        return {"error": "Voyce couldn't read those numbers. Try pasting them as text, one per line."}
+    kind = str(r.get("kind") or "").strip().lower()
+    basis = (data_text or "") + "\n" + (str(r.get("transcript") or "") if image else "")
+    try:
+        pick = int(r.get("dg_pick") or 0)
+    except (TypeError, ValueError):
+        pick = 0
+    out = {"format": "diagram", "diagram_kind": kind, "forced": True, "post_text": post_text or "",
+           "post_shape": {"line": "trend", "share": "share", "chart": "numbers", "stat": "stat"}.get(kind, ""),
+           "dg_title": " ".join(str(r.get("dg_title") or "").split()[:14]),
+           "dg_source": " ".join(str(r.get("dg_source") or source or "Our own data").split()[:8])}
+    ok = False
+    if kind == "line":
+        out["dg_points"] = _chart_points(r.get("dg_points"), basis)
+        out["dg_pick_any"] = pick if 0 <= pick < len(out["dg_points"]) else len(out["dg_points"]) - 1
+        ok = len(out["dg_points"]) >= 3
+    elif kind == "chart":
+        out["dg_bars"] = _chart_bars(r.get("dg_bars"), basis)
+        out["dg_pick"] = pick if 0 <= pick < len(out["dg_bars"]) else 0
+        ok = len(out["dg_bars"]) >= 2
+    elif kind == "share":
+        out.update(_chart_share(str(r.get("dg_share_value") or ""), str(r.get("dg_share_label") or ""),
+                                str(r.get("dg_rest_label") or ""), basis))
+        ok = out.get("dg_share_pct") is not None
+    elif kind == "stat":
+        num, line = str(r.get("dg_number") or "").strip()[:14], " ".join(str(r.get("dg_line") or "").split()[:16])
+        out.update(dg_number=num, dg_line=line)
+        ok = bool(num and line and _number_in(num, basis))
+    if not ok or not out["dg_title"]:
+        why = str(r.get("problem") or "").strip()
+        return {"error": why or "Those numbers don't make an honest chart yet: give a few figures with what each one is "
+                                "(for a trend, the date of each)."}
+    if kind == "stat":   # the stat card sets dg_title as a small label above the number: the claim lives in dg_line
+        out["dg_title"] = ""
+    return out
+
+
 def _portrait_crop(img: Image.Image) -> Image.Image:
     """The author's photo at 4:5 for the feed, nothing added. A tall photo keeps more of its top (faces sit in the
     upper third), a wide one stays centred."""
@@ -2094,7 +2332,8 @@ _IMAGE_FORMATS = ("concept", "photo_card", "scene", "quote_card", "list_card", "
                   "note_card", "page_card", "dark_note")
 _DIAGRAM_KINDS = ("steps", "compare", "matrix", "stat", "chart", "spectrum", "venn", "gap",
                   "checklist", "before_after", "scorecard", "table", "timeline",   # round 2 (22 Nov 2026)
-                  "ladder", "pairs")                                                # hand-lettered (22 Nov 2026)
+                  "ladder", "pairs",                                                # hand-lettered (22 Nov 2026)
+                  "line", "share")                                                  # real charts (30 Nov 2026)
 
 
 def _tweet_text(raw, company: dict | None = None) -> str:
@@ -2203,6 +2442,56 @@ def _chart_bars(bars, text: str) -> list:
         if label and m and _number_in(value, text):
             out.append({"label": label, "value": value, "num": float(m.group(0))})
     return out[:6]
+
+
+_UNIT = [(r"\b(?:bn|billion)\b|\d\s*B\b", 1e9), (r"\b(?:cr|crore|crores)\b", 1e7), (r"\b(?:mn|million)\b|\d\s*M\b", 1e6),
+         (r"\b(?:l|lakh|lakhs|lac)\b", 1e5), (r"\b(?:thousand)\b|\d\s*[kK]\b", 1e3)]
+
+
+def _plot_value(value: str) -> float | None:
+    """A stated value as one number on one scale ("Rs 60 Cr" -> 6e8, "1.2M" -> 1.2e6, "28%" -> 28), so points
+    written in different units still plot right; None when it holds no number."""
+    m = re.search(r"\d+(?:\.\d+)?", (value or "").replace(",", ""))
+    if not m:
+        return None
+    n = float(m.group(0))
+    for pat, mult in _UNIT:
+        if re.search(pat, value, re.I):
+            return n * mult
+    return n
+
+
+def _chart_points(points, text: str) -> list:
+    """A line chart's points, oldest first, only those whose value and date the post states:
+    [{"label", "value", "num"}], at most 8."""
+    out = []
+    for p in points or []:
+        if not isinstance(p, dict):
+            continue
+        label = " ".join(str(p.get("label") or "").split()[:3])
+        value = str(p.get("value") or "").strip()[:14]
+        num = _plot_value(value)
+        dates_ok = all(_number_in(y, text) for y in re.findall(r"\d+", label))   # a made-up year never plots
+        if label and num is not None and _number_in(value, text) and dates_ok:
+            out.append({"label": label, "value": value, "num": num})
+    return out[:8]
+
+
+def _chart_share(value: str, label: str, rest: str, text: str) -> dict:
+    """A share of a whole the post states ("68%", "1 in 3", "2 out of 5"), as a percentage for the ring;
+    dg_share_pct is None when the value isn't one the post gives."""
+    value = (value or "").strip()[:14]
+    pct = None
+    m = re.search(r"(\d+(?:\.\d+)?)\s*%", value)
+    r = re.search(r"(\d+)\s*(?:in|of|out of)\s*(\d+)", value, re.I)
+    if m and _number_in(value, text):
+        pct = float(m.group(1))
+    elif r and int(r.group(2)) > 0 and _number_in(r.group(1), text) and _number_in(r.group(2), text):
+        pct = 100.0 * int(r.group(1)) / int(r.group(2))
+    if pct is None or not 0 < pct <= 100:
+        return {"dg_share_value": "", "dg_share_pct": None, "dg_share_label": "", "dg_rest_label": ""}
+    return {"dg_share_value": value, "dg_share_pct": pct,
+            "dg_share_label": " ".join((label or "").split()[:6]), "dg_rest_label": " ".join((rest or "").split()[:4])}
 
 
 def _pairs(xs, n: int = 6, words: int = 4) -> list:
@@ -2335,10 +2624,11 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "ex_title": "... (explainer)", "ex_scene": "...", "ex_labels": ["..."], "ex_accent": "...",
 "card_points": ["...", "..."], "card_icons": ["...", "..."],
 "nb_title": "...", "nb_items": ["..."], "nb_lines": ["..."], "nb_style": "sections|flow|checklist", "nb_footer": "...",
-"diagram_kind": "ladder|pairs|steps|compare|matrix|stat|chart|spectrum|venn|gap|checklist|before_after|scorecard|table|timeline", "dg_title": "...", "dg_items": ["..."],
+"diagram_kind": "ladder|pairs|steps|compare|matrix|stat|chart|line|share|spectrum|venn|gap|checklist|before_after|scorecard|table|timeline", "dg_title": "...", "dg_items": ["..."],
 "dg_levels": ["... (ladder, worst first)"], "dg_pairs_title": "...", "dg_pairs": [{{"when": "...", "do": "..."}}], "dg_left_head": "...",
 "dg_right_head": "...", "dg_left": ["..."], "dg_right": ["..."], "dg_x": "...", "dg_y": "...", "dg_cells": ["...", "...", "...", "..."],
 "dg_pick": 0, "dg_number": "...", "dg_line": "...", "dg_source": "...", "dg_bars": [{{"label": "...", "value": "..."}}],
+"dg_points": [{{"label": "...", "value": "..."}}], "dg_share_value": "...", "dg_share_label": "...", "dg_rest_label": "...",
 "dg_from": "...", "dg_to": "...", "dg_stops": ["..."], "dg_a": "...", "dg_b": "...", "dg_overlap": "...",
 "dg_top": "...", "dg_bottom": "...", "dg_gap": "...", "dg_before_num": "...", "dg_after_num": "...", "dg_num_label": "...",
 "dg_bands": ["..."], "dg_cols": ["..."], "dg_rows": ["..."], "dg_marks": ["..."], "dg_events": [{{"when": "...", "what": "..."}}],
@@ -2416,6 +2706,9 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_line":       " ".join(g("dg_line").split()[:16]),
         "dg_source":     g("dg_source")[:60],
         "dg_bars":       _chart_bars(result.get("dg_bars"), raw_text),
+        "dg_points":     _chart_points(result.get("dg_points"), raw_text),
+        "dg_pick_any":   pick,
+        **_chart_share(g("dg_share_value"), g("dg_share_label"), g("dg_rest_label"), raw_text),
         "dg_from":       " ".join(g("dg_from").split()[:4]),
         "dg_to":         " ".join(g("dg_to").split()[:4]),
         "dg_stops":      _short_list(result.get("dg_stops"), 5, 5),
@@ -2477,10 +2770,11 @@ Return ONLY JSON: {{"post_text": "..."}}""",
                 out["format"] = "notebook"
             elif len(out["dg_items"]) >= 3:
                 out.update(format="diagram", diagram_kind="steps")
-        elif shape in ("contrast", "tradeoff", "stat", "numbers", "range", "overlap", "gap", "self_check", "options",
-                       "journey") and f != "diagram":
-            kind = {"contrast": "compare", "tradeoff": "matrix", "stat": "stat", "numbers": "chart", "range": "spectrum",
-                    "overlap": "venn", "gap": "gap", "self_check": "scorecard", "options": "table", "journey": "timeline"}[shape]
+        elif shape in ("contrast", "tradeoff", "stat", "numbers", "trend", "share", "range", "overlap", "gap", "self_check",
+                       "options", "journey") and f != "diagram":
+            kind = {"contrast": "compare", "tradeoff": "matrix", "stat": "stat", "numbers": "chart", "trend": "line",
+                    "share": "share", "range": "spectrum", "overlap": "venn", "gap": "gap", "self_check": "scorecard",
+                    "options": "table", "journey": "timeline"}[shape]
             ready = {"compare": out["dg_left"] and out["dg_right"], "matrix": len(out["dg_cells"]) == 4,
                      "scorecard": len(out["dg_items"]) >= 3,
                      "table": len(out["dg_cols"]) >= 2 and len(out["dg_rows"]) >= 2
@@ -2488,6 +2782,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
                      "timeline": len(out["dg_events"]) >= 3,
                      "stat": out["dg_number"] and out["dg_line"] and _number_in(out["dg_number"], raw_text),
                      "chart": len(out["dg_bars"]) >= 2, "spectrum": out["dg_from"] and out["dg_to"] and len(out["dg_stops"]) >= 2,
+                     "line": len(out["dg_points"]) >= 3, "share": out["dg_share_pct"] is not None,
                      "venn": out["dg_a"] and out["dg_b"] and out["dg_overlap"],
                      "gap": out["dg_top"] and out["dg_bottom"] and out["dg_gap"]}[kind]
             if ready:
@@ -2546,54 +2841,82 @@ Return ONLY JSON: {{"post_text": "..."}}""",
 # fraying). So: a separate art-director step writes a BOLD metaphor, tried first; the reader's-artifact picture the
 # writer drew up stays as the fallback, so a metaphor that fails the check costs a retry, never the picture.
 CONCEPT_METAPHOR = os.getenv("CONCEPT_METAPHOR", "1") != "0"
+# 30 Nov 2026 prompt research: fusion-only metaphors drifted into objects a reader has to decode (a deflated cushion
+# printed with stars for a post about training that is only fun; a party blower; a key made of CV pages). The simplest
+# metaphor that decodes in one step read best: a PAIR of two objects from the post's own world whose contrast is the
+# point, or one object in a telling STATE; a bold CHANGE stays allowed. Each candidate names its mapping ("X stands for
+# A; Y for B") and how a stranger would read it blind, and the finished picture is judged against the post.
 
-_METAPHOR_SYSTEM = """You are the art director of a top business magazine (The Economist covers, HBR, Bloomberg
-Businessweek). You turn one LinkedIn post into ONE picture idea that a stranger gets in two seconds on a phone."""
+_METAPHOR_SYSTEM = """You are the art director of a business magazine's cover desk (The Economist, HBR, Bloomberg
+Businessweek). You turn one LinkedIn post into ONE conceptual still-life photograph that a stranger understands in two
+seconds on a phone, even before reading the headline set above it."""
 
 
-def _metaphor_brief(content: dict) -> str:
+def _metaphor_brief(content: dict, company: dict | None = None) -> str:
+    import picture_style
+    style = picture_style.for_prompt(company)
+    style_line = ("THE AUTHOR'S PICTURE STYLE (the look of their own feed): " + style + "\nUse it for the materials, "
+                  "light, colours and mood of the objects you pick. The objects still come from the post: never add a "
+                  "plant, a place or any other thing just because the style names it.") if style else ""
     return f"""THE POST:
-{(content.get('post_text') or '')[:1500]}
+{(content.get('post_text') or '')[:2500]}
 
 HEADLINE SET ABOVE THE PICTURE (we set it; never draw it): {content.get('card_headline', '')}
 THE READER: {content.get('reader') or "the post's reader"}
-THE READER'S OWN ARTIFACT (an object from their working day): {content.get('reader_artifact', '')}
+{style_line}
 
-Work in this order:
-1. thesis: the post's one point in under 12 words.
-2. Three candidate VISUAL FUSIONS, each "X that is also Y": one real, photographable object from THE READER's world
-   with ONE impossible change that IS the post's tension. The change must be BOLD and visible at thumbnail size: a
-   change of scale (a key ring with fifty keys and one small tag), a cut or tear, two things joined or laced together,
-   one object made out of another, something locked, stitched, overflowing or snapped. Never a subtle change: fading,
-   fraying, thinning, blur, a row of near-identical objects, or anything that needs a close look.
-3. Judge each: would it fit someone else's post on this topic (then reject it)? Does it read in two seconds with one
-   hero object and at most one supporting object? Can an image model draw it cleanly?
-4. Write up the best as concept: 2-3 sentences for a still-life photographer, the fused object(s) only, how they sit,
-   what the eye goes to. Real materials. words: usually none: the best metaphor pictures (a table dipping under a
-   ball, sand poured into an hourglass from outside) carry no words at all, and the headline above already says it.
-   At most 2 short words ON the object, only when the idea can't read without them.
-Never: lightbulbs, handshakes, rockets, chess pieces, gears, puzzle pieces, upward arrows, ladders, targets, mountains,
-globes, robots, brains, circuits, screens with apps, coffee cups, decorative plants, desks or tables, people, faces.
-Numbers only from the post.
+Work in this order.
+1. thesis: the post's one point in under 12 words. Split it: A = what people do or believe; B = what actually matters
+   or happens.
+2. cast: 6 real, photographable objects from the post's own world: things the post names, or that its people handle
+   every week. A symbol (stars, trophies, hearts, ticks) is allowed only when the post itself names it. Never:
+   lightbulbs, rockets, chess pieces, puzzle pieces, gears, ladders, arrows, targets, mountains, globes, robots, brains,
+   balloons, cushions, pillows, piggy banks, hourglasses, compasses, keys, padlocks, coffee cups, plants, people, faces.
+3. Three candidates, each built ONLY from cast objects, each one of:
+   PAIR: two cast objects side by side whose contrast IS A against B (the easiest kind to read);
+   CHANGE: one cast object with one bold, physical, impossible change that IS the tension (wrong scale, cut in two,
+     joined to another, made of another material, sealed shut, overflowing, snapped);
+   STATE: one cast object in a telling condition that proves B (still in its wrapper, worn through on one side only,
+     never opened, used to the last page).
+   For each write: picture (one sentence); mapping ("X stands for A; Y stands for B", both things the post says);
+   blind_read (what a stranger who sees only the picture, without the headline, would honestly say it means, in one
+   line); decode_steps (leaps from the picture to the thesis: 1 good, 2 weak, 3 fails).
+4. pick: the candidate whose blind_read is closest to the thesis, with decode_steps 1; on a tie, fewer objects.
+5. concept: 2-3 sentences for a still-life photographer about the pick only: each object's material, colour, size and
+   condition, the change stated as a plain physical fact, how the objects sit side by side, built by hand and
+   photographed for real. Objects only: no backdrop, light or lens (we add those).
+6. words: none by default. At most 2 short words, only when the object naturally carries them (a form's title, a
+   label) and the idea cannot read without them. Numbers only from the post.
 
-Return JSON: {{"thesis": "...", "candidates": ["...", "...", "..."], "pick": 0, "concept": "...", "words": ["..."]}}"""
+Return JSON: {{"thesis": "...", "A": "...", "B": "...", "cast": ["..."], "candidates": [{{"type": "PAIR|CHANGE|STATE",
+"picture": "...", "mapping": "...", "blind_read": "...", "decode_steps": 1}}], "pick": 0, "concept": "...",
+"words": []}}"""
 
 
 def concept_metaphor(content: dict, company: dict | None = None) -> dict:
-    """The bold metaphor for an Idea picture ({metaphor_concept, metaphor_words}), or {} when it's off or fails."""
+    """The metaphor for an Idea picture ({metaphor_concept, metaphor_words}), or {} when it's off, fails, or its pick
+    needs more than one step to decode."""
     if not CONCEPT_METAPHOR:
         return {}
     try:
-        r = generate_json(_metaphor_brief(content), system=_METAPHOR_SYSTEM, max_tokens=1800, temperature=0.9)
+        r = generate_json(_metaphor_brief(content, company), system=_METAPHOR_SYSTEM, max_tokens=2500, temperature=0.8)
     except Exception as e:
         logging.info(f"[Image] metaphor step skipped: {e}")
         return {}
     concept = str(r.get("concept") or "").strip()
     words = [str(w).strip() for w in (r.get("words") or []) if str(w).strip()][:2]
+    try:
+        pick = (r.get("candidates") or [])[int(r.get("pick") or 0)] or {}
+        steps = int(pick.get("decode_steps") or 1)
+    except (ValueError, TypeError, IndexError, AttributeError):
+        pick, steps = {}, 1
     banned = re.compile(r"\b(light ?bulb|handshake|rocket|chess|gear|puzzle|robot|brain|circuit|ladder|target|"
-                        r"mountain|globe|coffee|desk|table|face|person|people)s?\b", re.I)
-    if len(concept) < 40 or banned.search(concept):
+                        r"mountain|globe|coffee|desk|face|person|people|balloon|cushion|pillow|piggy ?bank|"
+                        r"hourglass|compass|key|padlock)s?\b", re.I)
+    if len(concept) < 40 or banned.search(concept) or steps > 1:
+        logging.info(f"[Image] metaphor not used: {concept[:80]!r} (decode steps {steps})")
         return {}
+    logging.info(f"[Image] metaphor: {pick.get('type', '')} {pick.get('mapping', '')}")
     return {"metaphor_concept": concept, "metaphor_words": words}
 
 
@@ -2660,12 +2983,20 @@ def _ai_photo(content: dict, company: dict, ratio: str = "5:4"):
     """The realistic photo for a post's concept, checked, or None when the image model fails.
     5:4 for the photo card's top part, 4:5 for a photo on its own."""
     concept = (content.get("image_concept") or "").strip()
-    if not concept:
+    if not concept and not (content.get("post_text") or "").strip():
         return None
-    check = (f"This photo was made for a LinkedIn post. WHAT IT SHOULD SHOW: {concept}\n"
+    ad = photo_direction(content, company, ratio)
+    prompt = ad.get("image_prompt") or (_build_ai_image_prompt(concept, _get_palette(company), _region_for(company), ratio)
+                                        if concept else "")
+    if not prompt:
+        return None
+    if ad.get("alt_text"):
+        # an invented scene is said to be one, for screen readers and anyone who checks (30 Nov 2026)
+        content["alt_text"] = ("AI-generated photo: " + ad["alt_text"])[:120]
+    check = (f"This photo was made for a LinkedIn post. WHAT IT SHOULD SHOW: {ad.get('moment') or concept}\n"
              "It must carry no readable words at all. People's faces are allowed.")
-    return _checked_image(_build_ai_image_prompt(concept, _get_palette(company), _region_for(company), ratio),
-                          check, ratio=ratio, size="1K")
+    return _checked_image(prompt, check, ratio=ratio, size=AI_IMAGE_SIZE, judge_min=JUDGE_MIN["photo"],
+                          point=content.get("post_text", ""))
 
 
 def render_ai_image_png(content: dict, company: dict, author: dict | None = None,
@@ -2892,7 +3223,9 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
         }
         return render_image_post_png(card, company, author=author, theme=theme, meta=meta)
 
-    scene = _ai_photo(content, company, ratio="4:5") if concept else None
+    # a photo asked for by name is made from the post itself when the writer left no scene (the art director reads it)
+    scene = (_ai_photo(content, company, ratio="4:5")
+             if concept or (fmt == "scene" and (content.get("post_text") or "").strip()) else None)
     if scene is not None:
         meta.update(format="scene", theme="")
         buf = io.BytesIO()

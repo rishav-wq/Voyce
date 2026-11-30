@@ -884,6 +884,9 @@ class GenerateRequest(BaseModel):
     options: int = 1              # image cards: 1-3 colour versions to choose from (drawn, not generated)
     reference_b64: str = ""       # AI pictures: a picture the user likes, whose look the new one follows
     instruction: str = ""         # the author's brief for this post: tone, angle, who it's for, length (steer.py)
+    chart_data: str = ""          # style "data_chart": the author's own numbers, pasted
+    chart_image_b64: str = ""     # style "data_chart": or a screenshot of them (analytics, results)
+    chart_source: str = ""        # style "data_chart": where the numbers come from, in their words
 
 
 class VariationsRequest(BaseModel):
@@ -2108,6 +2111,24 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                                               theme=request.theme, meta=meta)
             opts = [{"png": png_bytes, **meta}]
             headline = content.get("card_headline", "")
+        elif request.style == "data_chart":
+            # the author's own numbers, pasted or in a screenshot, as an honest chart (30 Nov 2026); drawn by
+            # Voyce, so it uses a generation, not an AI picture, and the post's text stays as written
+            from carousel import chart_from_data, render_ai_image_options
+            shot = _chart_image_bytes(request.chart_image_b64)
+            if not (request.chart_data or "").strip() and not shot:
+                raise HTTPException(status_code=400, detail="CHART_DATA:Paste your numbers or add a screenshot first.")
+            content = chart_from_data(request.chart_data, shot, raw_text, profile, request.chart_source)
+            if content.get("error"):
+                raise HTTPException(status_code=400, detail="CHART_DATA:" + content["error"])
+            caption = None
+            author = li.author_for_profile(profile, user["id"]) or None
+            opts = render_ai_image_options(content, profile or {"name": (user.get("name") or "Voyce")}, author=author,
+                                           theme=request.theme, n=request.options)
+            png_bytes = opts[0]["png"]
+            headline = content.get("dg_title", "") or content.get("dg_line", "")
+            if shot:
+                notice = "The numbers were read from your screenshot: check them before you post."
         else:  # "illustration" — model picks the format; "tweet" — forced tweet card (rendered
             # server-side, never touches the image API); "scene" — forced AI illustration
             from carousel import generate_ai_image_post, render_ai_image_options
@@ -2203,6 +2224,25 @@ def _style_reference_bytes(b64: str) -> bytes | None:
         return buf.getvalue()
     except Exception:
         raise HTTPException(status_code=400, detail="That style picture couldn't be read. Try a PNG or JPG under 10 MB.")
+
+
+def _chart_image_bytes(b64: str) -> bytes | None:
+    """The screenshot of the author's numbers, checked and kept at up to 1600 px so small figures stay legible."""
+    if not (b64 or "").strip():
+        return None
+    import base64, io
+    from PIL import Image
+    try:
+        raw = base64.b64decode(b64.split(",")[-1])
+        if len(raw) > 10 * 1024 * 1024:
+            raise ValueError
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        im.thumbnail((1600, 1600))
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=90)
+        return buf.getvalue()
+    except Exception:
+        raise HTTPException(status_code=400, detail="CHART_DATA:That screenshot couldn't be read. Try a PNG or JPG under 10 MB.")
 
 
 class ImageEditRequest(BaseModel):
@@ -3857,6 +3897,41 @@ def set_news_sites(company_id: str, request: NewsSitesRequest, x_token: str = He
         raise HTTPException(status_code=400, detail="That doesn't look like a website. Try one like searchengineland.com.")
     db.companies.update_one({"id": company_id}, {"$set": {"news_sites": sites}})
     return {"news_sites": sites, "max": MAX_SITES}
+
+
+class PictureStyleRequest(BaseModel):
+    style: str = ""
+
+
+@app.put("/companies/{company_id}/picture-style")
+def set_picture_style(company_id: str, request: PictureStyleRequest, x_token: str = Header(None)):
+    """The author's picture style (30 Nov 2026): one line every AI picture step follows, so pictures look like their
+    own feed. Empty clears it."""
+    user = _require_user(x_token)
+    _rate_limit(f"profile-edit:{user['id']}", 30, 3600)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    import picture_style
+    style = picture_style.clean(request.style)
+    db.companies.update_one({"id": company_id}, {"$set": {"picture_style": style}})
+    return {"picture_style": style, "max": picture_style.MAX_LEN}
+
+
+@app.post("/companies/{company_id}/picture-style/suggest")
+def suggest_picture_style(company_id: str, x_token: str = Header(None)):
+    """A picture style suggested from the pictures in the author's recent LinkedIn posts; shown to them to keep or
+    edit, never saved here."""
+    user = _require_user(x_token)
+    _rate_limit(f"picture-style:{user['id']}", 5, 86400)   # a Firecrawl call and a Claude look each time
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    import picture_style
+    out = picture_style.suggest(company)
+    if out.get("error"):
+        raise HTTPException(status_code=400, detail=out["error"])
+    return out
 
 
 class SchedulePlanRequest(BaseModel):

@@ -2203,6 +2203,7 @@
         rules:  { w: 10, ok: String(raw.knowledge || "").trim().length >= 80, next: "Write the rules Voyce must follow", act: `editProfile('${id}')` },
         photos: { w: 10, ok: (raw.photo_count || 0) > 0, next: "Add a photo of yourself", act: `openProfilePhotos('${id}')` },
         sites:  { w: 10, ok: (raw.news_sites || []).length > 0, next: "Add a site you read for news", act: `document.getElementById('kn-site-${id}')?.focus()` },
+        pstyle: { w: 5, ok: !!String(raw.picture_style || "").trim(), next: "Set your picture style", act: `editPictureStyle('${id}')` },
       };
     }
     function _knowsPanel(raw) {
@@ -2225,6 +2226,7 @@
       const topics = _splitTopics(raw.industry || ""), nextTopic = String(raw.next_topic || "").toLowerCase();
       const rules = String(raw.knowledge || "").trim();
       const sites = raw.news_sites || [];
+      const pstyle = String(raw.picture_style || "").trim();
       const looks = ((raw.brand_kit || {}).looks || []).slice(0, 2);
       const swatches = looks.flatMap(l => [l.bg, l.accent || l.marker]).filter(c => /^#[0-9a-fA-F]{3,8}$/.test(c || "")).slice(0, 4);
       const kinds = [["experience", "story", "stories"], ["achievement", "win", "wins"], ["opinion", "opinion", "opinions"],
@@ -2256,6 +2258,15 @@
              btn(it.photos.ok ? "Manage" : "Add photos", `openProfilePhotos('${id}')`, !it.photos.ok), it.photos.ok ? `✓ ${raw.photo_count}` : "Not yet"),
         tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
              : "Voyce's own colours for now. Ask us and we'll set up your brand colours.", "", looks.length ? "✓ Set" : "Default"),
+        // Picture style (30 Nov 2026): one line every AI picture follows, so pictures look like their own feed
+        tile("Picture style", !!pstyle, `<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
+             <div id="kn-ps-edit-${id}" hidden style="margin-top:6px;">
+               <textarea id="kn-ps-${id}" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:8px;border:1px solid #d5dae3;border-radius:8px;"
+                 placeholder="e.g. Warm natural light; plants, soil, gardens and calm spaces; greens and golds; Indian settings">${_escHtml(pstyle)}</textarea>
+               <div style="font-size:12px;color:#6d7482;margin-top:4px;">The places, light, colours and mood of your own pictures. AI photos and Idea pictures follow it.</div>
+             </div>`,
+             `<span id="kn-ps-acts-${id}">${btn(pstyle ? "Edit" : "Write it", `editPictureStyle('${id}')`, !pstyle)}${btn("Suggest from my LinkedIn", `suggestPictureStyle('${id}', this)`)}</span>`,
+             pstyle ? "✓ Set" : "Not yet"),
       ];
       return `<section class="knows" aria-label="What Voyce knows about ${_escHtml(raw.name || "")}">
         <div class="kn-head"><div><h3>What Voyce knows about ${first}</h3><p>Every post is built from this. The more it knows, the less it guesses.</p></div>
@@ -2274,6 +2285,45 @@
         }
         const box = document.getElementById(`kn-ph-${p.id}`);
         if (box) box.innerHTML = list.slice(0, 5).map(x => x.thumb ? `<img src="data:image/jpeg;base64,${x.thumb}" alt="">` : "").join("");
+      }
+    }
+
+    // Picture style (30 Nov 2026): one line every AI picture follows; written by hand or suggested from their LinkedIn
+    function editPictureStyle(id) {
+      const box = document.getElementById(`kn-ps-edit-${id}`), acts = document.getElementById(`kn-ps-acts-${id}`);
+      if (!box || !acts) return;
+      box.hidden = false;
+      acts.innerHTML = `<button type="button" class="act-btn primary" onclick="savePictureStyle('${id}', this)">Save</button>`
+        + `<button type="button" class="act-btn" onclick="renderProfiles(currentProfiles)">Cancel</button>`;
+      const ta = document.getElementById(`kn-ps-${id}`); if (ta) ta.focus();
+    }
+    async function savePictureStyle(id, btn) {
+      const ta = document.getElementById(`kn-ps-${id}`);
+      const style = ((ta && ta.value) || "").trim();
+      if (btn) { btn.disabled = true; btn.textContent = "Saving…"; }
+      try {
+        const r = await fetch(`/companies/${id}/picture-style`, { method: "PUT", headers: ah(), body: JSON.stringify({ style }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "Couldn't save the picture style.", "warn"); return; }
+        (currentProfiles || []).forEach(p => { if (p.id === id) p.picture_style = d.picture_style; });
+        renderProfiles(currentProfiles);
+        toast(d.picture_style ? "Saved. AI pictures will follow it." : "Cleared. AI pictures use Voyce's general look.", "success");
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "Save"; }
+      }
+    }
+    async function suggestPictureStyle(id, btn) {
+      if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Looking at your posts…"; }
+      try {
+        const r = await fetch(`/companies/${id}/picture-style/suggest`, { method: "POST", headers: ah() });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "Couldn't suggest a style just now.", "warn"); return; }
+        editPictureStyle(id);
+        const ta = document.getElementById(`kn-ps-${id}`);
+        if (ta) ta.value = d.style || "";
+        toast(`Suggested from ${d.pictures || "your"} recent post pictures. Edit it if you like, then Save.`, "success");
+      } finally {
+        if (btn && document.body.contains(btn)) { btn.disabled = false; btn.textContent = btn.dataset.label || "Suggest from my LinkedIn"; }
       }
     }
 

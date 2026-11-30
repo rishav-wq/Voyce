@@ -377,8 +377,8 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "") -> str:
         return "stat"
     if shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer":
         return "explainer"      # the one AI drawing kept (30 Nov 2026): a mechanism, drawn, judged at 7, else a card
-    if shape in ("numbers", "range", "overlap", "gap", "self_check", "options", "journey", "tradeoff"):
-        return ""          # the v2 diagrams draw these
+    if shape in ("numbers", "trend", "share", "range", "overlap", "gap", "self_check", "options", "journey", "tradeoff"):
+        return ""          # the v2 diagrams draw these (trend and share: the real charts, 30 Nov 2026)
     # claim, argument, mechanism, moment and anything else: the author, or a typographic card
     if has_photo and last != "photo":
         return "photo"

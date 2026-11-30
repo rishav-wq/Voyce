@@ -45,7 +45,7 @@ last_model: str = ""   # the model the latest call answered with (a post-log row
 import contextvars
 usage_owner: contextvars.ContextVar = contextvars.ContextVar("usage_owner", default=None)
 PRICES = {"claude-opus-5-5": (4, 20), "claude-sonnet-5-5": (2, 10), "claude-haiku-5-5": (0.10, 0.50)}
-IMAGE_USD_EST = float(os.getenv("IMAGE_USD_EST", "0.08"))   # a drawn picture, estimated
+IMAGE_USD_EST = float(os.getenv("IMAGE_USD_EST", "0.11"))   # a drawn picture at 2K, estimated (0.08 at 1K)
 
 
 def _record_usage(kind: str, model: str, tokens_in: int = 0, tokens_out: int = 0, usd: float | None = None):

@@ -1332,7 +1332,14 @@ TWEET_CARD_TYPES = ("hot_take", "prediction", "stat_reaction")
 # 39 of 67 daily drafts (1-22 Nov) went out as text only, teaching posts included. DAILY_PICTURES=0 turns it off.
 DAILY_PICTURES = os.getenv("DAILY_PICTURES", "1") != "0"
 DAILY_AI_PER_WEEK = int(os.getenv("DAILY_AI_PER_WEEK", "3") or 3)
-_AI_DRAWN = ("concept", "explainer", "notebook")
+_AI_DRAWN = ("concept", "explainer", "notebook", "scene")
+# 30 Nov 2026 (Rishav): AI pictures stay in the daily mix, made better rather than removed. Since the editorial cards
+# (morning of 30 Nov) every daily picture was a drawn card; now an argument post tries the Idea picture again, with
+# the new metaphor step and the judge's relevance check, inside DAILY_AI_PER_WEEK, and gets its card when the picture
+# doesn't pass. DAILY_AI_PICTURES=0 goes back to cards only. DAILY_AI_PHOTO=1 also gives a story post with no photo
+# of the author an AI photo of its moment (off: the 22 Nov rule was never an AI photo of a person in a daily post).
+DAILY_AI_PICTURES = os.getenv("DAILY_AI_PICTURES", "1") != "0"
+DAILY_AI_PHOTO = os.getenv("DAILY_AI_PHOTO", "0") == "1"
 
 
 def _ai_pictures_this_week(company_id: str) -> int:
@@ -1380,8 +1387,12 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                    "last_picture_kind": last_kind if last_fmt else company.get("last_picture_kind", ""),
                    "recent_bands": _recent_bands(company.get("id", ""))}
         content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos)
-        if content.get("post_shape") == "moment" and not has_photos:
-            return None   # a story: the author's real photo or nothing; a card adds nothing to a moment
+        story_only = content.get("post_shape") == "moment" and not has_photos
+        if story_only:
+            if not (DAILY_AI_PICTURES and DAILY_AI_PHOTO
+                    and _ai_pictures_this_week(company.get("id", "")) < DAILY_AI_PER_WEEK):
+                return None   # a story: the author's real photo or nothing; a card adds nothing to a moment
+            content["format"] = "scene"   # an AI photo of the story's moment, made from the post, or nothing
         fmt = content.get("format")
         if fmt == "note_card" and _notes_this_month(company.get("id", "")) >= HANDWRITTEN_PER_MONTH:
             # the handwritten note is a rare signal in top creators' feeds (a median 3% of their pictures): at most
@@ -1398,13 +1409,24 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                                dg_items=content.get("dg_items") or content.get("nb_items") or [])
             elif fmt == "explainer" and content.get("dg_left") and content.get("dg_right"):
                 content.update(format="diagram", diagram_kind="compare")
-            elif content.get("card_headline"):
+            elif content.get("card_headline") and not story_only:
                 content["format"] = C._LINE_CARD          # the handwritten note (statement card with NOTE_CARD=0)
             else:
                 return None
         author = li.author_for_profile(company, company.get("user_id", ""))
+        # an Idea picture or a story photo is drawn as itself (the editorial cards would otherwise take the post)
+        want_ai = content.get("format") if (DAILY_AI_PICTURES and content.get("format") in ("concept", "scene")) else ""
+        if want_ai:
+            content["forced"] = True
         meta: dict = {}
         png = C.render_ai_image_png(content, company, author=author, meta=meta)
+        if want_ai and meta.get("format") != want_ai:
+            # the AI picture didn't pass its checks: a story goes out as text, anything else gets its drawn card
+            if story_only:
+                return None
+            content["forced"] = False
+            meta = {}
+            png = C.render_ai_image_png(content, company, author=author, meta=meta)
         if not png:
             return None
         first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")

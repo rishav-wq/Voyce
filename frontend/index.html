@@ -843,6 +843,15 @@
     .fmt-toggle[aria-expanded="true"]::after { content: "▴"; }
     .fmt-extra { margin-top: 10px; } .fmt-extra[hidden] { display: none; }
     .fmt-more { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: #6d7482; }
+    .data-chart { display: grid; gap: 8px; margin-top: 14px; padding: 16px; border: 1px solid #dfe3ea; border-radius: 10px; background: #fff; max-width: 560px; }
+    .data-chart[hidden] { display: none; }
+    .data-chart-hd { display: grid; gap: 2px; margin-bottom: 4px; }
+    .data-chart-hd b { font-size: 15px; color: #16181d; }
+    .data-chart-hd span, .data-chart-note { font-size: 12.5px; color: #6d7482; font-weight: 400; }
+    .data-chart label { font-size: 13px; font-weight: 600; color: #24365e; margin-top: 4px; }
+    .data-chart textarea, .data-chart input[type="text"] { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 9px 11px; border: 1px solid #d5dae3; border-radius: 8px; }
+    .data-chart textarea { resize: vertical; min-height: 96px; }
+    .data-chart-act { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
     .fmt-more a { color: #24365e; font-weight: 600; } .fmt-note { color: #98a0ae; }
     .fmt-more .img-design-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     /* The post lives in the slide-out, so this row is the tools panel (and the schedule when there
@@ -1079,11 +1088,16 @@
           <span class="img-design-k">Design</span>
           <div class="img-seg" role="radiogroup" aria-label="Image design">
             <label title="Voyce picks the design that fits the post"><input type="radio" name="img-style" value="illustration" checked><span>Auto</span></label>
+            <label title="One picture that makes the post's point, with its headline on it"><input type="radio" name="img-style" value="concept"><span>Idea picture</span></label>
+            <label title="Your framework hand-drawn in a real notebook, photographed"><input type="radio" name="img-style" value="notebook"><span>Notebook</span></label>
+            <label title="Your sharpest line written on a whiteboard, a notebook page, a book page or a sticky note"><input type="radio" name="img-style" value="handwritten"><span>Handwritten quote</span></label>
             <label title="Steps, a comparison, a 2x2 or one big number, drawn with every word exact"><input type="radio" name="img-style" value="diagram"><span>Diagram</span></label>
             <label title="How your point works, drawn by hand: a simple ink sketch with a few labels"><input type="radio" name="img-style" value="explainer"><span>Explainer sketch</span></label>
             <label title="Your own photo, posted as it is"><input type="radio" name="img-style" value="your_photo"><span>Your photo</span></label>
+            <label title="A realistic photo of a moment from the post's world, with its point in one short line"><input type="radio" name="img-style" value="photo_text"><span>Photo + headline</span></label>
             <label title="Headline and numbered points"><input type="radio" name="img-style" value="list"><span>List card</span></label>
             <label title="One strong line, large"><input type="radio" name="img-style" value="quote"><span>Quote card</span></label>
+            <label title="Your one line, handwritten in pen on paper and signed"><input type="radio" name="img-style" value="note"><span>Handwritten note</span></label>
             <label title="A few lines from your 'book', the point in bold at the end"><input type="radio" name="img-style" value="page"><span>Book page</span></label>
             <label title="Cites the article: needs a link in the Website URL tab"><input type="radio" name="img-style" value="source"><span>Source card</span></label>
           </div>
@@ -1247,15 +1261,49 @@
       </div>
       <button type="button" class="fmt-toggle" id="fmt-toggle" aria-expanded="false" aria-controls="fmt-extra" onclick="toggleMoreStyles()">More styles</button>
       <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
+        <div class="fmt" data-fmt="data_chart">
+          <div class="fmt-hd"><b>Chart from your numbers</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/data-chart.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="openDataChart(this)">Make it</button></div>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
         <div class="fmt" data-fmt="quote">
           <div class="fmt-hd"><b>Quote card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/quote-card.jpg?v=3?v=2" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('quote', this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/quote-card.jpg?v=3" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('quote', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="page">
           <div class="fmt-hd"><b>Book page</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/page-card.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('page', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
+        </div>
+        <div class="fmt" data-fmt="concept">
+          <div class="fmt-hd"><b>Idea picture</b><span class="fmt-ai">AI</span></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/idea-picture.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('concept', this)">Make it</button></div>
+          <div class="fmt-cost ai">Uses 1 generation + 1 AI picture</div>
+        </div>
+        <div class="fmt" data-fmt="notebook">
+          <div class="fmt-hd"><b>Notebook</b><span class="fmt-ai">AI</span></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/notebook.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('notebook', this)">Make it</button></div>
+          <div class="fmt-cost ai">Uses 1 generation + 1 AI picture</div>
+        </div>
+        <div class="fmt" data-fmt="note">
+          <div class="fmt-hd"><b>Handwritten note</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/note-card.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('note', this)">Make it</button></div>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
+      </div>
+      <!-- Chart from your numbers (30 Nov 2026): their own figures, pasted or as a screenshot, drawn exactly -->
+      <div class="data-chart" id="data-chart" hidden>
+        <div class="data-chart-hd"><b>Chart from your numbers</b><span>Voyce draws them exactly as you give them, in your colours.</span></div>
+        <label for="chart-data">Your numbers <span class="data-chart-note">one per line, each with what it is</span></label>
+        <textarea id="chart-data" rows="5" placeholder="2023: 1,200 enquiries&#10;2024: 2,050 enquiries&#10;2025: 3,900 enquiries"></textarea>
+        <label for="chart-shot">Or a screenshot <span class="data-chart-note">your analytics, a results slide, a report</span></label>
+        <input type="file" id="chart-shot" accept="image/png,image/jpeg,image/webp">
+        <label for="chart-source">Where they come from <span class="data-chart-note">optional</span></label>
+        <input type="text" id="chart-source" maxlength="60" placeholder="Our client data, 2023 to 2025">
+        <div class="data-chart-act">
+          <button type="button" class="action-btn primary" id="chart-make" onclick="makeDataChart(this)">Make the chart</button>
+          <button type="button" class="action-btn" onclick="closeDataChart()">Cancel</button>
         </div>
       </div>
       <div class="fmt-more">
@@ -1480,7 +1528,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=44"></script>
+  <script src="/static/app.js?v=45"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=2"></script>
   <script
