@@ -1594,9 +1594,9 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
     bars = [b for b in bars if b and len(b) == 3][:6]
     n = max(1, len(bars))
     top = max(b[2] for b in bars) if bars else 1
-    fl, fv = _body(30, bold=True), _display(44, t)
-    row = min(240 * S, (foot - y) // n)
-    bh = int(row * 0.36)
+    fl, fv = _body(34, semi=True), _display(56, t)
+    row = min(260 * S, (foot - y) // n)
+    bh = int(row * 0.34)
     vw = max((C._tw(d, b[1], fv) for b in bars), default=0) + 24 * S
     for i, (label, shown, val) in enumerate(bars):
         ry = y + i * row
@@ -1605,37 +1605,44 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
         by = ry + _lh(d, fl) + 12 * S
         full = W - 2 * M - vw
         bw = max(int(full * (val / top if top else 0)), 14 * S)
-        d.rounded_rectangle([M, by, M + bw, by + bh], radius=bh // 3, fill=t["accent"] if hot else _grey(t))
-        d.text((M + bw + 16 * S, by + (bh - _lh(d, fv)) // 2), shown, font=fv, fill=t["accent"] if hot else t["muted"])
+        d.rectangle([M, by, M + bw, by + bh], fill=t["accent"] if hot else _grey(t))
+        d.text((M + bw + 18 * S, by + (bh - _lh(d, fv)) // 2), shown, font=fv, fill=t["accent"] if hot else t["ink"])
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 
 def spectrum_card(t: dict, title: str, left: str, right: str, stops: list, pick: int, name: str, author_title: str,
                   avatar, tag: str = "") -> Image.Image:
-    """A range from one end to the other with the stops along it; the stop the post argues for in the accent."""
+    """A range from one end to the other with the stops along it; the stop the post argues for in the accent.
+    Vertical (30 Nov 2026 visual audit): the low end at the bottom, the high end at the top, so the stops use the
+    4:5 page and read in order on a phone."""
     img, d = _page(t)
     y = (_eyebrow(d, tag, M, M, t["accent"]) + 26 * S) if tag else M
     y = _claim_title(d, t, title, y)
     foot = H - M - 130 * S
     stops = [str(s).strip() for s in stops or [] if str(s).strip()][:5]
     n = max(2, len(stops))
-    ly = y + (foot - y) // 2 - 40 * S
-    x0, x1 = M + 20 * S, W - M - 20 * S
-    d.rounded_rectangle([x0, ly - 6 * S, x1, ly + 6 * S], radius=6 * S, fill=_grey(t))
-    fe = _body(28, bold=True)
-    d.text((M, ly - 70 * S), C._fit_one_line(d, left.upper(), fe, (W - 2 * M) // 2), font=fe, fill=t["muted"])
-    rt = C._fit_one_line(d, right.upper(), fe, (W - 2 * M) // 2)
-    d.text((W - M - C._tw(d, rt, fe), ly - 70 * S), rt, font=fe, fill=t["muted"])
-    fs = _fit(d, max(stops, key=len) if stops else "", (32, 30, 28, 26, 24), lambda z: _body(z, semi=True),
-              (x1 - x0) // n - 10 * S, 3)
-    for i, s in enumerate(stops):
-        cx = x0 + int((x1 - x0) * (i / (len(stops) - 1) if len(stops) > 1 else 0.5))
+    fe = _display(36, t)
+    top_y, bot_y = y + 20 * S, foot - 30 * S
+    # the ends: the high end above the track, the low end under it
+    d.text((M + 70 * S, top_y), C._fit_one_line(d, right, fe, W - 2 * M - 70 * S), font=fe, fill=t["accent"])
+    low = C._fit_one_line(d, left, fe, W - 2 * M - 70 * S)
+    d.text((M + 70 * S, bot_y - _lh(d, fe)), low, font=fe, fill=t["muted"])
+    y0, y1 = top_y + _lh(d, fe) + 50 * S, bot_y - _lh(d, fe) - 50 * S
+    cx = M + 26 * S
+    d.rectangle([cx - 3 * S, y0, cx + 3 * S, y1], fill=_grey(t))
+    tx = M + 90 * S
+    fs = _fit(d, max(stops, key=len) if stops else "", (44, 40, 37, 34, 31, 28), lambda z: _body(z, semi=True),
+              W - M - tx, 2)
+    for i, s_ in enumerate(stops):
+        # stops run from the top (last, best) down to the first
+        cy = y0 + int((y1 - y0) * ((len(stops) - 1 - i) / (len(stops) - 1) if len(stops) > 1 else 0.5))
         hot = i == pick
-        r = 26 * S if hot else 16 * S
-        d.ellipse([cx - r, ly - r, cx + r, ly + r], fill=t["accent"] if hot else t["ink"])
-        cw = (x1 - x0) // n
-        bx = min(max(cx - cw // 2, M), W - M - cw)
-        _centre(d, s, fs, bx, ly + 50 * S, cw, 3 * _step(d, fs), t["accent"] if hot else t["body"], 6 * S)
+        r = 30 * S if hot else 16 * S
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=t["accent"] if hot else t["ink"])
+        if hot:
+            d.ellipse([cx - r - 10 * S, cy - r - 10 * S, cx + r + 10 * S, cy + r + 10 * S], outline=t["accent"], width=3 * S)
+        hb = _block_h(d, s_, fs, W - M - tx, 4 * S)
+        _write(d, s_, fs, tx, cy - hb // 2, W - M - tx, t["accent"] if hot else t["ink"], 4 * S)
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 
