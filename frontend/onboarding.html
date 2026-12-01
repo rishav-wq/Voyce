@@ -35,6 +35,14 @@
     .form-group input { width: 100%; padding: 11px 14px; border: 1.5px solid #d3d8e0; border-radius: 9px; font-size: 14px; outline: none; font-family: inherit; transition: border-color 0.15s; background: #fff; }
     .form-group input:focus { border-color: #24365e; }
     .form-hint { font-size: 12.5px; color: #5b6270; margin-top: 5px; line-height: 1.45; }
+    /* The goal, as three pills (2 Dec 2026) */
+    .ob-q { display: block; font-size: 13px; font-weight: 600; color: #444; margin-bottom: 6px; }
+    .ob-goal { display: flex; flex-wrap: wrap; gap: 8px; }
+    .form-group .ob-goal label { display: inline-flex; margin: 0; font-weight: 500; cursor: pointer; position: relative; }
+    .form-group .ob-goal input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; border: 0; }
+    .ob-goal span { display: inline-block; padding: 8px 14px; border: 1.5px solid #d3d8e0; border-radius: 999px; font-size: 13.5px; color: #3b4350; background: #fff; }
+    .ob-goal input:checked + span { border-color: #24365e; background: #24365e; color: #fff; }
+    .ob-goal input:focus-visible + span { outline: 3px solid #7aa2ff; outline-offset: 2px; }
     .submit-btn { width: 100%; padding: 14px; background: #24365e; color: #fff; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; transition: background 0.15s; margin-top: 4px; }
     .submit-btn:hover { background: #1c2b4d; }
     .submit-btn:disabled { background: #9aa7c0; cursor: not-allowed; }
@@ -130,6 +138,21 @@
             <input id="ob-topic" placeholder="e.g. leadership, B2B marketing, fundraising" autocomplete="off" required />
             <p class="form-hint">A few topics, comma-separated, is perfect.</p>
             <div class="topic-suggest" id="ob-topic-suggest"></div>
+          </div>
+          <!-- Goal and audience (2 Dec 2026): optional; they aim the plan and every post's ending. Editable later in
+               the profile section. -->
+          <div class="form-group">
+            <span class="ob-q">What should LinkedIn do for you? <span class="optional-tag">(optional)</span></span>
+            <div class="ob-goal" role="radiogroup" aria-label="What should LinkedIn do for you?">
+              <label><input type="radio" name="ob-goal" value="leads"><span>Bring clients and enquiries</span></label>
+              <label><input type="radio" name="ob-goal" value="authority"><span>Make me known for my field</span></label>
+              <label><input type="radio" name="ob-goal" value="network"><span>Grow my network</span></label>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="ob-audience">Who should read your posts? <span class="optional-tag">(optional)</span></label>
+            <input id="ob-audience" maxlength="200" placeholder="e.g. HR heads at mid-size IT firms in India" autocomplete="off" />
+            <p class="form-hint">You can change both later in your profile.</p>
           </div>
           <div class="form-group">
             <label for="ob-advice">What advice do you find yourself repeating to clients? <span class="optional-tag">(optional)</span></label>
@@ -369,6 +392,8 @@
         timezone:         (() => { try { const z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; return z === "Asia/Calcutta" ? "Asia/Kolkata" : z; } catch (_) { return ""; } })(),
         profile_type:     "personal",
         carousel_enabled: false,
+        goal:             ((document.querySelector('input[name="ob-goal"]:checked') || {}).value) || "",
+        audience:         ((document.getElementById("ob-audience") || {}).value || "").trim().slice(0, 200),
       };
 
       startObProgress();
