@@ -799,6 +799,15 @@
     .pl-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px;}
     .pl-form input,.pl-form select{font:inherit;font-size:13px;padding:7px 9px;border:1px solid #d5dae3;border-radius:8px;width:100%;box-sizing:border-box;}
     .pl-expect{font-size:12.5px;color:#4b5263;margin:14px 0 0;line-height:1.5;}
+
+    /* The profile kit (2 Dec 2026) */
+    .pk-promise{font-size:13.5px;color:#16181d;margin:0 0 10px;line-height:1.5;}
+    .pk-group{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;margin:14px 0 6px;}
+    .pk-sec{border-top:1px solid #eef1f6;padding:10px 0;}
+    .pk-h{display:flex;gap:8px;align-items:center;font-size:13.5px;color:#16181d;cursor:pointer;}
+    .pk-opt{display:flex;gap:10px;align-items:flex-start;margin:6px 0 0;padding:8px 10px;border:1px solid #eef1f6;border-radius:10px;background:#fff;}
+    .pk-t{flex:1;font-size:13px;color:#3b4350;line-height:1.5;white-space:normal;}
+    .pk-opt .act-btn{flex:none;}
 </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
@@ -2432,6 +2441,7 @@
       }
       host.innerHTML = cards.join("");
       host.hidden = !cards.length;
+      host.querySelectorAll("details[open] [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
     }
     function _planTicks(id, week) { try { return JSON.parse(localStorage.getItem(`plan-ticks:${id}:${week}`) || "{}"); } catch (_) { return {}; } }
     function planTick(id, week, i, on) {
@@ -2472,6 +2482,7 @@
           <div class="pl-box pl-you"><h3>Your part this week</h3>${you}${cap}</div>
         </div>
         <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}</div>
+        <details class="pl-box" style="margin-top:14px;" ${d.phase.key === "setup" ? "open" : ""} ontoggle="if (this.open) loadKit('${id}')"><summary style="cursor:pointer;font-size:14px;font-weight:700;color:#16181d;">Your profile kit</summary><div id="pk-${id}" style="margin-top:8px;"><p class="pl-sub">Loading…</p></div></details>
         <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}</p>
       </div>`;
     }
@@ -2487,6 +2498,54 @@
         toast("Saved. Your plan shows them now.", "success");
         loadPlans();
       } catch (_) { toast("Couldn't save the numbers.", "warn"); el.disabled = false; }
+    }
+
+    // ── The profile kit (2 Dec 2026, profile_kit.py) ─────────────────────────────────────────────────────────
+    async function loadKit(id) {
+      const box = document.getElementById(`pk-${id}`);
+      if (!box) return;
+      try {
+        const r = await fetch(`/companies/${id}/profile-kit`, { headers: ah() });
+        const d = await r.json().catch(() => ({}));
+        box.innerHTML = d && d.kit ? _kitHtml(id, d) : `<p class="pl-sub">Voyce writes your LinkedIn headline, About, banner text and Featured, and your Instagram bio, from what it knows about you. You paste them in.</p>
+          <button type="button" class="act-btn primary" style="margin-top:8px;" onclick="makeKit('${id}', this)">Write my profile kit</button>`;
+      } catch (_) {}
+    }
+    async function makeKit(id, el) {
+      if (el) { el.disabled = true; el.textContent = "Writing it… (about a minute)"; }
+      try {
+        const r = await fetch(`/companies/${id}/profile-kit`, { method: "POST", headers: ah() });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "It couldn't be written just now.", "warn"); if (el) { el.disabled = false; el.textContent = "Write my profile kit"; } return; }
+        document.getElementById(`pk-${id}`).innerHTML = _kitHtml(id, d);
+      } catch (_) { toast("It couldn't be written just now.", "warn"); if (el) { el.disabled = false; el.textContent = "Write my profile kit"; } }
+    }
+    function kitCopy(btn) {
+      const t = btn.parentNode.querySelector(".pk-t");
+      navigator.clipboard.writeText(t ? t.innerText : "").then(() => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); });
+    }
+    async function kitTick(id, item, on) {
+      try { await fetch(`/companies/${id}/profile-kit/tick`, { method: "POST", headers: ah(), body: JSON.stringify({ item, done: on }) }); } catch (_) {}
+    }
+    function _kitHtml(id, d) {
+      const k = d.kit || {}, ticks = d.ticks || {};
+      const copy = (txt) => `<div class="pk-opt"><div class="pk-t">${_escHtml(txt).replace(/\n/g, "<br>")}</div><button type="button" class="act-btn" onclick="kitCopy(this)">Copy</button></div>`;
+      const sec = (item, title, hint, body) => body ? `<div class="pk-sec"><label class="pk-h"><input type="checkbox" ${ticks[item] ? "checked" : ""} onchange="kitTick('${id}', '${item}', this.checked)"> <b>${title}</b></label>${hint ? `<p class="pl-sub">${hint}</p>` : ""}${body}</div>` : "";
+      const b = k.banner || {};
+      const banner = (b.line || b.next) ? copy([b.line, b.proof, b.next].filter(Boolean).join("\n")) : "";
+      const pins = (k.ig_pins || []).map((p, i) => `<div class="pk-opt"><div class="pk-t"><b>${i + 1}. ${_escHtml(p.title)}</b><br>${_escHtml(p.what)}</div></div>`).join("");
+      return `
+        ${k.promise ? `<p class="pk-promise">Your promise, said three times: <b>${_escHtml(k.promise)}</b></p>` : ""}
+        <p class="pk-group">LinkedIn</p>
+        ${sec("headline", "Headline", "Pick one. Its first 50 or so characters show under every comment you make.", (k.headline || []).map(copy).join(""))}
+        ${sec("banner", "Banner text", "For the banner image (1584 × 396). Keep the words in the middle: phones cut the sides.", banner)}
+        ${sec("featured", "Featured, in this order", "Titles only, no descriptions.", (k.featured || []).map(copy).join(""))}
+        ${sec("about", "About", "", k.about ? copy(k.about) : "")}
+        <p class="pk-group">Instagram</p>
+        ${sec("ig_bio", "Bio", "Pick one (150 characters).", (k.ig_bio || []).map(copy).join(""))}
+        ${sec("ig_link", "First link in your bio", "", k.ig_link ? copy(k.ig_link) : "")}
+        ${sec("ig_pins", "Three posts to pin", "", pins)}
+        <p class="pl-sub" style="margin-top:10px;">Tick each one when it's on your profile. <a href="#" onclick="event.preventDefault(); makeKit('${id}', null)">Write it again</a></p>`;
     }
 
     // Each post's job in the week (growth plan, 2 Dec 2026)

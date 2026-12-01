@@ -4576,6 +4576,43 @@ def save_growth_numbers(company_id: str, body: GrowthNumbers, x_token: str = Hea
     return {"ok": True, "week": doc["week"]}
 
 
+# ── The profile kit (2 Dec 2026, profile_kit.py): LinkedIn and Instagram profile copy, for growth_pilot profiles ──
+class KitTick(BaseModel):
+    item: str
+    done: bool = True
+
+
+@app.get("/companies/{company_id}/profile-kit")
+def get_profile_kit(company_id: str, x_token: str = Header(None)):
+    import profile_kit
+    _, company = _my_company(company_id, x_token)
+    return profile_kit.get(company) or {"kit": None, "ticks": {}}
+
+
+@app.post("/companies/{company_id}/profile-kit")
+def make_profile_kit(company_id: str, x_token: str = Header(None)):
+    import profile_kit
+    user, company = _my_company(company_id, x_token)
+    if not company.get("growth_pilot"):
+        raise HTTPException(status_code=403, detail="The profile kit is part of the growth plan.")
+    _rate_limit(f"profile-kit:{user['id']}", 5, 86400)   # one Claude call each
+    try:
+        return profile_kit.make(company)
+    except Exception:
+        logging.exception("profile kit failed")
+        raise HTTPException(status_code=500, detail="It couldn't be written just now. Try again in a minute.")
+
+
+@app.post("/companies/{company_id}/profile-kit/tick")
+def tick_profile_kit(company_id: str, body: KitTick, x_token: str = Header(None)):
+    import profile_kit
+    _, company = _my_company(company_id, x_token)
+    try:
+        return profile_kit.tick(company, body.item, body.done)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 class SchedulePlanRequest(BaseModel):
     date: str          # "YYYY-MM-DD"
     post_type: str = ""  # a rotation type, "__carousel__", "__video__" (DIY day), or "" to clear back to auto
