@@ -68,12 +68,24 @@ def _today(company: dict) -> date:
     return _local_today(company)
 
 
+def _autopay_on(user_id: str) -> bool:
+    """Autopay as the app sees it: the subscription records (payments.autopay_info), not a field on the user
+    (2 Dec 2026: Sujata pays by autopay and her user has no autopay field)."""
+    if not user_id:
+        return False
+    try:
+        import payments
+        return bool((payments.autopay_info(user_id) or {}).get("on"))
+    except Exception:
+        return False
+
+
 def length_for(user: dict | None) -> str:
     """What they bought: free = starter, autopay = quarter (renewing), a pass of 45+ days left = quarter, else month."""
     u = user or {}
     if u.get("plan") != "pro":
         return "starter"
-    if u.get("autopay"):
+    if u.get("autopay") or _autopay_on(u.get("id", "")):
         return "quarter"
     try:
         left = (datetime.fromisoformat(str(u.get("plan_expires_at"))[:19]) - datetime.now()).days
