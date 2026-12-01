@@ -41,6 +41,10 @@ EDITORIAL_JUDGE = os.getenv("EDITORIAL_JUDGE", "0") != "0"      # the vision jud
 # 1.18-1.30x their usual post, a photo with text on it below a clean one). EDITORIAL_PHOTO_CLEAN=0 brings back the
 # tinted photo card with the headline.
 EDITORIAL_PHOTO_CLEAN = os.getenv("EDITORIAL_PHOTO_CLEAN", "1") != "0"
+# A claim's line set on a real object, a book page, typewriter, whiteboard, poster, notebook or sticky note
+# (object_card.py, 2 Dec 2026: growth plan picture rank 5, "a quote on a real object, only when the line is a strong,
+# lived one"); it takes turns with the quote card. OBJECT_QUOTES=0 turns it off.
+OBJECT_QUOTES = os.getenv("OBJECT_QUOTES", "1") != "0"
 
 _HOUSE_ACCENT = (16, 42, 67)          # Voyce navy, for a profile with no colours of its own
 _PAPER = (247, 246, 242)
@@ -397,6 +401,8 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
     # claim, argument, mechanism, moment and anything else: the author, or a typographic card
     if has_photo and last != "photo":
         return "photo"
+    if shape == "claim" and OBJECT_QUOTES and last != "object":
+        return "object"         # the claim's line on a real object, the quote card next time
     head = _headline(content)
     two_part = bool(re.search(r"[.:;,!?]\s+\S", head)) and len(head.split()) >= 6
     if not two_part:
@@ -633,6 +639,82 @@ def _eyebrow_text(content: dict) -> str:
     return ""
 
 
+def _client_layout(content, company, L, author, avatar):
+    """A client's message, shown with their OK (growth plan phase 3, client-proof cards): their words in a message
+    bubble, who said it, and the author it was said to, in the author's own look. Proof in the reader's own words is
+    what worked in the 2 Dec 2026 visual study (Colleen Paulson's "Hi Colleen, I got the job…" cards, best 22.5x)."""
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    words = " ".join(str(content.get("client_words") or "").split()[:90])
+    who = " ".join(str(content.get("client_who") or "").split())[:80]
+    _spaced(d, "From a client", M, M + 6 * S, sans(20, "semi", L["font"]), t["accent"], 0.26)
+    pad = 54 * S
+    inner = W - 2 * M - 2 * pad
+    fw = sans(26, "semi", L["font"])
+    who_h = (_lh(d, fw) + 40 * S) if who else 0
+    top, bottom = M + 100 * S, H - M - 200 * S          # the byline sits below `bottom`
+    room = bottom - top - who_h - 40 * S                 # 40: the bubble's tail
+    for px in (76, 68, 62, 56, 51, 46, 42, 38, 35, 32, 29):
+        f = sans(px, "regular", L["font"])
+        lines = _wrap(d, [(w, False) for w in words.split()], lambda h: f, inner)
+        step = _lh(d, f) + int(px * 0.36 * S)
+        bh = step * len(lines) - int(px * 0.36 * S) + 2 * pad
+        if bh <= room:
+            break
+    y0 = top + max(0, (room - bh) // 2)
+    bubble = (255, 255, 255) if _lum(t["bg"]) < 0.985 else C._mix(t["bg"], t["accent"], 0.06)
+    x0, x1 = M, W - M
+    d.rounded_rectangle([x0, y0, x1, y0 + bh], radius=34 * S, fill=bubble, outline=t["rule"], width=max(2, S))
+    # the tail, bottom left, as on a message
+    tail = [(x0 + 64 * S, y0 + bh - 3 * S), (x0 + 56 * S, y0 + bh + 38 * S), (x0 + 122 * S, y0 + bh - 3 * S)]
+    d.polygon(tail, fill=bubble)
+    d.line([tail[0], tail[1], tail[2]], fill=t["rule"], width=max(2, S), joint="curve")
+    y = y0 + pad
+    for line in lines:
+        d.text((x0 + pad, y), " ".join(w for w, _ in line), font=f, fill=t["ink"])
+        y += step
+    if who:
+        d.text((x0 + 140 * S, y0 + bh + 26 * S), C._fit_one_line(d, f"— {who}", fw, x1 - x0 - 140 * S), font=fw, fill=t["body"])
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    _spaced(d, L["site"].replace("www.", "") if L["site"] else "", W - M, H - M - 50 * S, sans(19, "semi", L["font"]), t["accent"], 0.26, right=True)
+    return img
+
+
+def client_card(words: str, who: str, company: dict | None, author: dict | None = None):
+    """The client-proof card at 1080x1350, or None when there are no words."""
+    if len(" ".join(str(words or "").split()).split()) < 3:
+        return None
+    L = _looks(company)
+    _, avatar = C._card_author((company or {}).get("name", ""), author)
+    return _done(_client_layout({"client_words": words, "client_who": who}, company, L, author, avatar))
+
+
+def _object_layout(content: dict, company: dict | None, author: dict | None):
+    """The headline on the next real object in turn for this author (never the last one), signed with their name;
+    None when it fits on none. The object is kept on the profile so the next one differs."""
+    import object_card
+    line = _headline(content)
+    if not line or len(line.split()) > 30:
+        return None
+    name, _ = _who(company or {}, author)
+    last = str((company or {}).get("object_plate") or "")
+    seed = 0 if last else sum(map(ord, str((company or {}).get("id", "")))) % len(object_card.ORDER)
+    plate = object_card.choose(line, name, last, seed)
+    if not plate:
+        return None
+    img = object_card.render(line, plate, name)
+    if company is not None:
+        company["object_plate"] = plate
+        if company.get("id"):
+            try:
+                import db
+                db.companies.update_one({"id": company["id"]}, {"$set": {"object_plate": plate}})
+            except Exception:
+                logger.warning("[Editorial] could not keep the object")
+    return img
+
+
 # ── entry ─────────────────────────────────────────────────────────────────────────────────────────
 def render(content: dict, company: dict, author: dict | None = None, last_kind: str = "",
            photo: Image.Image | None = None, layout: str = "") -> tuple:
@@ -640,7 +722,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
     import author_photos
     cid = (company or {}).get("id", "")
     has_photo = photo is not None or (bool(cid) and author_photos.count(cid) > 0)
-    layout = layout if layout in LAYOUTS + ("explainer",) else choose_layout(
+    layout = layout if layout in LAYOUTS + ("explainer", "object") else choose_layout(
         content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""),
         prefer=str((company or {}).get("card_prefer") or ""))
     if not layout:
@@ -659,6 +741,11 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         if pic is not None:
             return C._cover_crop(pic, C.IMG_POST_W, C.IMG_POST_H), "explainer"
         layout = "photo" if has_photo and (last_kind or "").replace("editorial:", "") != "photo" else "quote"
+    if layout == "object":
+        pic = _object_layout(content, company, author)
+        if pic is not None:
+            return pic, "object"
+        layout = "quote"   # too long for every object: the same line on the quote card
     if layout == "photo":
         photo = photo or author_photos.pick(company)
         if photo is None:

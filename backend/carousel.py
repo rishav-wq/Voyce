@@ -1232,8 +1232,9 @@ The formats:
   "sections" (default), or "flow" (boxes joined by arrows) for a strict sequence of very short steps;
   nb_footer = the takeaway in max 7 words. Max 60 words in all, every word one the image model can
   spell (no codes, no long brand names).
-- "object_quote": card_headline = ONE line from the post, max 12 words (max 8 reads best), that
-  stands alone; card_emphasis = 1-3 of its words to underline. Voyce chooses the object.
+- "object_quote": card_headline = ONE line from the post, max 16 words (max 10 reads best), that
+  stands alone. Voyce sets it on a real object (a book page, typewriter, whiteboard, poster, notebook or
+  sticky note), so every word is exact.
 - "diagram": drawn by Voyce, so the words are always exact. diagram_kind and its fields:
   "steps": dg_title (max 8 words) + dg_items (3-5 steps, each max 6 words, starting with a verb).
   "compare": dg_title + dg_left_head / dg_right_head (2-3 words each, e.g. "Most teams" / "What
@@ -2089,61 +2090,12 @@ def _signature_name(company: dict | None) -> str:
     return first if first.isalpha() and 2 <= len(first) <= 12 else ""
 
 
-_OBJECTS = {
-    # 30 Nov 2026 prompt research: "faint traces of earlier notes" drew readable fake formulas, and cursive turned
-    # letters into others; neat upright print, a clean board and "the only writing is" kept every word right.
-    "whiteboard": ("A photo of a whiteboard in a bright meeting room{where}, slightly angled, daylight from one side. "
-                   "Written across the board in dark blue marker, in a person's neat, upright print handwriting with real "
-                   "pressure, large and clear: '{line}'. {emph}The rest of the board is clean white with a soft sheen. "
-                   "The board fills most of the frame. The only writing on the board is that line.",
-                   "The words '{e}' underlined twice in red marker. "),
-    "notebook": ("A close-up photo of an open lined notebook on a desk{where}, warm daylight, a plain unbranded pen "
-                 "resting on the page. Written in black ink across the page, in neat, upright print handwriting with real "
-                 "pen pressure, large and clear: '{line}'. {emph}The page fills most of the frame. The only writing on "
-                 "the page is that line.",
-                 "The words '{e}' marked with a {accent} highlighter. "),
-    "book": ("A close-up photo of an open hardcover book, the right-hand page filling most of the frame, warm window "
-             "light, shallow depth of field. Printed in the middle of that page in a large classic serif typeface, the "
-             "only words on the page: '{line}'. The rest of the page is blank paper with natural texture; no page "
-             "numbers, no other text.", ""),
-    "sticky": ("A close-up photo of a yellow sticky note stuck on the edge of a plain laptop screen with no logo on "
-               "a desk{where}, soft daylight. Written on the note in black marker, in neat, upright print handwriting, "
-               "large and clear: '{line}'. {emph}The laptop screen is dark. The note fills a third of the frame. The "
-               "only writing in the picture is that line.",
-               "The words '{e}' underlined. "),
-}
-
-
-def _next_object(company: dict | None, line: str) -> str:
-    """The object after the one this profile's last line was written on (a sticky note only for short lines)."""
-    keys = [k for k in _OBJECTS if k != "sticky" or len(line.split()) <= 8]
-    last = str((company or {}).get("object_look") or "")
-    return keys[(keys.index(last) + 1) % len(keys)] if last in keys else keys[0]
-
-
-def _object_quote_image(content: dict, company: dict | None):
-    """The post's line written on a real object, checked; None when no drawing passes."""
-    line = " ".join(str(content.get("card_headline") or "").split()[:14]).replace("'", "’")
-    obj = content.get("object_look") if content.get("object_look") in _OBJECTS else _next_object(company, line)
-    tmpl, emph_tmpl = _OBJECTS[obj]
-    e = str(content.get("card_emphasis") or "").replace("'", "’").strip()
-    emph = emph_tmpl.format(e=e, accent="yellow") if e and emph_tmpl and e.lower() in line.lower() else ""
-    prompt = tmpl.format(where=_where(company), line=line, emph=emph) + " Vertical 4:5."
-    style = picture_style.for_prompt(company)
-    if style:   # the room and light around the line in the author's own look; the writing stays exactly as given
-        prompt += (f" The light and colours around it follow the author's own picture style ({style}), "
-                   "without adding objects to the scene.")
-    img = _checked_image(prompt, _words_check(f"a {obj}", [line], f"the line '{line}' written on a {obj}"),
-                         ratio="4:5", size=AI_IMAGE_SIZE, compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H))
-    if img is not None:
-        try:
-            if (company or {}).get("id"):
-                import db
-                db.companies.update_one({"id": company["id"]}, {"$set": {"object_look": obj}})
-                company["object_look"] = obj
-        except Exception:
-            logging.exception("[Image] could not store the object")
-    return img
+def _object_quote_image(content: dict, company: dict | None, author: dict | None = None):
+    """The post's line on a real object (a book page, typewriter, whiteboard, poster, notebook or sticky note), set by
+    Voyce on a blank photo so every word is exact (object_card.py, 2 Dec 2026; it used to be drawn by the image model,
+    which misspelt it and was retired from Auto). None when the line fits on no object."""
+    import editorial
+    return editorial._object_layout(content, company, author)
 
 
 def render_diagram_png(content: dict, company: dict | None, author: dict | None = None, theme: str = "",
@@ -3062,7 +3014,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                                            last_kind=(company or {}).get("last_picture_kind", ""), photo=photo)
             if img is not None:
                 meta.update(format="editorial", kind=layout, theme="",
-                            band={"photo": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
+                            band={"photo": "photo", "object": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
                                   "list": "paper", "stat": "dark"}.get(layout, "paper"))
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
@@ -3085,7 +3037,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                    "dg_title": content.get("nb_title", ""), "dg_items": content.get("nb_items") or []}
         fmt = "diagram"
     if fmt == "object_quote" and content.get("card_headline"):
-        img = _object_quote_image(content, company)
+        img = _object_quote_image(content, company, author)
         if img is not None:
             meta.update(format="object_quote", theme="")
             return _png(img)

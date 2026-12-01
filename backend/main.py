@@ -335,7 +335,8 @@ def _check_gen_limit(user: dict):
         raise HTTPException(status_code=402, detail="LIMIT_REACHED")
 
 
-_AI_PICTURE_FORMATS = ("concept", "photo_card", "scene", "notebook", "object_quote", "explainer")   # drawn by the image model, counted per plan
+_AI_PICTURE_FORMATS = ("concept", "photo_card", "scene", "notebook", "explainer")   # drawn by the image model, counted per plan
+# (the quote on an object is set by Voyce on a blank photo since 2 Dec 2026, object_card.py: not counted)
 
 
 def _ai_pictures_used_message(info: dict) -> str:
@@ -2099,7 +2100,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
     # refused before anything is spent
     gen_info = auth_module.get_gen_info(user["id"])
     ai_left = gen_info["ai_limit"] == -1 or gen_info["ai_used"] < gen_info["ai_limit"]
-    if request.style in ("concept", "scene", "photo_text", "notebook", "handwritten", "explainer") and not ai_left:
+    if request.style in ("concept", "scene", "photo_text", "notebook", "explainer") and not ai_left:
         raise HTTPException(status_code=402, detail="AI_PICTURES_USED:" + _ai_pictures_used_message(gen_info)
                             + " Diagram, list, quote and statement cards are still included.")
     notice = ""
@@ -4373,6 +4374,12 @@ class CapturePhoto(BaseModel):
     image_base64: str = ""
 
 
+class CaptureClient(BaseModel):
+    words: str = ""
+    who: str = ""
+    ok: bool = False
+
+
 def _capture_doc(token: str) -> dict:
     import capture
     doc = capture.by_token(token)
@@ -4417,6 +4424,16 @@ def capture_save(token: str, body: CaptureText):
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"ok": True, "photos": int(doc.get("photos") or 0)}
+
+
+@app.post("/capture/{token}/client")
+def capture_client(token: str, body: CaptureClient):
+    import capture
+    try:
+        capture.save_client(_capture_doc(token), body.words, body.who, body.ok)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
 
 
 @app.post("/capture/{token}/skip")
@@ -4474,6 +4491,12 @@ def capture_page(token: str):
 <label class="cp-add"><input type="file" id="cp-file" accept="image/*" multiple style="display:none;"> + Add photos</label>
 <p class="cp-err" id="cp-err"></p>
 
+<p class="cp-lab">3. Something a client said (optional)</p>
+<p class="cp-hint">A message, a thank-you or a question from a client, in their words. Friday's post can be built on it, with their words on the picture. Only with their OK.</p>
+<textarea id="cp-cw" class="cp-ta" style="min-height:90px;" maxlength="500" placeholder="For example: I spoke up in the leadership meeting today for the first time in two years. Thank you.">{html_escape(doc.get("client_words") or "")}</textarea>
+<input id="cp-who" class="cp-ta" style="min-height:0;margin-top:8px;" maxlength="80" value="{html_escape(doc.get("client_who") or "")}" placeholder="Who said it: 'Priya, team lead at a bank', or just 'a team lead at a bank'">
+<label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0 0;font-size:14px;color:#16181d;line-height:1.45;cursor:pointer;"><input type="checkbox" id="cp-share" style="margin-top:3px;" {"checked" if doc.get("client_note_id") else ""}> They're happy for me to share this. (Leave their name out above if they'd rather not be named.)</label>
+
 <div style="margin:22px 0 0;"><button type="button" id="cp-save" class="btn primary" onclick="cpSave()" style="font:inherit;font-size:15px;font-weight:700;padding:13px 20px;border-radius:12px;border:0;background:#24365e;color:#fff;cursor:pointer;">{"Update my moment" if done else "Save my moment"}</button></div>
 <p class="cp-ok" id="cp-ok" style="{"" if done else "display:none;"}">Saved. Monday's post will be about this moment.</p>
 {"" if done else '<p style="margin:18px 0 0;"><button type="button" class="cp-skip" onclick="cpSkip()">No moment this week: skip it</button></p>'}
@@ -4519,14 +4542,26 @@ def capture_page(token: str):
   window.cpSave = async function () {{
     err.textContent = "";
     var btn = document.getElementById("cp-save"); btn.disabled = true;
-    var r = await fetch("/capture/" + T, {{method: "POST", headers: {{"Content-Type": "application/json"}},
-      body: JSON.stringify({{text: document.getElementById("cp-text").value}})}});
-    var d = await r.json().catch(function () {{ return {{}}; }});
+    var mt = document.getElementById("cp-text").value.trim(), cw = document.getElementById("cp-cw").value.trim();
+    var d = {{}};
+    if (mt || !cw) {{   // the client's words can be saved on their own, in a week with no moment
+      var r = await fetch("/capture/" + T, {{method: "POST", headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{text: mt}})}});
+      d = await r.json().catch(function () {{ return {{}}; }});
+      if (!r.ok) {{ btn.disabled = false; err.textContent = d.detail || "It couldn't be saved. Try again in a minute."; return; }}
+    }}
+    if (cw) {{
+      var rc = await fetch("/capture/" + T + "/client", {{method: "POST", headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{words: cw, who: document.getElementById("cp-who").value, ok: document.getElementById("cp-share").checked}})}});
+      var dc = await rc.json().catch(function () {{ return {{}}; }});
+      if (!rc.ok) {{ btn.disabled = false; err.textContent = (mt ? "Your moment is saved. The client's words aren't: " : "") + (dc.detail || "Try again in a minute."); return; }}
+    }}
     btn.disabled = false;
-    if (!r.ok) {{ err.textContent = d.detail || "It couldn't be saved. Try again in a minute."; return; }}
+    var ok = document.getElementById("cp-ok");
+    ok.style.display = "";
+    if (!mt) {{ ok.textContent = "Saved. Friday's post can be built on your client's words."; return; }}
     btn.textContent = "Update my moment";
-    document.getElementById("cp-ok").style.display = "";
-    document.getElementById("cp-ok").textContent = d.photos >= 3 ? "Saved, with your photos. Monday's post will be about this moment."
+    ok.textContent = d.photos >= 3 ? "Saved, with your photos. Monday's post will be about this moment."
       : (d.photos ? "Saved. Add a few more photos if you have them: 3 or more make the Instagram photo post."
                   : "Saved. Monday's post will be about this moment. Photos are optional, but they help.");
   }};

@@ -3019,7 +3019,7 @@
       const b = document.getElementById("notes-btn-" + id); const p = (currentProfiles || []).find(x => x.id === id);
       if (b && p) { const n = (p.author_notes || []).length; b.textContent = "📝 Notes" + (n ? ` (${n})` : ""); }
     }
-    const NOTE_KINDS = { experience: "Experience", achievement: "A win", process: "How they do it", data: "A number", opinion: "Opinion", other: "Note" };
+    const NOTE_KINDS = { experience: "Experience", achievement: "A win", process: "How they do it", data: "A number", opinion: "Opinion", client: "A client's words", other: "Note" };
     const NOTE_SOURCES = { weekly: "weekly question", email: "answered from email", added: "added by you", talk: "from a talk", split: "from a longer note" };
     function _fmtNoteDate(iso) { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); }
     async function openNotes(id, kind) {

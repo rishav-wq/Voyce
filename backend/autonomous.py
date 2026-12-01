@@ -1146,9 +1146,11 @@ JOB_BRIEFS = {
                   "backed by one specific (a number, a named case, something they have seen). No pitch."),
     "proof": ("THIS POST'S JOB: prove it works. A real result or how the author actually does the work, only as "
               "the note tells it: the situation, what they did, what changed. End on the lesson. At most one soft "
-              "line about working with them, never a hard sell, never \"DM me\"."),
+              "line about working with them, never a hard sell, never \"DM me\". When the note is something a "
+              "client said, quote their words exactly as the note gives them, once, and name the client only as the "
+              "note does (no name it leaves out)."),
 }
-PROOF_NOTE_KINDS = ("achievement", "data", "process")
+PROOF_NOTE_KINDS = ("client", "achievement", "data", "process")
 
 
 def job_for_day(company: dict, day) -> str:
@@ -1191,11 +1193,18 @@ def _job_type(company: dict, day, rotation: dict) -> str:
 
 
 def _proof_note(company: dict) -> dict | None:
-    """The least-used work note (a result, a number, how they do it) for a proof day."""
+    """The least-used work note (a result, a number, how they do it) for a proof day, or None. (notes.pick falls
+    back to any note when none of the kinds exist; an opinion is no proof, 2 Dec 2026.)"""
+    # a client's words not yet used come first (2 Dec 2026, client-proof cards): the strongest proof there is
+    fresh = [n for n in company.get("author_notes") or []
+             if n.get("kind") == "client" and n.get("client_ok") and n.get("client_words") and not int(n.get("uses") or 0)]
+    if fresh:
+        return sorted(fresh, key=lambda n: n.get("created_at") or "")[-1]
     try:
-        return notes_mod.pick(company, kinds=PROOF_NOTE_KINDS)
+        n = notes_mod.pick({k: v for k, v in company.items() if k != "_force_note_id"}, kinds=PROOF_NOTE_KINDS)
     except Exception:
         return None
+    return n if n and n.get("kind") in PROOF_NOTE_KINDS else None
 
 
 # Story types ask for a memory. With no note and no career facts the writer could only give advice or an
@@ -1477,6 +1486,23 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                             "alt": (first or "photo")[:200]}
             except Exception as e:
                 logger.warning(f"[Autonomous] moment photo skipped: {e}")
+        # A proof day built on a client's words (shared with their OK): those words on the client card (2 Dec 2026)
+        if company.get("_client_note_id"):
+            try:
+                import io
+                import editorial
+                cn = next((n for n in company.get("author_notes") or [] if n.get("id") == company["_client_note_id"]), None)
+                if cn and cn.get("client_ok") and cn.get("client_words"):
+                    author = li.author_for_profile(company, company.get("user_id", ""))
+                    im = editorial.client_card(cn["client_words"], cn.get("client_who", ""), company, author=author)
+                    if im is not None:
+                        buf = io.BytesIO()
+                        im.save(buf, format="PNG")
+                        who = cn.get("client_who") or "a client"
+                        return {"png": buf.getvalue(), "format": "client", "kind": "client", "band": "paper",
+                                "alt": f"A message from {who}: {cn['client_words']}"[:200]}
+            except Exception as e:
+                logger.warning(f"[Autonomous] client card skipped: {e}")
         # The post is about the author's own campaign, award or team, and we hold a real picture of it: that picture,
         # as it is (1 Dec 2026, work_media), before anything is drawn
         try:
@@ -2215,13 +2241,15 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             if mo and mo.get("note_id"):
                 subject = {**subject, "_force_note_id": mo["note_id"], "_moment_id": mo["id"]}
                 post_type = "personal_story"
-        if job:
-            subject = {**subject, "_job": job}
         elif job == "proof":
             pn = _proof_note(company)
             if pn:
                 subject = {**subject, "_force_note_id": pn["id"]}
                 post_type = "lesson_learned"
+                if pn.get("kind") == "client" and pn.get("client_ok"):
+                    subject["_client_note_id"] = pn["id"]   # its picture: the client's words on the client card
+        if job:   # (was "if job / elif proof", so the proof note was never forced; fixed 2 Dec 2026)
+            subject = {**subject, "_job": job}
 
     log_entry = {
         "company_id":   company_id,

@@ -11,6 +11,8 @@ How:
   sent one at a time (2 MB each at most), so a big upload never sits in the server's memory.
 - The answer is stored as an author note (kind "experience", source "capture") and its photos in moment_photos.
 - Only growth_pilot profiles get it (the pilot first); never a partner's seat.
+- Optionally, something a client said, with the person's word that the client agreed to share it: a "client" note
+  that Friday's proof post and its client card are built on (save_client).
 """
 import base64
 import io
@@ -203,6 +205,44 @@ def save_text(doc: dict, text: str) -> dict:
 def skip(doc: dict) -> None:
     if doc.get("status") == "asked":
         _col().update_one({"id": doc["id"]}, {"$set": {"status": "skipped"}})
+
+
+# ── A client's words (2 Dec 2026, client-proof cards) ────────────────────────────────────────────────────────────
+CLIENT_MAX = 500   # one message or testimonial; under notes.SPLIT_OVER so it is never split into story cards
+
+
+def save_client(doc: dict, words: str, who: str, ok: bool) -> dict:
+    """Something a client said or wrote, kept as a "client" note with the words exactly as given. Only with the
+    person's word that the client agreed to share it: the card shows it publicly (with the name only if they typed
+    one). Friday's proof post and its picture are built on it."""
+    import notes
+    words = " ".join(str(words or "").split()).strip().strip('"“”')
+    who = " ".join(str(who or "").split())[:80].strip(" -—,")
+    if len(words.split()) < 4:
+        raise ValueError("Paste what they said or wrote: a sentence or more.")
+    if len(words) > CLIENT_MAX:
+        raise ValueError(f"Keep it to the part worth sharing (up to {CLIENT_MAX} characters).")
+    if not ok:
+        raise ValueError("Tick the box once they've said it's fine to share.")
+    company = db.companies.find_one({"id": doc["company_id"]}, {"_id": 0}) or {}
+    if not company:
+        raise ValueError("This profile no longer exists.")
+    text = f'{who or "A client"} said: "{words}"'
+    fields = {"client_words": words, "client_who": who, "client_ok": True}
+    if doc.get("client_note_id"):   # an edit: the same note
+        db.companies.update_one({"id": company["id"], "author_notes.id": doc["client_note_id"]},
+                                {"$set": {"author_notes.$.text": text, **{f"author_notes.$.{k}": v for k, v in fields.items()}}})
+        note_id = doc["client_note_id"]
+    else:
+        try:
+            note_id = notes.add(company, text, kind="client", source="capture",
+                                question="Something a client said").get("id", "")
+        except Exception as e:
+            raise ValueError(getattr(e, "detail", "") or "It couldn't be saved. Try again in a minute.")
+        db.companies.update_one({"id": company["id"], "author_notes.id": note_id},
+                                {"$set": {f"author_notes.$.{k}": v for k, v in fields.items()}})
+    _col().update_one({"id": doc["id"]}, {"$set": {"client_note_id": note_id, "client_words": words, "client_who": who}})
+    return {**doc, "client_note_id": note_id, "client_words": words, "client_who": who}
 
 
 # ── For the writers ──────────────────────────────────────────────────────────────────────────────────────────────

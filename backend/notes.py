@@ -29,7 +29,8 @@ import ratelimit
 router = APIRouter()
 
 KINDS = {"experience": "A real experience", "achievement": "A win or result", "process": "How they do it",
-         "data": "A number from their work", "opinion": "An opinion", "other": "Something else"}
+         "data": "A number from their work", "opinion": "An opinion", "other": "Something else",
+         "client": "A client's words"}   # client: from the weekly capture, shared with the client's OK (2 Dec 2026)
 # Interleaved by kind so consecutive weeks never ask the same sort of thing.
 QUESTIONS = [
     ("experience", "What decision took up most of your week, and what made it hard?"),
