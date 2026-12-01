@@ -1458,6 +1458,22 @@ def _recent_bands(company_id: str, n: int = 4) -> list:
 
 
 HANDWRITTEN_PER_MONTH = int(os.getenv("HANDWRITTEN_PER_MONTH", "2"))
+# This week's moment with 2+ photos goes out as one post with up to MULTI_IMAGE_MAX of them (2 Dec 2026: multi-image
+# was the strongest format in the creator study, 1.37x). MULTI_IMAGE=0: the first photo only, as before.
+MULTI_IMAGE = os.getenv("MULTI_IMAGE", "1") != "0"
+MULTI_IMAGE_MAX = 4
+
+
+def _photo_jpeg(img, long_side: int = 1600) -> bytes:
+    """A photo as it is (no crop), its long side at most long_side, as JPEG."""
+    import io
+    im = img.convert("RGB")
+    s = min(1.0, long_side / max(im.size))
+    if s < 1:
+        im = im.resize((round(im.width * s), round(im.height * s)))
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=88)
+    return buf.getvalue()
 
 # Fewer weak pictures (2 Dec 2026 growth plan, visual rule 3): a text card goes on a post only when the post builds to
 # one quotable line (post_shape "claim"). An argument, an explanation or advice with nothing to draw and no photo of the
@@ -1491,13 +1507,15 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                 import io
                 import capture
                 mo = capture._col().find_one({"id": company["_moment_id"]}, {"_id": 0})
-                pics = capture.moment_images(mo, k=1) if mo else []
+                pics = capture.moment_images(mo, k=MULTI_IMAGE_MAX if MULTI_IMAGE else 1) if mo else []
                 if pics:
                     buf = io.BytesIO()
                     C._portrait_crop(pics[0]).save(buf, format="PNG")
                     first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
+                    # 2+ photos: the rest go with it, as they are, in the order they were added
+                    extra = [_photo_jpeg(p) for p in pics[1:MULTI_IMAGE_MAX]] if MULTI_IMAGE else []
                     return {"png": buf.getvalue(), "format": "your_photo", "kind": "moment", "band": "photo",
-                            "alt": (first or "photo")[:200]}
+                            "alt": (first or "photo")[:200], "extra": extra}
             except Exception as e:
                 logger.warning(f"[Autonomous] moment photo skipped: {e}")
         # A proof day built on a client's words (shared with their OK): those words on the client card (2 Dec 2026)
@@ -2393,6 +2411,9 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                            # what was drawn: the weekly AI-picture count and the no-repeat rule read it
                            "picture_format": (pic["format"] if pic else
                                               "note_card" if __import__("carousel").NOTE_CARD else "tweet_card")}
+                if pic and pic.get("extra"):   # a multi-image post: the first picture above, these after it
+                    payload["extra_b64"] = [_b64.b64encode(x).decode() for x in pic["extra"]]
+                    log_entry["picture_count"] = 1 + len(pic["extra"])
                 log_entry["picture_format"] = payload["picture_format"]
                 if pic and pic.get("kind"):
                     log_entry["picture_kind"] = pic["kind"]
@@ -2502,6 +2523,13 @@ def _publish_payload(user_id: str, payload: dict) -> dict:
             return li.upload_and_post_carousel(user_id, pdf, payload.get("publish_text", ""),
                                                title=payload.get("title", ""))
         png = _b64.b64decode(payload.get("asset_b64", ""))
+        extra = [_b64.b64decode(b) for b in payload.get("extra_b64") or [] if b]
+        if extra:
+            try:
+                return li.upload_and_post_images(user_id, [png] + extra, payload.get("publish_text", ""),
+                                                 alt_texts=[payload.get("alt_text", "photo")])
+            except Exception as multi_err:   # the first photo alone, before falling back to text
+                logger.warning(f"[Publish] multi-image failed ({multi_err}); posting the first photo alone")
         return li.upload_and_post_image(user_id, png, payload.get("publish_text", ""),
                                         alt_text=payload.get("alt_text", "post card"))
     except Exception as media_err:
@@ -2534,7 +2562,7 @@ def _save_pending(company: dict, post_type: str, payload: dict) -> str:
             from PIL import Image
             import io as _io
             payload = {**payload, "slide_previews": slide_previews(
-                [Image.open(_io.BytesIO(_b64.b64decode(payload["asset_b64"])))])}
+                [Image.open(_io.BytesIO(_b64.b64decode(b))) for b in [payload["asset_b64"]] + list(payload.get("extra_b64") or [])])}
         except Exception:
             logger.exception("[Pending] card preview failed")
     pend = {
@@ -2764,7 +2792,7 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
     db.pending_posts.update_one(
         {"id": pending_id},
         {"$set": {"status": "approved", "approved_at": datetime.now().isoformat()},
-         "$unset": {"asset_b64": ""}})
+         "$unset": {"asset_b64": "", "extra_b64": ""}})
     fell_back = result.get("fallback_from", "")
     published = {
         "post_format":  "carousel" if pend.get("format") == "carousel" and not fell_back else "text",
@@ -2801,7 +2829,7 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
 def discard_pending_post(pending_id: str, user_id: str) -> dict:
     r = db.pending_posts.update_one(
         {"id": pending_id, "user_id": user_id, "status": {"$in": ["pending", "held"]}},
-        {"$set": {"status": "discarded"}, "$unset": {"asset_b64": "", "publish_on": ""}})
+        {"$set": {"status": "discarded"}, "$unset": {"asset_b64": "", "extra_b64": "", "publish_on": ""}})
     if r.modified_count:
         import partner_panel
         partner_panel.log_for(user_id, "skipped", pending_id)

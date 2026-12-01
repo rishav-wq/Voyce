@@ -439,6 +439,60 @@ def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_
     return {"status": "posted", "type": "image", "id": post_res.headers.get("x-restli-id", "")}
 
 
+def upload_and_post_images(user_id: str, images: list, post_text: str, alt_texts: list | None = None) -> dict:
+    """2-20 images as one post (LinkedIn's multiImage content, same w_member_social scope as one image; 2 Dec 2026).
+    Each image is uploaded as for a single image post, then one post carries them all, in order."""
+    if not 2 <= len(images) <= 20:
+        raise ValueError("A multi-image post takes 2 to 20 images.")
+    access_token = get_token(user_id)
+    if not access_token:
+        raise ValueError("LinkedIn not connected")
+    person_id = _get_person_id(user_id)
+    headers_base = {
+        "Authorization": f"Bearer {access_token}",
+        "LinkedIn-Version": API_VERSION,
+        "X-Restli-Protocol-Version": "2.0.0",
+    }
+    alts = list(alt_texts or [])
+    entries = []
+    for i, data in enumerate(images):
+        init_res = requests.post(
+            "https://api.linkedin.com/rest/images?action=initializeUpload",
+            json={"initializeUploadRequest": {"owner": f"urn:li:person:{person_id}"}},
+            headers={**headers_base, "Content-Type": "application/json"},
+            timeout=15,
+        )
+        if not init_res.ok:
+            raise ValueError("Image upload: " + describe_api_failure(init_res.status_code, init_res.text))
+        val = init_res.json()["value"]
+        requests.put(val["uploadUrl"], data=data, headers={"Content-Type": "application/octet-stream"},
+                     timeout=30).raise_for_status()
+        alt = (alts[i] if i < len(alts) else "") or (alts[0] if alts else "") or "Photo"
+        entries.append({"id": val["image"], "altText": alt[:300]})
+    payload = {
+        "author": f"urn:li:person:{person_id}",
+        "commentary": _escape_little_text(post_text),
+        "visibility": "PUBLIC",
+        "distribution": {
+            "feedDistribution": "MAIN_FEED",
+            "targetEntities": [],
+            "thirdPartyDistributionChannels": [],
+        },
+        "content": {"multiImage": {"images": entries}},
+        "lifecycleState": "PUBLISHED",
+        "isReshareDisabledByAuthor": False,
+    }
+    post_res = requests.post(
+        "https://api.linkedin.com/rest/posts",
+        json=payload,
+        headers={**headers_base, "Content-Type": "application/json"},
+        timeout=15,
+    )
+    if not post_res.ok:
+        raise ValueError("Multi-image post: " + describe_api_failure(post_res.status_code, post_res.text))
+    return {"status": "posted", "type": "multi_image", "images": len(entries), "id": post_res.headers.get("x-restli-id", "")}
+
+
 def get_post_engagement(user_id: str, post_urn: str) -> dict:
     access_token = get_token(user_id)
     if not access_token or not post_urn:

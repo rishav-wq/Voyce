@@ -89,12 +89,12 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
             upd.update(post_text=new_text, publish_text=new_text)
             text = new_text
     if mode == "none":
-        upd.update(format="text", asset_b64="", slide_previews=[], alt_text="", picture_format="")
+        upd.update(format="text", asset_b64="", extra_b64=[], slide_previews=[], alt_text="", picture_format="")
     else:
         from PIL import Image
         from carousel import slide_previews
         img, pic_fmt, alt = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
-        upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), alt_text=alt, picture_format=pic_fmt,
+        upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), extra_b64=[], alt_text=alt, picture_format=pic_fmt,
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))
     if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
         raise HTTPException(status_code=409, detail="This post isn't waiting for approval any more.")

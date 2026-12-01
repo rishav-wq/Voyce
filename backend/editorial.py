@@ -655,7 +655,17 @@ def _client_layout(content, company, L, author, avatar):
     room = bottom - top - who_h - 40 * S                 # 40: the bubble's tail
     for px in (76, 68, 62, 56, 51, 46, 42, 38, 35, 32, 29):
         f = sans(px, "regular", L["font"])
-        lines = _wrap(d, [(w, False) for w in words.split()], lambda h: f, inner)
+        ws = [(w, False) for w in words.split()]
+        lines = _wrap(d, ws, lambda h: f, inner)
+        if len(lines) > 1:   # the same number of lines, as even as they can be: no word alone on the last one
+            lo, hi = inner // 3, inner
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if len(_wrap(d, ws, lambda h: f, mid)) <= len(lines):
+                    hi = mid
+                else:
+                    lo = mid + 1
+            lines = _wrap(d, ws, lambda h: f, hi)
         step = _lh(d, f) + int(px * 0.36 * S)
         bh = step * len(lines) - int(px * 0.36 * S) + 2 * pad
         if bh <= room:

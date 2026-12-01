@@ -3014,6 +3014,8 @@ def approve_page(token: str, request: Request):
     exp = expires_at(pend)
     hours = max(1, int((exp - datetime.now()).total_seconds() // 3600)) if exp else 0
     fmt = {"carousel": "Carousel", "tweet_card": "Picture post"}.get(pend.get("format"), "Text post")
+    if pend.get("format") == "tweet_card" and pend.get("extra_b64"):
+        fmt = f"Post with {1 + len(pend['extra_b64'])} photos"
     slides = "".join(f'<img src="data:image/jpeg;base64,{b}" alt="Slide {i}" style="height:220px;width:auto;border-radius:8px;'
                      f'border:1px solid #e4e7ec;flex:none;">' for i, b in enumerate(pend.get("slide_previews") or [], 1))
     if slides:

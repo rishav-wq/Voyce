@@ -186,17 +186,19 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     in_partner = bool(partner)
     # Say what it is in plain words ("a 10-slide carousel"), not the writer's post type ("Teardown"),
     # and show a carousel's cover: the email used to show only the caption, so a carousel looked like text.
-    fmt, n_slides, tok, ig = "", 0, "", {}
+    fmt, n_slides, tok, ig, pend = "", 0, "", {}, {}
     try:
         pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
                                                               "ig_token": 1, "ig_format": 1, "ig_slides": 1,
-                                                              "ig_role": 1, "job": 1}) or {}
+                                                              "ig_role": 1, "job": 1, "extra_b64": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
         ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
         pass
     if fmt == "carousel":
         kind, short = (f"{n_slides}-slide carousel" if n_slides else "carousel"), "carousel"
+    elif fmt == "tweet_card" and pend.get("extra_b64"):
+        kind, short = f"post with {1 + len(pend['extra_b64'])} photos", "post"
     elif fmt == "tweet_card":
         kind, short = "post with an image card", "post"
     else:
