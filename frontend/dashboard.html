@@ -808,6 +808,19 @@
     .pk-opt{display:flex;gap:10px;align-items:flex-start;margin:6px 0 0;padding:8px 10px;border:1px solid #eef1f6;border-radius:10px;background:#fff;}
     .pk-t{flex:1;font-size:13px;color:#3b4350;line-height:1.5;white-space:normal;}
     .pk-opt .act-btn{flex:none;}
+
+    /* The brand kit (2 Dec 2026) */
+    .bk-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:20px;align-items:start;}
+    .bk-form label{display:block;font-size:13px;font-weight:600;color:#16181d;margin:0 0 12px;}
+    .bk-form select,.bk-form input[type=text],.bk-form input:not([type]),.bk-form input[type=file]{display:block;width:100%;box-sizing:border-box;margin-top:5px;font:inherit;font-size:13.5px;font-weight:400;padding:7px 9px;border:1px solid #d5dae3;border-radius:8px;background:#fff;}
+    .bk-row{display:flex;gap:8px;align-items:center;margin-top:5px;}
+    .bk-row input[type=color]{width:46px;height:36px;padding:2px;border:1px solid #d5dae3;border-radius:8px;background:#fff;}
+    .bk-row input:not([type]){margin-top:0;width:110px;}
+    .bk-check{display:flex!important;gap:8px;align-items:flex-start;font-weight:400!important;line-height:1.45;}
+    .bk-warn{background:#fff8eb;border:1px solid #f3d9a4;border-radius:8px;padding:8px 10px;color:#7a5a12!important;}
+    .bk-err{color:#b91c1c;font-size:13px;min-height:1px;margin:0 0 6px;}
+    .bk-prev img{width:100%;border-radius:10px;border:1px solid #e4e7ec;background:#f4f5f7;min-height:200px;display:block;}
+    @media (max-width:640px){.bk-grid{grid-template-columns:1fr;}}
 </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
@@ -2313,7 +2326,8 @@
         ...(raw.work_count > 0 ? [tile("Your work", true, `<div class="kn-thumbs" id="kn-wm-${id}"></div>${raw.work_count} pictures of your campaigns, results, awards and team. Each is used only when a post names that brand or award, or is about your team.`,
              "", `✓ ${raw.work_count}`)] : []),
         tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
-             : "Voyce's own colours for now. Ask us and we'll set up your brand colours.", "", looks.length ? "✓ Set" : "Default"),
+             : "Voyce's own colours for now. Set your colour, font and logo, and see a card in them.",
+             btn(looks.length ? "Edit" : "Set your brand look", `openBrandKit('${id}')`, !looks.length), looks.length ? "✓ Set" : "Default"),
         // Picture style (30 Nov 2026): one line every AI picture follows, so pictures look like their own feed
         tile("Picture style", !!pstyle, `<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
              <div id="kn-ps-edit-${id}" hidden style="margin-top:6px;">
@@ -2474,6 +2488,79 @@
         </div>
         ${done === 3 || !left ? `<p style="margin:14px 0 0;"><button type="button" class="act-btn primary" onclick="openUpgradeModal()">See Pro</button></p>` : ""}
       </div>`;
+    }
+    // ── The brand kit, set by the person (2 Dec 2026, brand_kit.py): one colour, a background, a font, a logo ─────
+    let _bk = { id: "", logo: "", timer: null, url: "" };
+    async function openBrandKit(id) {
+      const m = _previewModal(); const body = document.getElementById("preview-modal-body"); m.style.display = "flex";
+      body.innerHTML = `<div class="nt-head"><h3>Your brand look</h3><p>Loading…</p></div>`;
+      let d = {};
+      try { const r = await fetch(`/companies/${id}/brand-kit`, { headers: ah() }); d = await r.json(); } catch (_) {}
+      _bk = { id, logo: "", timer: null, url: "" };
+      const opt = (v, l, cur) => `<option value="${_escHtml(v)}" ${v === cur ? "selected" : ""}>${_escHtml(l)}</option>`;
+      const papers = { white: "White", warm: "Warm paper", cool: "Cool grey" };
+      body.innerHTML = `<div class="nt-head"><h3>Your brand look</h3>
+          <p>One colour is enough. Voyce makes the light, dark and tinted versions your cards and carousels use, and keeps every word readable.</p></div>
+        <div class="bk-grid">
+          <div class="bk-form">
+            <label>Main colour<span class="bk-row"><input type="color" id="bk-accent" value="${_escHtml(d.accent || "#1F4E79")}" oninput="document.getElementById('bk-hex').value=this.value.toUpperCase();bkChanged()">
+              <input id="bk-hex" value="${_escHtml((d.accent || "#1F4E79").toUpperCase())}" maxlength="7" oninput="if(/^#[0-9a-fA-F]{6}$/.test(this.value)){document.getElementById('bk-accent').value=this.value;bkChanged();}"></span></label>
+            <label>Background<select id="bk-paper" onchange="bkChanged()">${Object.entries(papers).map(([k, l]) => opt(k, l, d.paper || "warm")).join("")}</select></label>
+            <label>Font<select id="bk-font" onchange="bkChanged()">${Object.entries(d.fonts || { "": "Voyce default (Inter)" }).map(([k, l]) => opt(k, l, d.font || "")).join("")}</select></label>
+            <label>Website on your cards<input id="bk-site" maxlength="40" value="${_escHtml(d.site || "")}" placeholder="e.g. aboveskill.com" oninput="bkChanged()"></label>
+            <label>Logo <span class="pm-hint">(a PNG with a clear background works best)</span><input type="file" id="bk-logo" accept="image/*" onchange="bkLogo(this)"></label>
+            ${d.has_logo ? `<label class="bk-check"><input type="checkbox" id="bk-nologo" onchange="bkChanged()"> Remove my logo</label>` : ""}
+            ${d.hand_set ? `<label class="bk-check bk-warn"><input type="checkbox" id="bk-replace"> The Voyce team set up your current colours by hand. Replace them with these.</label>` : ""}
+            <p class="bk-err" id="bk-err"></p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+              <button type="button" class="act-btn primary" onclick="saveBrandKit(this)">Save my brand look</button>
+              ${d.self_serve ? `<button type="button" class="act-btn" onclick="saveBrandKit(this, true)">Back to Voyce's colours</button>` : ""}
+            </div>
+          </div>
+          <div class="bk-prev"><img id="bk-img" alt="A sample card in these colours"><p class="pm-hint">A sample card. Your picture posts and carousels use the same colours, font and logo.</p></div>
+        </div>`;
+      bkChanged(true);
+    }
+    function _bkBody(extra) {
+      const v = (id) => (document.getElementById(id) || {}).value || "";
+      const nologo = document.getElementById("bk-nologo"), rep = document.getElementById("bk-replace");
+      return { accent: v("bk-accent"), paper: v("bk-paper"), font: v("bk-font"), site: v("bk-site"), logo_b64: _bk.logo,
+               remove_logo: !!(nologo && nologo.checked), replace: !!(rep && rep.checked), ...(extra || {}) };
+    }
+    async function bkLogo(input) {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { document.getElementById("bk-err").textContent = "That logo file is too big: use one under 2 MB."; input.value = ""; return; }
+      _bk.logo = await _fileB64(f);
+      bkChanged(true);
+    }
+    function bkChanged(now) {
+      clearTimeout(_bk.timer);
+      _bk.timer = setTimeout(async () => {
+        const err = document.getElementById("bk-err"), img = document.getElementById("bk-img");
+        if (!img) return;
+        try {
+          const r = await fetch(`/companies/${_bk.id}/brand-kit/preview`, { method: "POST", headers: ah(), body: JSON.stringify(_bkBody()) });
+          if (!r.ok) { const d = await r.json().catch(() => ({})); err.textContent = d.detail || "The preview couldn't be drawn."; return; }
+          err.textContent = "";
+          if (_bk.url) URL.revokeObjectURL(_bk.url);
+          _bk.url = URL.createObjectURL(await r.blob());
+          img.src = _bk.url;
+        } catch (_) {}
+      }, now ? 0 : 450);
+    }
+    async function saveBrandKit(btn, reset) {
+      const err = document.getElementById("bk-err");
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/companies/${_bk.id}/brand-kit`, { method: "POST", headers: ah(), body: JSON.stringify(_bkBody(reset ? { reset: true } : {})) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { err.textContent = d.detail || "It couldn't be saved."; return; }
+        toast(reset ? "Back to Voyce's colours." : "Saved. Your next pictures and carousels use your brand look.", "success");
+        closePreviewModal();
+        loadProfiles();
+      } catch (_) { err.textContent = "It couldn't be saved."; }
+      finally { btn.disabled = false; }
     }
     function _planTicks(id, week) { try { return JSON.parse(localStorage.getItem(`plan-ticks:${id}:${week}`) || "{}"); } catch (_) { return {}; } }
     function planTick(id, week, i, on) {

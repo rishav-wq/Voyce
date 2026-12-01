@@ -4669,6 +4669,57 @@ def save_growth_numbers(company_id: str, body: GrowthNumbers, x_token: str = Hea
     return {"ok": True, "week": doc["week"]}
 
 
+# ── The brand kit, set by the person (2 Dec 2026, brand_kit.py) ───────────────────────────────────────────────
+class BrandKitIn(BaseModel):
+    accent: str = ""
+    paper: str = "warm"
+    font: str = ""
+    site: str = ""
+    logo_b64: str = ""
+    remove_logo: bool = False
+    replace: bool = False   # they confirmed replacing colours the team set by hand
+    reset: bool = False     # back to Voyce's own colours
+
+
+@app.get("/companies/{company_id}/brand-kit")
+def get_brand_kit(company_id: str, x_token: str = Header(None)):
+    import brand_kit
+    _, company = _my_company(company_id, x_token)
+    return brand_kit.current(company)
+
+
+@app.post("/companies/{company_id}/brand-kit/preview")
+def preview_brand_kit(company_id: str, body: BrandKitIn, x_token: str = Header(None)):
+    import brand_kit
+    user, company = _my_company(company_id, x_token)
+    _rate_limit(f"brandkit-preview:{user['id']}", 60)
+    try:
+        kit = brand_kit.build(company, body.accent, body.paper, body.font, body.site, body.logo_b64, body.remove_logo)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return Response(brand_kit.preview_png(company, kit), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/companies/{company_id}/brand-kit")
+def save_brand_kit(company_id: str, body: BrandKitIn, x_token: str = Header(None)):
+    import brand_kit
+    user, company = _my_company(company_id, x_token)
+    _rate_limit(f"brandkit-save:{user['id']}", 20)
+    if brand_kit.current(company)["hand_set"] and not body.replace:
+        raise HTTPException(status_code=409, detail="The Voyce team set up your current colours by hand. "
+                                                    "Saving replaces them: tick the box to go ahead.")
+    if body.reset:
+        brand_kit.reset(company)
+    else:
+        try:
+            brand_kit.save(company, brand_kit.build(company, body.accent, body.paper, body.font, body.site,
+                                                    body.logo_b64, body.remove_logo))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    analytics.capture(user["id"], "brand_kit_saved", {"reset": body.reset, "font": body.font})
+    return brand_kit.current(get_company(company_id) or {})
+
+
 # ── The profile kit (2 Dec 2026, profile_kit.py): LinkedIn and Instagram profile copy, for growth_pilot profiles ──
 class KitTick(BaseModel):
     item: str
