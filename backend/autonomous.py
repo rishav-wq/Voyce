@@ -1111,6 +1111,12 @@ def _get_post_type(company: dict, runs_today: int | None = None) -> str:
         if chosen and not (chosen == "product_spotlight" and _spotlights_last7(company_id) >= SPOTLIGHT_WEEKLY_CAP):
             return chosen
 
+    # The day's job (growth_pilot profiles, 2 Dec 2026): the first run of a posting day writes to its job
+    if runs_today == 0:
+        by_job = _job_type(company, local_today, rotation)
+        if by_job:
+            return by_job
+
     # The flow: the list walked one step per posting day (was a hash of the date, which repeated types
     # within a week and skipped others; 28 Nov 2026).
     key = flow_type(company, local_today, rotation, runs_today)
@@ -1119,6 +1125,58 @@ def _get_post_type(company: dict, runs_today: int | None = None) -> str:
     if key == "product_spotlight" and _spotlights_last7(company_id) >= SPOTLIGHT_WEEKLY_CAP:
         return flow_type(company, local_today, rotation, runs_today, skip=("product_spotlight",))
     return key
+
+
+# ── Post jobs (2 Dec 2026, growth plan phase 2; growth_pilot profiles first) ──────────────────────────────────────
+# Each posting day has one job, by its place in the week (creator teardown, 60 creators: trust posts 1.33x a
+# creator's usual post, conversion 0.82x; the best steady creators ran one trust, one authority and one proof post a
+# week). Trust is built on this week's captured moment (capture.py) and its photo; without one, on the author's
+# other real stories; with no story material at all the day becomes an authority post, never an invented story.
+JOB_ORDER = {1: ("authority",), 2: ("trust", "authority"), 3: ("trust", "authority", "proof")}
+JOB_TYPES = {
+    "trust": ("personal_story", "lesson_learned"),
+    "authority": ("hot_take", "how_to", "expert_insight_p", "listicle", "teardown", "prediction", "trend_reaction"),
+    "proof": ("lesson_learned", "how_to"),
+}
+JOB_LABELS = {"trust": "Build trust", "authority": "Show what you know", "proof": "Prove it works"}
+PROOF_NOTE_KINDS = ("achievement", "data", "process")
+
+
+def job_for_day(company: dict, day) -> str:
+    """That posting day's job for a growth_pilot personal profile, or "" (no job: the usual rotation)."""
+    if not company.get("growth_pilot") or company.get("profile_type") != "personal":
+        return ""
+    days = post_days(company)
+    if day.weekday() not in days:
+        return ""
+    order = JOB_ORDER.get(len(days)) or (JOB_ORDER[3] + ("authority",) * (len(days) - 3))
+    return order[days.index(day.weekday())]
+
+
+def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> str:
+    """A type that does the job, walked week by week so the same day doesn't repeat one type."""
+    if job in ("trust", "proof") and not has_story_material(company):
+        job = "authority"
+    pool = list(JOB_TYPES.get(job, ()))
+    if rotation:
+        allowed = set(rotation.values()) | set(PERSONAL_PROMPTS)
+        pool = [t for t in pool if t in allowed] or pool
+    if not pool:
+        return ""
+    return pool[((day - FLOW_EPOCH).days // 7) % len(pool)]
+
+
+def _job_type(company: dict, day, rotation: dict) -> str:
+    job = job_for_day(company, day)
+    return type_for_job(company, job, day, rotation) if job else ""
+
+
+def _proof_note(company: dict) -> dict | None:
+    """The least-used work note (a result, a number, how they do it) for a proof day."""
+    try:
+        return notes_mod.pick(company, kinds=PROOF_NOTE_KINDS)
+    except Exception:
+        return None
 
 
 # Story types ask for a memory. With no note and no career facts the writer could only give advice or an
@@ -1265,7 +1323,7 @@ def get_week_plan(company: dict, days: int = 7) -> list[str]:
         if not posts_on(company, d):
             plan.append("")
             continue
-        chosen = _slot_type(company, d, valid) or flow_type(company, d, rotation)
+        chosen = _slot_type(company, d, valid) or _job_type(company, d, rotation) or flow_type(company, d, rotation)
         plan.append(POST_TYPE_LABELS.get(chosen, chosen))
     return plan
 
@@ -1385,6 +1443,21 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
     try:
         import carousel as C
         import author_photos
+        # This week's captured moment (trust day): its first photo, clean, full frame (2 Dec 2026)
+        if company.get("_moment_id"):
+            try:
+                import io
+                import capture
+                mo = capture._col().find_one({"id": company["_moment_id"]}, {"_id": 0})
+                pics = capture.moment_images(mo, k=1) if mo else []
+                if pics:
+                    buf = io.BytesIO()
+                    C._portrait_crop(pics[0]).save(buf, format="PNG")
+                    first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
+                    return {"png": buf.getvalue(), "format": "your_photo", "kind": "moment", "band": "photo",
+                            "alt": (first or "photo")[:200]}
+            except Exception as e:
+                logger.warning(f"[Autonomous] moment photo skipped: {e}")
         # The post is about the author's own campaign, award or team, and we hold a real picture of it: that picture,
         # as it is (1 Dec 2026, work_media), before anything is drawn
         try:
@@ -2108,6 +2181,25 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
     if today_topic:
         subject = {**company, "industry": today_topic, "all_topics": company.get("industry", "")}
 
+    # The day's job (growth_pilot): trust writes this week's captured moment, with its photo; proof a work note
+    job = ""
+    if runs_today == 0 and not post_type_override and plan is None and not do_diy_video:
+        job = job_for_day(company, local_today)
+        if job == "trust":
+            try:
+                import capture
+                mo = capture.fresh_moment(company)
+            except Exception:
+                mo = None
+            if mo and mo.get("note_id"):
+                subject = {**subject, "_force_note_id": mo["note_id"], "_moment_id": mo["id"]}
+                post_type = "personal_story"
+        elif job == "proof":
+            pn = _proof_note(company)
+            if pn:
+                subject = {**subject, "_force_note_id": pn["id"]}
+                post_type = "lesson_learned"
+
     log_entry = {
         "company_id":   company_id,
         "company_name": company["name"],
@@ -2121,6 +2213,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
     }
     if today_topic:
         log_entry["topic"] = today_topic   # so the next run takes the next topic
+    if job:
+        log_entry["job"] = job
 
     try:
         user_id = company.get("user_id", "")

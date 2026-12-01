@@ -1,0 +1,226 @@
+"""The weekly capture (2 Dec 2026, growth plan phase 2): once a week Voyce asks the person for one real moment from
+their week and 3-8 photos of it. That one answer feeds Monday's LinkedIn trust post and the Instagram photo post.
+
+Why: in the 2 Dec 2026 studies the posts that worked for small accounts needed the person's own material: in Indian
+and small LinkedIn feeds, 49% of each creator's top posts needed a real first-hand moment plus a real photo, and on
+Instagram photo-led carousels earned 4.9x the same account's text carousels. Voyce can't invent either.
+
+How:
+- Saturday 10:00 in the profile's own time zone (no posting day, before Monday), one clear email with one button.
+- The button opens /capture/{token}: a line or two about the moment, and photos. Photos are shrunk on the phone and
+  sent one at a time (2 MB each at most), so a big upload never sits in the server's memory.
+- The answer is stored as an author note (kind "experience", source "capture") and its photos in moment_photos.
+- Only growth_pilot profiles get it (the pilot first); never a partner's seat.
+"""
+import base64
+import io
+import logging
+import secrets
+from datetime import datetime, timedelta, timezone
+
+import db
+
+logger = logging.getLogger(__name__)
+ASK_WEEKDAY, ASK_HOUR = 5, 10      # Saturday, 10:00 local
+MAX_PHOTOS = 8
+PHOTO_MAX_BYTES = 2 * 1024 * 1024  # one photo per request, already shrunk on the phone
+LONG_SIDE = 1600
+FRESH_DAYS = 10                    # a moment feeds the posts of the week after it was given
+
+
+def _col():
+    return db._db["moments"]
+
+
+def _photos():
+    return db._db["moment_photos"]
+
+
+def _local_now(company: dict) -> datetime:
+    from zoneinfo import ZoneInfo
+    from company import valid_tz, DEFAULT_TZ
+    try:
+        return datetime.now(ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ))
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
+def week_for(local: datetime) -> str:
+    """The posting week the moment is for: the Monday after the ask (Saturday's ask feeds the coming week)."""
+    monday = (local + timedelta(days=(7 - local.weekday()) % 7 or 7)).date()
+    y, w, _ = monday.isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+def eligible(company: dict) -> bool:
+    return bool(company.get("growth_pilot") and company.get("active") and not company.get("partner_id"))
+
+
+def get_or_create(company: dict, week: str) -> dict:
+    doc = _col().find_one({"company_id": company["id"], "week": week}, {"_id": 0})
+    if doc:
+        return doc
+    doc = {"id": "mo_" + secrets.token_hex(6), "token": secrets.token_urlsafe(18), "company_id": company["id"],
+           "user_id": company.get("user_id", ""), "week": week, "status": "asked", "text": "", "note_id": "",
+           "photos": 0, "asked_at": datetime.now(timezone.utc).isoformat(), "answered_at": ""}
+    _col().insert_one(dict(doc))
+    return doc
+
+
+def by_token(token: str) -> dict | None:
+    if not token or len(token) < 16:
+        return None
+    return _col().find_one({"token": token}, {"_id": 0})
+
+
+# ── The ask ──────────────────────────────────────────────────────────────────────────────────────────────────────
+def _first_name(company: dict) -> str:
+    return (company.get("name") or "").split()[0] if company.get("name") else ""
+
+
+def ask(company: dict, force: bool = False) -> bool:
+    """Send this week's ask (once per profile per week). force: send now, whatever the day (for a test)."""
+    import notify
+    local = _local_now(company)
+    if not force and not (local.weekday() == ASK_WEEKDAY and local.hour == ASK_HOUR):
+        return False
+    doc = get_or_create(company, week_for(local))
+    if doc.get("status") != "asked":
+        return False
+    url = f"{notify.APP_URL}/capture/{doc['token']}"
+    hi = f"Hi {_first_name(company)}," if _first_name(company) else "Hi,"
+    subject = "What happened this week? (2 minutes, for Monday's post)"
+    paras = [hi,
+             "Monday's post works best when it's about something that really happened to you. So once a week, "
+             "Voyce asks for one moment.",
+             "<b>1. One moment from this week.</b> What happened, who was there, and what it taught you. Two or three "
+             "sentences are enough.",
+             "<b>2. Three to eight photos of it, if you have them.</b> A session, an event, the team, a client visit: "
+             "real photos with people in them work best.",
+             "Voyce writes Monday's LinkedIn post from it, and the Instagram photo post too if you use Instagram. "
+             "Nothing goes out until you approve it.",
+             "No moment this week? Skip it, and Monday's post will be about your field instead."]
+    text = (f"{hi}\n\nMonday's post works best when it's about something that really happened to you. So once a week, "
+            "Voyce asks for one moment.\n\n1. One moment from this week: what happened, who was there, and what it "
+            "taught you. Two or three sentences are enough.\n2. Three to eight photos of it, if you have them.\n\n"
+            f"Add it here: {url}\n\nVoyce writes Monday's LinkedIn post from it. Nothing goes out until you approve "
+            "it. No moment this week? Skip it, and Monday's post will be about your field instead.")
+    html_body = notify._layout("What happened this week?", paras, ("Add this week's moment", url))
+    return notify.send(company.get("user_id", ""), f"capture:{company['id']}:{doc['week']}", "capture",
+                       subject, text, html_body)
+
+
+def ask_sweep() -> int:
+    """Hourly: profiles whose local time is Saturday 10:00 get this week's ask."""
+    sent = 0
+    for c in db.companies.find({"growth_pilot": True, "active": True}, {"_id": 0}):
+        try:
+            if eligible(c) and ask(c):
+                sent += 1
+        except Exception:
+            logger.exception(f"[capture] ask failed for {c.get('id')}")
+    if sent:
+        logger.info(f"[capture] asked {sent} profile(s) for this week's moment")
+    return sent
+
+
+# ── The answer ───────────────────────────────────────────────────────────────────────────────────────────────────
+def add_photo(doc: dict, b64: str) -> dict:
+    """One photo for the moment, shrunk to 1600 px. Raises ValueError with a message the page can show."""
+    from PIL import Image, ImageOps
+    if int(doc.get("photos") or 0) >= MAX_PHOTOS:
+        raise ValueError(f"That's {MAX_PHOTOS} photos already, the most a moment keeps.")
+    try:
+        raw = base64.b64decode((b64 or "").split(",")[-1], validate=False)
+        if not raw or len(raw) > PHOTO_MAX_BYTES:
+            raise ValueError("size")
+        im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    except Exception:
+        raise ValueError("That file isn't a photo we can read. Try a JPG or PNG.")
+    if min(im.size) < 300:
+        raise ValueError("That photo is too small: use one at least 300 pixels across.")
+    im.thumbnail((LONG_SIDE, LONG_SIDE), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=86, optimize=True)
+    ph = {"id": "mp_" + secrets.token_hex(5), "moment_id": doc["id"], "company_id": doc["company_id"],
+          "image": base64.b64encode(buf.getvalue()).decode(), "w": im.width, "h": im.height,
+          "created_at": datetime.now(timezone.utc).isoformat()}
+    _photos().insert_one(dict(ph))
+    _col().update_one({"id": doc["id"]}, {"$inc": {"photos": 1}})
+    return {"id": ph["id"], "w": ph["w"], "h": ph["h"]}
+
+
+def remove_photo(doc: dict, photo_id: str) -> bool:
+    r = _photos().delete_one({"id": photo_id, "moment_id": doc["id"]})
+    if r.deleted_count:
+        _col().update_one({"id": doc["id"]}, {"$inc": {"photos": -1}})
+    return bool(r.deleted_count)
+
+
+def photo_jpeg(doc: dict, photo_id: str, w: int = 0) -> bytes | None:
+    ph = _photos().find_one({"id": photo_id, "moment_id": doc["id"]}, {"_id": 0, "image": 1})
+    if not ph:
+        return None
+    data = base64.b64decode(ph["image"])
+    if 80 <= w < LONG_SIDE:
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        im.thumbnail((w, w), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, format="JPEG", quality=80)
+        data = buf.getvalue()
+    return data
+
+
+def photo_ids(doc: dict) -> list:
+    return [p["id"] for p in _photos().find({"moment_id": doc["id"]}, {"_id": 0, "id": 1}).sort("created_at", 1)]
+
+
+def save_text(doc: dict, text: str) -> dict:
+    """The moment itself, kept as an author note the writer and the fact check treat as the author's real past."""
+    import notes
+    text = " ".join(str(text or "").split())[:3000]
+    if len(text.split()) < 8:
+        raise ValueError("Tell it in a sentence or two: what happened, who was there, what it taught you.")
+    company = db.companies.find_one({"id": doc["company_id"]}, {"_id": 0}) or {}
+    if not company:
+        raise ValueError("This profile no longer exists.")
+    if doc.get("note_id"):   # an edit: the same note, new words
+        db.companies.update_one({"id": company["id"], "author_notes.id": doc["note_id"]},
+                                {"$set": {"author_notes.$.text": text}})
+        note_id = doc["note_id"]
+    else:
+        try:
+            note_id = notes.add(company, text, kind="experience", source="capture",
+                                question="What happened this week?").get("id", "")
+        except Exception as e:   # a full notes list (HTTPException) reads as a message on the page
+            raise ValueError(getattr(e, "detail", "") or "It couldn't be saved. Try again in a minute.")
+    _col().update_one({"id": doc["id"]}, {"$set": {"text": text, "note_id": note_id, "status": "answered",
+                                                   "answered_at": datetime.now(timezone.utc).isoformat()}})
+    return {**doc, "text": text, "note_id": note_id, "status": "answered"}
+
+
+def skip(doc: dict) -> None:
+    if doc.get("status") == "asked":
+        _col().update_one({"id": doc["id"]}, {"$set": {"status": "skipped"}})
+
+
+# ── For the writers ──────────────────────────────────────────────────────────────────────────────────────────────
+def fresh_moment(company: dict) -> dict | None:
+    """The latest answered moment of the last FRESH_DAYS days, or None: what Monday's trust post and the
+    Instagram photo post are built on."""
+    since = (datetime.now(timezone.utc) - timedelta(days=FRESH_DAYS)).isoformat()
+    return _col().find_one({"company_id": company.get("id", ""), "status": "answered", "answered_at": {"$gte": since}},
+                           {"_id": 0}, sort=[("answered_at", -1)])
+
+
+def moment_images(doc: dict, k: int = MAX_PHOTOS) -> list:
+    """The moment's photos as PIL images, in the order they were added."""
+    from PIL import Image
+    out = []
+    for ph in _photos().find({"moment_id": doc["id"]}, {"_id": 0, "image": 1}).sort("created_at", 1).limit(k):
+        try:
+            out.append(Image.open(io.BytesIO(base64.b64decode(ph["image"]))).convert("RGB"))
+        except Exception:
+            pass
+    return out

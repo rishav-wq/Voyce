@@ -437,9 +437,24 @@ hashtags: 2 (3 at most), lowercase, specific to their work, audience or city. Ne
 tag: up to 3 people or organisations the note names who were part of the moment, exactly as written; [] if none."""
 
 
+def _fresh_capture(company: dict) -> dict | None:
+    """This week's moment from the weekly capture (capture.py), when the person gave one."""
+    try:
+        import capture
+        return capture.fresh_moment(company)
+    except Exception:
+        logger.exception("[Instagram] reading this week's moment")
+        return None
+
+
 def _personal_note(company: dict) -> dict | None:
-    """A moment worth telling: an experience or achievement note of 25+ words, not used for a personal post in the
-    last 12 of them, the longest first (more to tell)."""
+    """A moment worth telling: this week's captured moment first; else an experience or achievement note of 25+
+    words, not used for a personal post in the last 12 of them, the longest first (more to tell)."""
+    mo = _fresh_capture(company)
+    if mo and mo.get("note_id"):
+        hit = next((n for n in (company.get("author_notes") or []) if n.get("id") == mo["note_id"]), None)
+        if hit:
+            return hit
     notes = [n for n in (company.get("author_notes") or [])
              if n.get("kind") in ("experience", "achievement") and len(str(n.get("text", "")).split()) >= 25]
     if not notes:
@@ -541,7 +556,13 @@ def _make_personal(company: dict, pending_id: str = "") -> dict | None:
     if not note:
         return None
     text = str(note.get("text", "")).strip()[:3000]
-    photos = _personal_photos(company, text)
+    # This week's moment brings its own photos (the weekly capture): those first, topped up from the library
+    mo = _fresh_capture(company)
+    own = []
+    if mo and mo.get("note_id") == note.get("id"):
+        import capture
+        own = capture.moment_images(mo)
+    photos = own + (_personal_photos(company, text, k=8 - len(own)) if len(own) < MIN_PERSONAL_PHOTOS else [])
     if len(photos) < MIN_PERSONAL_PHOTOS:
         logger.info(f"[Instagram] personal post for {company.get('id')}: {len(photos)} real photos; using share")
         return None
@@ -571,7 +592,8 @@ def _make_personal(company: dict, pending_id: str = "") -> dict | None:
            "user_id": company.get("user_id", ""), "pending_id": pending_id, "format": "carousel", "slides": slides,
            "caption": caption, "hashtags": _clean_tags(plan.get("hashtags")), "alt_texts": alts,
            "work_pictures": 0, "reel": {}, "tag": _clean_people(plan.get("tag"), text), "role": "personal",
-           "lead": False, "note_id": note.get("id", ""), "photo": "photos", "status": "draft",
+           "lead": False, "note_id": note.get("id", ""), "photo": "moment" if len(own) >= MIN_PERSONAL_PHOTOS else "photos",
+           "status": "draft",
            "created_at": datetime.now(timezone.utc)}
     return _store(doc, company)
 

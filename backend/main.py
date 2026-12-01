@@ -108,7 +108,7 @@ PUBLIC_PAGES = {
 }
 # Signed-in screens and one-time links: reachable, never listed in search results.
 _NOINDEX = ("/tool", "/setup", "/onboarding", "/login", "/signup", "/sales", "/approve/", "/connect/", "/auth/",
-            "/emails/", "/ig/")
+            "/emails/", "/ig/", "/capture/")
 
 
 @app.middleware("http")
@@ -180,6 +180,8 @@ async def _visitor_context(request: Request, call_next):
 # small server's memory, and stored (security review, 3 Nov 2026)
 _PUBLIC_POSTS = ("/waitlist", "/partner/waitlist", "/voice-check", "/sample", "/approve/", "/emails/", "/ig/")
 _PUBLIC_MAX_BYTES = 256 * 1024
+# The weekly capture page sends one photo per request, shrunk on the phone first (capture.py)
+_CAPTURE_POSTS, _CAPTURE_MAX_BYTES = ("/capture/",), int(2.5 * 1024 * 1024)
 
 
 @app.middleware("http")
@@ -188,9 +190,10 @@ async def _security_headers(request: Request, call_next):
     middleware so it wraps them all: a partner's landing page, robots and 404s return from _partner_context
     early, and used to go out without these. No CSP yet: Clerk and Razorpay load scripts and frames from their
     own domains, so a policy needs tuning against the live pages first."""
-    if request.method == "POST" and request.url.path.startswith(_PUBLIC_POSTS):
+    if request.method == "POST" and request.url.path.startswith(_PUBLIC_POSTS + _CAPTURE_POSTS):
+        cap = _CAPTURE_MAX_BYTES if request.url.path.startswith(_CAPTURE_POSTS) else _PUBLIC_MAX_BYTES
         try:
-            too_big = int(request.headers.get("content-length") or 0) > _PUBLIC_MAX_BYTES
+            too_big = int(request.headers.get("content-length") or 0) > cap
         except ValueError:
             too_big = True
         if too_big:
@@ -753,6 +756,14 @@ def startup():
         instagram.refresh_all_stale,
         trigger=CronTrigger(day_of_week="mon", hour=4, minute=20, timezone="UTC"),
         id="ig_refresh",
+        replace_existing=True,
+    )
+    # The weekly capture (capture.py): Saturday 10:00 in each profile's own time, for profiles with it on
+    import capture as _capture
+    scheduler.add_job(
+        func=_capture.ask_sweep,
+        trigger=CronTrigger(minute=45, timezone="UTC"),
+        id="capture_ask",
         replace_existing=True,
     )
     # Drafts kept for a later day go out at that day's post time (autonomous.release_held_posts)
@@ -4335,7 +4346,7 @@ def ig_page(token: str, posting: str = ""):
             f'<p style="font-size:13.5px;color:#3f4554;margin:6px 0 0;line-height:1.5;">{html_escape(why)}</p>'
             + ('<p style="font-size:13px;color:#6b7280;margin:8px 0 0;line-height:1.5;">These photos come from your '
                'Voyce photo library. If you have photos from this exact moment, post those instead: they work '
-               'best.</p>' if role == "personal" else ""))
+               'best.</p>' if role == "personal" and doc.get("photo") != "moment" else ""))
     if role == "reel" and reel.get("hook"):
         reel_steps = steps([
             '<b>Film it</b> in the Instagram app (+, then Reel) or with your phone camera, one take per beat.',
@@ -4351,6 +4362,181 @@ def ig_page(token: str, posting: str = ""):
         inner = (head + slides_html + f'<p style="{h2}">How to post it</p>' + steps(post_steps) + caption_html + post
                  + reel_block("Optional: film it as a reel"))
     return _approve_shell("Instagram post", inner)
+
+
+# ── The weekly capture (2 Dec 2026, capture.py) ──────────────────────────────────────────────────────────────────
+class CaptureText(BaseModel):
+    text: str = ""
+
+
+class CapturePhoto(BaseModel):
+    image_base64: str = ""
+
+
+def _capture_doc(token: str) -> dict:
+    import capture
+    doc = capture.by_token(token)
+    if not doc:
+        raise HTTPException(status_code=404, detail="This link isn't valid any more.")
+    return doc
+
+
+@app.post("/capture/{token}/photo")
+def capture_add_photo(token: str, body: CapturePhoto, request: Request):
+    import capture
+    if not ratelimit.allow(f"capture-photo:{ratelimit.client_ip(request)}", 40, 3600):
+        raise HTTPException(status_code=429, detail="That's a lot of photos at once. Try again in a while.")
+    doc = _capture_doc(token)
+    try:
+        return capture.add_photo(doc, body.image_base64)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/capture/{token}/photo/{photo_id}/delete")
+def capture_remove_photo(token: str, photo_id: str):
+    import capture
+    return {"removed": capture.remove_photo(_capture_doc(token), photo_id)}
+
+
+@app.get("/capture/{token}/photo/{photo_id}.jpg")
+def capture_photo(token: str, photo_id: str, w: int = 0):
+    import capture
+    data = capture.photo_jpeg(_capture_doc(token), photo_id, w)
+    if not data:
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/capture/{token}")
+def capture_save(token: str, body: CaptureText):
+    import capture
+    doc = _capture_doc(token)
+    try:
+        doc = capture.save_text(doc, body.text)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "photos": int(doc.get("photos") or 0)}
+
+
+@app.post("/capture/{token}/skip")
+def capture_skip(token: str):
+    import capture
+    capture.skip(_capture_doc(token))
+    return {"ok": True}
+
+
+@app.get("/capture/{token}")
+def capture_page(token: str):
+    """One moment from the week and its photos, on the phone: the weekly capture's page."""
+    import capture
+    import json as _json
+    doc = capture.by_token(token)
+    if not doc:
+        return _approve_shell("This link isn't valid", '<p style="color:#444;line-height:1.6;">It may be from an old '
+                              'email. A new one comes on Saturday morning.</p>'
+                              f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup")}</p>')
+    company = get_company(doc["company_id"]) or {}
+    t = html_escape(token)
+    first = html_escape((company.get("name") or "").split()[0]) if company.get("name") else ""
+    ids = capture.photo_ids(doc)
+    thumbs = "".join(f'<div class="cp-ph" data-id="{html_escape(i)}"><img src="/capture/{t}/photo/{html_escape(i)}.jpg?w=300" '
+                     f'alt="Photo {n}"><button type="button" aria-label="Remove photo {n}" onclick="cpRemove(this)">×</button></div>'
+                     for n, i in enumerate(ids, 1))
+    done = doc.get("status") == "answered"
+    inner = f"""
+<style>
+.cp-lab{{font-size:15px;font-weight:700;margin:22px 0 4px;color:#16181d;}}
+.cp-hint{{font-size:13.5px;color:#5b6270;margin:0 0 8px;line-height:1.5;}}
+.cp-ta{{width:100%;box-sizing:border-box;min-height:130px;font:inherit;font-size:15px;line-height:1.55;padding:12px 14px;
+  border:1px solid #d3d8e0;border-radius:12px;resize:vertical;}}
+.cp-grid{{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;}}
+.cp-ph{{position:relative;width:92px;height:92px;border-radius:10px;overflow:hidden;border:1px solid #e4e7ec;}}
+.cp-ph img{{width:100%;height:100%;object-fit:cover;display:block;}}
+.cp-ph button{{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.6);
+  color:#fff;font-size:16px;line-height:26px;cursor:pointer;}}
+.cp-add{{display:inline-flex;align-items:center;gap:8px;margin:10px 0 0;font:inherit;font-size:14.5px;font-weight:600;
+  padding:11px 16px;border-radius:12px;border:1px dashed #9aa3b2;background:#fbfcfe;color:#24365e;cursor:pointer;}}
+.cp-err{{color:#b91c1c;font-size:13.5px;margin:8px 0 0;min-height:1px;}}
+.cp-ok{{color:#15803d;font-size:14px;font-weight:600;margin:12px 0 0;}}
+.cp-skip{{background:none;border:0;color:#5b6270;font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer;padding:0;}}
+</style>
+<p style="font-size:20px;font-weight:700;margin:0;">{"Hi " + first + ", w" if first else "W"}hat happened this week?</p>
+<p class="cp-hint" style="margin-top:8px;">Monday's post will be about this. Voyce writes it and emails it to you to approve on Monday morning. Nothing goes out without your OK.</p>
+
+<p class="cp-lab">1. One moment</p>
+<p class="cp-hint">What happened, who was there, and what it taught you. Two or three sentences are enough.</p>
+<textarea id="cp-text" class="cp-ta" maxlength="3000" placeholder="For example: On Thursday I ran a workshop for 20 new managers at a Pune IT firm. One of them said she'd never been told how to give feedback, only that she should. It reminded me that most first-time managers are promoted for doing, not for leading.">{html_escape(doc.get("text") or "")}</textarea>
+
+<p class="cp-lab">2. Photos of it (3 to 8, if you have them)</p>
+<p class="cp-hint">Real photos with people in them work best: the session, the event, the team, a client visit.</p>
+<div class="cp-grid" id="cp-grid">{thumbs}</div>
+<label class="cp-add"><input type="file" id="cp-file" accept="image/*" multiple style="display:none;"> + Add photos</label>
+<p class="cp-err" id="cp-err"></p>
+
+<div style="margin:22px 0 0;"><button type="button" id="cp-save" class="btn primary" onclick="cpSave()" style="font:inherit;font-size:15px;font-weight:700;padding:13px 20px;border-radius:12px;border:0;background:#24365e;color:#fff;cursor:pointer;">{"Update my moment" if done else "Save my moment"}</button></div>
+<p class="cp-ok" id="cp-ok" style="{"" if done else "display:none;"}">Saved. Monday's post will be about this moment.</p>
+{"" if done else '<p style="margin:18px 0 0;"><button type="button" class="cp-skip" onclick="cpSkip()">No moment this week: skip it</button></p>'}
+<script>
+(function () {{
+  var T = {_json.dumps(token)};
+  var grid = document.getElementById("cp-grid"), err = document.getElementById("cp-err");
+  function shrink(file) {{
+    return new Promise(function (res, rej) {{
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {{
+        var s = Math.min(1, 1600 / Math.max(img.width, img.height));
+        var c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        res(c.toDataURL("image/jpeg", 0.85));
+      }};
+      img.onerror = function () {{ rej(new Error("That file isn't a photo we can read.")); }};
+      img.src = url;
+    }});
+  }}
+  document.getElementById("cp-file").addEventListener("change", async function (e) {{
+    err.textContent = "";
+    var files = Array.prototype.slice.call(e.target.files || []);
+    for (var i = 0; i < files.length; i++) {{
+      try {{
+        var data = await shrink(files[i]);
+        var r = await fetch("/capture/" + T + "/photo", {{method: "POST", headers: {{"Content-Type": "application/json"}},
+          body: JSON.stringify({{image_base64: data}})}});
+        var d = await r.json().catch(function () {{ return {{}}; }});
+        if (!r.ok) {{ err.textContent = d.detail || "That photo couldn't be added."; break; }}
+        var div = document.createElement("div"); div.className = "cp-ph"; div.dataset.id = d.id;
+        div.innerHTML = '<img alt="Photo" src="/capture/' + T + '/photo/' + d.id + '.jpg?w=300"><button type="button" aria-label="Remove photo" onclick="cpRemove(this)">×</button>';
+        grid.appendChild(div);
+      }} catch (x) {{ err.textContent = x.message || "That photo couldn't be added."; }}
+    }}
+    e.target.value = "";
+  }});
+  window.cpRemove = async function (b) {{
+    var div = b.parentNode;
+    await fetch("/capture/" + T + "/photo/" + div.dataset.id + "/delete", {{method: "POST"}});
+    div.remove();
+  }};
+  window.cpSave = async function () {{
+    err.textContent = "";
+    var btn = document.getElementById("cp-save"); btn.disabled = true;
+    var r = await fetch("/capture/" + T, {{method: "POST", headers: {{"Content-Type": "application/json"}},
+      body: JSON.stringify({{text: document.getElementById("cp-text").value}})}});
+    var d = await r.json().catch(function () {{ return {{}}; }});
+    btn.disabled = false;
+    if (!r.ok) {{ err.textContent = d.detail || "It couldn't be saved. Try again in a minute."; return; }}
+    btn.textContent = "Update my moment";
+    document.getElementById("cp-ok").style.display = "";
+    document.getElementById("cp-ok").textContent = d.photos >= 3 ? "Saved, with your photos. Monday's post will be about this moment."
+      : (d.photos ? "Saved. Add a few more photos if you have them: 3 or more make the Instagram photo post."
+                  : "Saved. Monday's post will be about this moment. Photos are optional, but they help.");
+  }};
+  window.cpSkip = async function () {{
+    await fetch("/capture/" + T + "/skip", {{method: "POST"}});
+    document.querySelector(".cp-skip").outerHTML = '<span style="color:#5b6270;font-size:13.5px;">Skipped. Monday\u2019s post will be about your field. See you next Saturday.</span>';
+  }};
+}})();
+</script>"""
+    return _approve_shell("This week's moment", inner)
 
 
 class SchedulePlanRequest(BaseModel):

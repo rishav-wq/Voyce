@@ -99,7 +99,7 @@ def add(company: dict, text: str, kind: str = "other", source: str = "added", qu
     if len(notes) >= MAX_NOTES:
         raise HTTPException(status_code=400, detail=f"A profile holds up to {MAX_NOTES} notes. Delete some old ones first.")
     note = {"id": "n_" + secrets.token_urlsafe(6), "text": _clean_text(text), "kind": kind if kind in KINDS else "other",
-            "source": source if source in ("weekly", "added", "talk", "email") else "added",
+            "source": source if source in ("weekly", "added", "talk", "email", "capture") else "added",
             "question": str(question or "")[:200], "created_at": _now(), "uses": 0, "used_at": ""}
     update = {"$push": {"author_notes": note}}
     if source in ("weekly", "email"):
