@@ -1532,7 +1532,8 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                         im.save(buf, format="PNG")
                         who = cn.get("client_who") or "a client"
                         return {"png": buf.getvalue(), "format": "client", "kind": "client", "band": "paper",
-                                "alt": f"A message from {who}: {cn['client_words']}"[:200]}
+                                "alt": f"A message from {who}: {cn['client_words']}"[:200],
+                                "line": cn["client_words"], "who": cn.get("client_who", "")}
             except Exception as e:
                 logger.warning(f"[Autonomous] client card skipped: {e}")
         # The post is about the author's own campaign, award or team, and we hold a real picture of it: that picture,
@@ -1605,7 +1606,11 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                         "post; it goes out as text")
             return None
         first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
-        return {"png": png, "format": meta.get("format") or content.get("format", ""), "kind": meta.get("kind", ""),
+        line = ""
+        if meta.get("format") == "editorial" and meta.get("kind") in ("quote", "object"):
+            import editorial
+            line = editorial._headline(content)   # the words on the card, for editing them on the review page
+        return {"line": line, "png": png, "format": meta.get("format") or content.get("format", ""), "kind": meta.get("kind", ""),
                 "band": C.picture_band(meta, content, company),
                 "alt": (content.get("alt_text") or first or "post picture")[:200]}
     except Exception as e:
@@ -1613,7 +1618,7 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
         return None
 
 
-def _tweet_card_for(post_text: str, company: dict):
+def _tweet_card_for(post_text: str, company: dict, meta: dict | None = None):
     """Render the post's hook line as the post's card PNG: a handwritten note (22 Nov 2026: the tweet-screenshot card
     was the weakest single-line picture; NOTE_CARD=0 brings it back). Fail-open: any problem -> None and the post
     ships as plain text."""
@@ -1626,8 +1631,12 @@ def _tweet_card_for(post_text: str, company: dict):
         author = li.author_for_profile(company, company.get("user_id", ""))
         if C.CARD_FAMILY_EDITORIAL or (C.NOTE_CARD and len(hook.split()) <= 30):
             # editorial: the line on the author's quote card, or on their photo (30 Nov 2026)
-            return C.render_ai_image_png({"format": "note_card", "card_headline": hook, "post_shape": "claim"}, company,
-                                         author=author, meta={})
+            m = {} if meta is None else meta
+            png = C.render_ai_image_png({"format": "note_card", "card_headline": hook, "post_shape": "claim"}, company,
+                                        author=author, meta=m)
+            if m.get("format") == "editorial" and m.get("kind") in ("quote", "object"):
+                m["line"] = hook   # the words on the card, for the review page
+            return png
         return C.render_statement_card_png(hook, company, author=author)
     except Exception as e:
         logger.warning(f"[Autonomous] card render failed, posting plain text: {e}")
@@ -2396,7 +2405,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             want_pic = slot_fmt != "text"
             pic = (_daily_picture(post_text, subject) if want_pic and (DAILY_PICTURES or slot_fmt == "picture")
                    and report.get("passed", True) else None)
-            card_png = pic["png"] if pic else (_tweet_card_for(post_text, subject)
+            hook_meta: dict = {}
+            card_png = pic["png"] if pic else (_tweet_card_for(post_text, subject, hook_meta)
                                                if want_pic and (post_type in TWEET_CARD_TYPES or slot_fmt == "picture") else None)
             if card_png:
                 # The text keeps its hook. On LinkedIn the text sits above the picture and its first lines
@@ -2411,6 +2421,12 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                            # what was drawn: the weekly AI-picture count and the no-repeat rule read it
                            "picture_format": (pic["format"] if pic else
                                               "note_card" if __import__("carousel").NOTE_CARD else "tweet_card")}
+                card_kind = (pic or {}).get("kind") if (pic or {}).get("line") else hook_meta.get("kind", "")
+                if card_kind in ("quote", "object", "client"):   # words the review page can edit and redraw
+                    payload["card_kind"] = card_kind
+                    payload["card_line"] = pic["line"] if pic else hook_meta.get("line", "")
+                    if card_kind == "client":
+                        payload["card_who"] = pic.get("who", "")
                 if pic and pic.get("extra"):   # a multi-image post: the first picture above, these after it
                     payload["extra_b64"] = [_b64.b64encode(x).decode() for x in pic["extra"]]
                     log_entry["picture_count"] = 1 + len(pic["extra"])

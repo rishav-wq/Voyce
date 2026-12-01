@@ -3028,6 +3028,8 @@ def approve_page(token: str, request: Request):
     company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
     daily = bool(company.get("active"))
     when = "replaced by your next post" if daily else f"expires in {hours} h"
+    import draft_card
+    preview = draft_card.preview_html(pend, company)   # the post as it looks in the LinkedIn feed (2 Dec 2026)
     from autonomous import hold_days
     days = hold_days(company) if company and not partners.current() else []
     day_pick = ("" if not days else
@@ -3041,7 +3043,8 @@ def approve_page(token: str, request: Request):
              + ("" if partners.current() else
                 '<p style="font-size:13px;color:#3f4554;margin:10px 0 0;line-height:1.5;">Change the words, the picture or the '
                 'tone below, then approve. Nothing posts until you tap Approve.</p>')
-             + f'{slides}'
+             + preview
+             + (slides if pend.get("format") == "carousel" else "")
              + (f'<div style="white-space:pre-wrap;font-size:15px;line-height:1.6;color:#1d2027;border:1px solid #eef1f6;'
                 f'border-radius:12px;padding:16px;margin:14px 0 0;background:#fbfcfe;">{html_escape(pend.get("post_text") or "")}</div>'
                 if partners.current() else _edit_box(pend))
@@ -3231,10 +3234,15 @@ def _picture_box(pend: dict, token: str) -> str:
         for p in photos if p.get("thumb"))
     note = ("It becomes one picture, and the lines about swiping come out." if pend.get("format") == "carousel"
             else "The words stay as they are. Only the picture changes.")
+    import draft_card
+    card_editor = draft_card.editor_html(pend, token)   # the words on a card Voyce draws, by hand (2 Dec 2026)
+    if card_editor:
+        note = "Or a different picture altogether. The post's own words stay as they are."
     return (
-        '<details style="margin:16px 0 0;border:1px solid #e4e7ec;border-radius:12px;background:#fbfcfe;padding:12px 16px;">'
+        f'<details {"open " if card_editor and pend.get("card_edited") else ""}style="margin:16px 0 0;border:1px solid #e4e7ec;border-radius:12px;background:#fbfcfe;padding:12px 16px;">'
         f'<summary style="cursor:pointer;font-weight:600;color:#24365e;font-size:14.5px;">'
-        f'{"Change the picture" if has_pic else "Add a picture"}</summary>'
+        f'{"Change the picture or its words" if card_editor else "Change the picture" if has_pic else "Add a picture"}</summary>'
+        f'<div style="margin-top:12px;">{card_editor}</div>'
         f'<p style="font-size:13px;color:#6b7280;margin:10px 0 12px;line-height:1.5;">{note}</p>'
         f'<form method="post" action="/approve/{t}/picture" style="margin:0 0 12px;" {busy}>'
         f'<input type="hidden" name="mode" value="make"><button type="submit" style="{btn}">Draw a different picture</button>'
@@ -3252,6 +3260,28 @@ def _picture_box(pend: dict, token: str) -> str:
            '<button type="submit" style="background:none;border:0;padding:0;color:#6b7280;text-decoration:underline;'
            'font:inherit;font-size:13px;cursor:pointer;">No picture: post the words only</button></form>' if has_pic else "")
         + '</details>')
+
+
+@app.post("/approve/{token}/card")
+async def card_from_link(token: str, request: Request):
+    """New words on the draft's card, or one of its ready variants (another object, the quote card), redrawn by
+    Voyce on the review page (draft_card.py). No AI call."""
+    from starlette.concurrency import run_in_threadpool
+    import draft_card
+    _rate_limit(f"approvelink:{_client_ip(request)}", 10)
+    pend = _pending_by_token(token)
+    if not pend or pend.get("status") != "pending" or partners.current() or not draft_card.editable(pend):
+        return approve_page(token, request)
+    form = await request.form()
+    company = get_company(pend.get("company_id", "")) or {}
+    try:
+        await run_in_threadpool(draft_card.redraw, pend, company, str(form.get("line") or ""), str(form.get("kind") or ""))
+    except ValueError as e:
+        return _approve_shell("Couldn't redraw the picture", f'<p style="color:#444;line-height:1.6;">{html_escape(str(e))}</p>'
+                              f'<p style="margin:22px 0 0;">{_btn("Back to the post", f"/approve/{token}", primary=True)}</p>')
+    db.pending_posts.update_one({"id": pend["id"]}, {"$set": {"card_edited": True}})
+    analytics.capture(pend.get("user_id", ""), "draft_card_redrawn", {"via": "email", "kind": str(form.get("kind") or "")})
+    return RedirectResponse(f"/approve/{token}", status_code=303)
 
 
 @app.post("/approve/{token}/picture")
