@@ -1,0 +1,209 @@
+"""The growth plan (2 Dec 2026, phase 2): what the person bought decides its length, the week number decides its
+phase, and the card on Today shows where they are, this week's posts with their jobs, their own part, the next
+milestone and their numbers. Computed from dates each time (nothing stored but the Friday numbers), the way the
+posting flow is, so the card, the runner and the week strip agree.
+
+Research: Desktop/voyce-samples/growth-audit-2026-12-01 (funnel-roadmap/REPORT.md: agencies run the same 90-day
+shape: set up, get found, earn trust, start conversations; weeks 1-4 count habits, views rise in weeks 5-8,
+enquiries usually start in month 2-3; visible progress keeps people going).
+"""
+from datetime import date, datetime, timedelta, timezone
+
+import db
+
+PHASES = {
+    "quarter": [("setup", "Set up", 1, 2), ("found", "Get found", 3, 6), ("trust", "Earn trust", 7, 10),
+                ("talk", "Start conversations", 11, 13)],
+    "month": [("setup", "Set up", 1, 1), ("found", "Get found", 2, 3), ("trust", "Earn trust", 4, 5)],
+    "starter": [("setup", "Your first week", 1, 1)],
+}
+WEEKS = {"quarter": 13, "month": 5, "starter": 1}
+
+PHASE_TEXT = {
+    "setup": {
+        "linkedin": "Posts that say who you help and why you do this work.",
+        "instagram": "Your first share post and photo post.",
+        "you": ["Answer Saturday's \"What happened this week?\" email (2 minutes)",
+                "Add 10 or more real photos of you at work (Settings, Photos)",
+                "Make your LinkedIn headline say who you help, not just your job title"],
+        "milestone": "Three posts out and your profile ready for visitors",
+    },
+    "found": {
+        "linkedin": "Two posts a week that reach new people, one that builds trust.",
+        "instagram": "A post people share, a photo post and a short reel each week.",
+        "you": ["Comment on 3 posts a day where your buyers read (about 10 minutes)",
+                "Send 5 connection requests a week to people you'd like as clients",
+                "Film one 20-30 second reel a week, if you use Instagram"],
+        "milestone": "More profile viewers on your Friday numbers than in week 1",
+    },
+    "trust": {
+        "linkedin": "Client stories and how you work, from your notes and your Saturday moments.",
+        "instagram": "Photo posts of real moments, a framework people save.",
+        "you": ["Ask one client for two lines you may quote",
+                "Keep sending Saturday's moment, with photos",
+                "Keep commenting: 3 a day"],
+        "milestone": "Your first conversation that started from a post",
+    },
+    "talk": {
+        "linkedin": "A client story with one soft line on how to work with you, once a week.",
+        "instagram": "The week's free offer, if you set one; photo posts; a reel.",
+        "you": ["Reply to everyone who comments, the same day",
+                "Message people who engaged with 3 or more posts",
+                "Note every enquiry in your Friday numbers"],
+        "milestone": "Calls booked from LinkedIn or Instagram",
+    },
+}
+EXPECT = ("Weeks 1-4 build the habit. Views usually rise in weeks 5-8, and enquiries usually start in month 2 or 3. "
+          "A typical post from an account with 1,000-5,000 followers gets about 480 views.")
+STATUS = {"posted": "Posted", "pending_approval": "Waiting for you", "superseded": "Replaced unanswered",
+          "skipped": "Skipped", "failed": "Didn't run", "held": "Held for later"}
+
+
+def _numbers():
+    return db._db["growth_numbers"]
+
+
+def _today(company: dict) -> date:
+    from autonomous import _local_today
+    return _local_today(company)
+
+
+def length_for(user: dict | None) -> str:
+    """What they bought: free = starter, autopay = quarter (renewing), a pass of 45+ days left = quarter, else month."""
+    u = user or {}
+    if u.get("plan") != "pro":
+        return "starter"
+    if u.get("autopay"):
+        return "quarter"
+    try:
+        left = (datetime.fromisoformat(str(u.get("plan_expires_at"))[:19]) - datetime.now()).days
+    except Exception:
+        left = 30
+    return "quarter" if left >= 45 else "month"
+
+
+def start_for(company: dict) -> date:
+    """The plan's first Monday: growth_start when set, else the profile's creation week."""
+    raw = str(company.get("growth_start") or company.get("created_at") or "")[:10]
+    try:
+        d = date.fromisoformat(raw)
+    except ValueError:
+        d = date.today()
+    return d - timedelta(days=d.weekday())
+
+
+def week_number(company: dict, length: str, today: date) -> tuple:
+    """(week n, of N, round): an ongoing plan starts a new round of 13 weeks."""
+    n = (today - start_for(company)).days // 7 + 1
+    total = WEEKS[length]
+    rnd = 1
+    if length == "quarter" and n > total:
+        rnd = (n - 1) // total + 1
+        n = (n - 1) % total + 1
+    return max(1, min(n, total)), total, rnd
+
+
+def phase_for(length: str, n: int) -> dict:
+    for key, label, a, b in PHASES[length]:
+        if a <= n <= b:
+            return {"key": key, "label": label, "from": a, "to": b}
+    key, label, a, b = PHASES[length][-1]
+    return {"key": key, "label": label, "from": a, "to": b}
+
+
+def _this_week(company: dict, today: date) -> list:
+    """Each posting day this week: the job, the type (planned or what happened), its status, and Instagram's job."""
+    import autonomous as A
+    monday = today - timedelta(days=today.weekday())
+    rot = A.rotation_for(company)
+    try:
+        import instagram_version as IV
+        ig_on = IV.settings(company)["enabled"]
+    except Exception:
+        IV, ig_on = None, False
+    rows = list(db.post_log.find({"company_id": company["id"]}, {"_id": 0, "timestamp": 1, "status": 1, "post_type": 1,
+                                                                   "job": 1}).sort("timestamp", -1).limit(30))
+    out = []
+    for i in range(7):
+        d = monday + timedelta(days=i)
+        if not A.posts_on(company, d):
+            continue
+        job = A.job_for_day(company, d)
+        planned = A.type_for_job(company, job, d, rot) if job else ""
+        logged = next((r for r in rows if str(r.get("timestamp", ""))[:10] == d.isoformat()), None)
+        if logged:
+            status, label = STATUS.get(logged.get("status"), "Written"), logged.get("post_type") or ""
+        else:
+            status = "Today" if d == today else ("Planned" if d > today else "No post")
+            label = A.POST_TYPE_LABELS.get(planned, planned) if planned else ""
+        ig = ""
+        if ig_on and IV:
+            role = IV.role_for(company, d)
+            ig = IV.ROLES[role][0] if role else ""
+        out.append({"date": d.isoformat(), "day": d.strftime("%a %d %b"), "job": job,
+                    "job_label": A.JOB_LABELS.get(job, ""), "type": label, "status": status, "instagram": ig})
+    return out
+
+
+def _capture_state(company: dict, today: date) -> dict:
+    try:
+        import capture
+        y, w, _ = today.isocalendar()
+        doc = capture._col().find_one({"company_id": company["id"], "week": f"{y}-W{w:02d}"}, {"_id": 0})
+        nxt = None
+        if not doc:   # the ask on Saturday is for next week
+            nxt = capture._col().find_one({"company_id": company["id"], "status": {"$in": ["asked", "answered"]},
+                                           "week": {"$gt": f"{y}-W{w:02d}"}}, {"_id": 0}, sort=[("week", 1)])
+        d = doc or nxt
+        if not d:
+            return {"status": "none", "text": "Next question: Saturday, 10:00. One moment from your week, and photos."}
+        if d["status"] == "answered":
+            return {"status": "answered", "text": f"This week's moment is saved, with {d.get('photos', 0)} photo(s).",
+                    "link": f"/capture/{d['token']}"}
+        if d["status"] == "skipped":
+            return {"status": "skipped", "text": "You skipped this week's moment. Monday's post is about your field."}
+        return {"status": "asked", "text": "Saturday's question is waiting: add one moment and a few photos.",
+                "link": f"/capture/{d['token']}"}
+    except Exception:
+        return {"status": "none", "text": ""}
+
+
+def numbers(company: dict) -> dict:
+    docs = list(_numbers().find({"company_id": company["id"]}, {"_id": 0}).sort("week", 1))
+    return {"first": docs[0] if docs else None, "latest": docs[-1] if docs else None, "count": len(docs)}
+
+
+def plan(company: dict, user: dict | None) -> dict:
+    today = _today(company)
+    length = length_for(user)
+    n, total, rnd = week_number(company, length, today)
+    ph = phase_for(length, n)
+    phases = [{"key": k, "label": l, "weeks": f"{a}" if a == b else f"{a}-{b}",
+               "state": "done" if b < n else ("now" if a <= n <= b else "next")} for k, l, a, b in PHASES[length]]
+    y, w, _ = today.isocalendar()
+    nums = numbers(company)
+    asked_numbers = today.weekday() >= 4 and not _numbers().find_one({"company_id": company["id"],
+                                                                      "week": f"{y}-W{w:02d}"}, {"_id": 1})
+    return {"length": length, "week": n, "of": total, "round": rnd, "phase": ph, "phases": phases,
+            "text": PHASE_TEXT[ph["key"]], "this_week": _this_week(company, today),
+            "capture": _capture_state(company, today), "expect": EXPECT, "numbers": nums,
+            "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled"))}
+
+
+def save_numbers(company: dict, data: dict) -> dict:
+    """The Friday check-in: what only the person can see (LinkedIn and Instagram don't share it with Voyce yet)."""
+    today = _today(company)
+    y, w, _ = today.isocalendar()
+
+    def num(k):
+        try:
+            v = int(str(data.get(k, "")).replace(",", "").strip() or -1)
+        except ValueError:
+            v = -1
+        return v if 0 <= v <= 10_000_000 else None
+
+    doc = {"company_id": company["id"], "week": f"{y}-W{w:02d}", "li_followers": num("li_followers"),
+           "li_viewers": num("li_viewers"), "ig_followers": num("ig_followers"), "conversations": num("conversations"),
+           "from": str(data.get("from") or "")[:80], "at": datetime.now(timezone.utc).isoformat()}
+    _numbers().update_one({"company_id": company["id"], "week": doc["week"]}, {"$set": doc}, upsert=True)
+    return doc

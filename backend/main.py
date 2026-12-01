@@ -4539,6 +4539,43 @@ def capture_page(token: str):
     return _approve_shell("This week's moment", inner)
 
 
+# ── The growth plan (2 Dec 2026, growth_plan.py): the card on Today and the Friday numbers ───────────────────────
+class GrowthNumbers(BaseModel):
+    li_followers: str = ""
+    li_viewers: str = ""
+    ig_followers: str = ""
+    conversations: str = ""
+    source: str = ""
+
+
+def _my_company(company_id: str, x_token: str) -> tuple[dict, dict]:
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    return user, company
+
+
+@app.get("/companies/{company_id}/plan")
+def get_growth_plan(company_id: str, x_token: str = Header(None)):
+    import growth_plan
+    user, company = _my_company(company_id, x_token)
+    if not company.get("growth_pilot"):
+        return {"enabled": False}
+    return {"enabled": True, "name": company.get("name", ""), **growth_plan.plan(company, user)}
+
+
+@app.post("/companies/{company_id}/numbers")
+def save_growth_numbers(company_id: str, body: GrowthNumbers, x_token: str = Header(None)):
+    import growth_plan
+    user, company = _my_company(company_id, x_token)
+    _rate_limit(f"numbers:{user['id']}", 20, 3600)
+    doc = growth_plan.save_numbers(company, {"li_followers": body.li_followers, "li_viewers": body.li_viewers,
+                                             "ig_followers": body.ig_followers, "conversations": body.conversations,
+                                             "from": body.source})
+    return {"ok": True, "week": doc["week"]}
+
+
 class SchedulePlanRequest(BaseModel):
     date: str          # "YYYY-MM-DD"
     post_type: str = ""  # a rotation type, "__carousel__", "__video__" (DIY day), or "" to clear back to auto

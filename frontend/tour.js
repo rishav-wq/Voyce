@@ -5,7 +5,7 @@
 (function () {
   const SRC = "/static/video/voyce-walkthrough.mp4", POSTER = "/static/video/voyce-walkthrough.jpg";
   const TOUR_SINCE = "2026-11-28";
-  const CHAPTERS = [["What it is", 0], ["Teach it", 14.5], ["Write", 34.9], ["Formats", 39.8], ["Your week", 47.9], ["Every morning", 54.2]];
+  const CHAPTERS = [["What it is", 0], ["Teach it", 14.5], ["Write", 34.9], ["Formats", 39.8], ["Your week", 47.9], ["Your morning email", 54.2]];
   // A post handed over from onboarding is read (and cleared) by app.js later; note it now, before that happens.
   const arrivedWithPost = (() => { try { return !!(localStorage.getItem("cm_seed_post") || localStorage.getItem("cm_seed_topic")); } catch (_) { return false; } })();
 

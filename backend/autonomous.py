@@ -1139,6 +1139,15 @@ JOB_TYPES = {
     "proof": ("lesson_learned", "how_to"),
 }
 JOB_LABELS = {"trust": "Build trust", "authority": "Show what you know", "proof": "Prove it works"}
+JOB_BRIEFS = {
+    "trust": ("THIS POST'S JOB: build trust. Tell the one real moment from the author's note as it happened: the scene, "
+              "what was said or done, what changed. Then what it taught them, in their words. No advice list, no pitch."),
+    "authority": ("THIS POST'S JOB: show what the author knows. Their own position on their field, stated plainly, "
+                  "backed by one specific (a number, a named case, something they have seen). No pitch."),
+    "proof": ("THIS POST'S JOB: prove it works. A real result or how the author actually does the work, only as "
+              "the note tells it: the situation, what they did, what changed. End on the lesson. At most one soft "
+              "line about working with them, never a hard sell, never \"DM me\"."),
+}
 PROOF_NOTE_KINDS = ("achievement", "data", "process")
 
 
@@ -1669,6 +1678,8 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
         company_brief=_build_company_brief(company, with_notes=note is None),
         quality_rules=_PERSONAL_QUALITY_RULES if is_personal else "",
     )
+    if company.get("_job") in JOB_BRIEFS:   # the day's job (growth plan, 2 Dec 2026)
+        prompt += "\n\n" + JOB_BRIEFS[company["_job"]]
     if not is_personal:
         prompt += "\n" + _COMPANY_QUALITY_RULES
     elif not _knows_their_past(company):
@@ -2204,6 +2215,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             if mo and mo.get("note_id"):
                 subject = {**subject, "_force_note_id": mo["note_id"], "_moment_id": mo["id"]}
                 post_type = "personal_story"
+        if job:
+            subject = {**subject, "_job": job}
         elif job == "proof":
             pn = _proof_note(company)
             if pn:
@@ -2352,6 +2365,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         # approval mode off and even on a manual run: it waits for a human.
         held_reason = "" if report.get("passed", True) else _held_reason(report)
         payload["held_reason"] = held_reason
+        if job:
+            payload["job"] = job   # shown on the draft: the email, Today, the roadmap
         log_entry["model"] = report.get("model", "")   # which model wrote it (29 Nov 2026: a silent fallback was invisible)
 
         log_entry["post_text"] = payload["post_text"]

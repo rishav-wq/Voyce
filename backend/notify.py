@@ -190,7 +190,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     try:
         pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
                                                               "ig_token": 1, "ig_format": 1, "ig_slides": 1,
-                                                              "ig_role": 1}) or {}
+                                                              "ig_role": 1, "job": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
         ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
@@ -214,6 +214,13 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
         intro = (f"Voyce wrote today's {kind} for {html.escape(name)}. "
                  "It won't go out until you approve it.")
     paras = [intro] + ([src_html] if src_html else [])
+    job = (pend or {}).get("job") if isinstance(locals().get("pend"), dict) else ""
+    if job:   # the post's job in the week (growth plan, 2 Dec 2026)
+        why = {"trust": "Build trust: a real moment from your week, told as it happened.",
+               "authority": "Show what you know: your own take on your field.",
+               "proof": "Prove it works: a real result or how you do the work."}.get(job, "")
+        if why:
+            paras.append(f"<b>This post's job:</b> {html.escape(why)}")
     # A partner's client approves signed in, so the button opens Today: the approve link only showed the post
     # again before sending them there (4 Nov 2026 launch audit)
     url = app_url(partner) + "/setup" if in_partner else _approve_url(pending_id)

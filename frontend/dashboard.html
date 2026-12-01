@@ -764,7 +764,42 @@
       #toast { left: 14px; right: 14px; bottom: 16px; max-width: none; }
       #upgrade-modal > div { padding: 26px 20px !important; max-height: 92vh; overflow-y: auto; }
     }
-  </style>
+  
+    /* The growth plan card (2 Dec 2026, growth_plan.py) */
+    .pl-card{background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:20px 22px;margin:0 0 22px;}
+    .pl-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;margin:0;}
+    .pl-h{font-size:22px;font-weight:700;color:#16181d;margin:6px 0 4px;}
+    .pl-sub{font-size:13.5px;color:#4b5263;margin:0;line-height:1.5;}
+    .pl-top{display:flex;gap:18px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;}
+    .pl-ms{background:#24365e;color:#fff;border-radius:12px;padding:12px 14px;min-width:220px;max-width:320px;}
+    .pl-ms span{display:block;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.75;}
+    .pl-ms b{display:block;font-size:14px;margin-top:4px;line-height:1.4;}
+    .pl-rail{display:flex;gap:6px;margin:16px 0 4px;flex-wrap:wrap;}
+    .pl-ph{flex:1;min-width:110px;border-radius:10px;padding:8px 10px;font-size:12.5px;background:#f3f5f8;color:#6b7280;}
+    .pl-ph b{display:block;font-size:13px;color:#3b4350;}
+    .pl-ph.done{background:#e6f4ea;color:#15803d;} .pl-ph.done b{color:#15803d;}
+    .pl-ph.now{background:#24365e;color:#dfe5f2;} .pl-ph.now b{color:#fff;}
+    .pl-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;}
+    @media (max-width:720px){.pl-grid{grid-template-columns:1fr;}}
+    .pl-box{border:1px solid #eef1f6;border-radius:12px;padding:14px;background:#fbfcfe;}
+    .pl-box h3{font-size:14px;font-weight:700;margin:0 0 8px;color:#16181d;}
+    .pl-row{display:flex;gap:8px;align-items:flex-start;padding:7px 0;border-top:1px solid #eef1f6;font-size:13px;color:#3b4350;}
+    .pl-row:first-of-type{border-top:0;}
+    .pl-day{min-width:78px;font-weight:600;color:#16181d;}
+    .pl-chip{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef1f8;color:#24365e;margin:0 4px 2px 0;}
+    .pl-chip.ig{background:#f3f0fa;color:#5b3f8c;}
+    .pl-st{margin-left:auto;font-size:12px;color:#6b7280;white-space:nowrap;}
+    .pl-st.w{color:#b45309;font-weight:600;} .pl-st.p{color:#15803d;font-weight:600;}
+    .pl-you label{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:#3b4350;padding:5px 0;line-height:1.45;}
+    .pl-cap{font-size:13px;margin:10px 0 0;padding:9px 11px;border-radius:10px;background:#fff7e6;color:#7a4b00;}
+    .pl-cap.ok{background:#e6f4ea;color:#15803d;}
+    .pl-nums{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;}
+    .pl-tile{flex:1;min-width:120px;border:1px solid #eef1f6;border-radius:10px;padding:10px;background:#fff;}
+    .pl-tile b{display:block;font-size:20px;color:#16181d;} .pl-tile span{font-size:11.5px;color:#6b7280;}
+    .pl-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px;}
+    .pl-form input,.pl-form select{font:inherit;font-size:13px;padding:7px 9px;border:1px solid #d5dae3;border-radius:8px;width:100%;box-sizing:border-box;}
+    .pl-expect{font-size:12.5px;color:#4b5263;margin:14px 0 0;line-height:1.5;}
+</style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
   <script src="/analytics.js" async></script>
@@ -1016,6 +1051,9 @@
 
     <!-- After a skip: "Want a different post for today?" (_showSkipOffer) -->
     <div id="skip-offer" hidden></div>
+
+    <!-- The growth plan (2 Dec 2026): where they are, this week's posts and jobs, their part, their numbers -->
+    <div id="plan-section" hidden></div>
 
     <!-- Approval queue: posts Voyce wrote and is holding for the user's OK -->
     <div id="pending-section" style="display:none;">
@@ -1282,7 +1320,7 @@
     // elements, same ids — so every render function keeps working untouched.
     const VIEW_LAYOUT = {
       // stats-row carries "next up: type · time", so it belongs with today's work.
-      today:     ["skip-offer", "pending-section", "question-section", "queue-empty", "upcoming-section"],
+      today:     ["skip-offer", "pending-section", "plan-section", "question-section", "queue-empty", "upcoming-section"],
       profiles:  ["profiles-head", "profiles-grid"],
       analytics: ["analytics-section", "log-section"],
       account:   [],
@@ -1522,6 +1560,7 @@
       if (!res.ok) return;
       const profiles = await res.json();
       currentProfiles = profiles;
+      loadPlans();
       window._profilesLoaded = true;
       // The tiles and the empty-queue line read profiles; the log can arrive first.
       if (window._lastLog) renderGlance(window._lastLog);
@@ -2376,6 +2415,82 @@
       (currentProfiles || []).forEach(p => { if (p.id === id) p.card_prefer = d.card_prefer; });
       toast(d.card_prefer === "words" ? "Saved. Cards carry your line and your photo; grids only for your own method or numbers." : "Saved. Voyce picks the card that fits each post.", "success");
     }
+    // ── The growth plan card (2 Dec 2026, growth_plan.py) ──────────────────────────────────────────────────────
+    async function loadPlans() {
+      const host = document.getElementById("plan-section");
+      if (!host) return;
+      const pilots = (currentProfiles || []).filter(p => p.growth_pilot);
+      if (!pilots.length) { host.hidden = true; return; }
+      const cards = [];
+      for (const p of pilots) {
+        try {
+          const r = await fetch(`/companies/${p.id}/plan`, { headers: ah() });
+          if (!r.ok) continue;
+          const d = await r.json();
+          if (d.enabled) cards.push(_planCard(p.id, d));
+        } catch (_) {}
+      }
+      host.innerHTML = cards.join("");
+      host.hidden = !cards.length;
+    }
+    function _planTicks(id, week) { try { return JSON.parse(localStorage.getItem(`plan-ticks:${id}:${week}`) || "{}"); } catch (_) { return {}; } }
+    function planTick(id, week, i, on) {
+      try { const t = _planTicks(id, week); t[i] = on; localStorage.setItem(`plan-ticks:${id}:${week}`, JSON.stringify(t)); } catch (_) {}
+    }
+    function _planCard(id, d) {
+      const lenName = { quarter: "13-week plan", month: "1-month plan", starter: "First-week plan" }[d.length] || "Plan";
+      const rnd = d.round > 1 ? ` · round ${d.round}` : "";
+      const rail = d.phases.map(ph => `<div class="pl-ph ${ph.state}"><b>${ph.state === "done" ? "✓ " : ""}${_escHtml(ph.label)}</b>Week${ph.weeks.includes("-") ? "s" : ""} ${ph.weeks}${ph.state === "now" ? " · you are here" : ""}</div>`).join("");
+      const rows = (d.this_week || []).map(x => {
+        const cls = /Waiting/.test(x.status) ? "w" : (/Posted/.test(x.status) ? "p" : "");
+        return `<div class="pl-row"><span class="pl-day">${_escHtml(x.day)}</span><span>${x.job_label ? `<span class="pl-chip">${_escHtml(x.job_label)}</span>` : ""}${x.instagram ? `<span class="pl-chip ig">Instagram · ${_escHtml(x.instagram)}</span>` : ""}<br>${_escHtml(x.type || "")}</span><span class="pl-st ${cls}">${_escHtml(x.status)}</span></div>`;
+      }).join("") || `<div class="pl-row">No posting days this week.</div>`;
+      const ticks = _planTicks(id, d.week);
+      const you = (d.text.you || []).map((t, i) => `<label><input type="checkbox" ${ticks[i] ? "checked" : ""} onchange="planTick('${id}', ${d.week}, ${i}, this.checked)"> <span>${_escHtml(t)}</span></label>`).join("");
+      const cap = d.capture && d.capture.text ? `<div class="pl-cap ${d.capture.status === "answered" ? "ok" : ""}">${_escHtml(d.capture.text)}${d.capture.link && d.capture.status !== "answered" ? ` <a href="${_escHtml(d.capture.link)}" target="_blank" rel="noopener" style="font-weight:700;color:inherit;">Add it now →</a>` : ""}</div>` : "";
+      const n = d.numbers || {}, f = n.first || {}, l = n.latest || {};
+      const tile = (label, k) => `<div class="pl-tile"><b>${l[k] != null ? Number(l[k]).toLocaleString() : "—"}</b><span>${label}${f[k] != null && n.count > 1 ? ` · started at ${Number(f[k]).toLocaleString()}` : ""}</span></div>`;
+      const tiles = n.count ? `<div class="pl-nums">${tile("LinkedIn followers", "li_followers")}${tile("Profile viewers, 7 days", "li_viewers")}${d.instagram ? tile("Instagram followers", "ig_followers") : ""}${tile("Conversations this week", "conversations")}</div><p class="pl-sub" style="margin-top:6px;">From your Friday numbers. LinkedIn and Instagram don't share these with Voyce yet.</p>` : `<p class="pl-sub">No numbers yet. On Friday, take 2 minutes to note them here: it's how you'll see the plan working.</p>`;
+      const form = d.ask_numbers ? `<div style="margin-top:12px;"><b style="font-size:13px;">Friday numbers (2 minutes)</b>
+        <div class="pl-form" id="plf-${id}">
+          <input name="li_followers" inputmode="numeric" placeholder="LinkedIn followers">
+          <input name="li_viewers" inputmode="numeric" placeholder="Profile viewers, last 7 days">
+          ${d.instagram ? `<input name="ig_followers" inputmode="numeric" placeholder="Instagram followers">` : ""}
+          <input name="conversations" inputmode="numeric" placeholder="Conversations started this week">
+          <select name="source"><option value="">Where did they come from?</option><option>LinkedIn</option><option>Instagram</option><option>Referral</option><option>Other</option></select>
+        </div>
+        <button type="button" class="act-btn primary" style="margin-top:8px;" onclick="saveNumbers('${id}', this)">Save my numbers</button>
+        <p class="pl-sub" style="margin-top:6px;">Profile viewers: on LinkedIn, open your profile and tap "profile views".</p></div>` : "";
+      return `<div class="pl-card" id="plan-${id}">
+        <div class="pl-top"><div><p class="pl-eyebrow">Your growth plan · ${_escHtml(d.name)} · ${lenName}${rnd}</p>
+          <p class="pl-h">Week ${d.week} of ${d.of} · ${_escHtml(d.phase.label)}</p>
+          <p class="pl-sub"><b>LinkedIn:</b> ${_escHtml(d.text.linkedin)}${d.instagram ? ` <b>Instagram:</b> ${_escHtml(d.text.instagram)}` : ""}</p></div>
+          <div class="pl-ms"><span>Next milestone</span><b>${_escHtml(d.text.milestone)}</b></div></div>
+        <div class="pl-rail">${rail}</div>
+        <div class="pl-grid">
+          <div class="pl-box"><h3>This week</h3>${rows}</div>
+          <div class="pl-box pl-you"><h3>Your part this week</h3>${you}${cap}</div>
+        </div>
+        <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}</div>
+        <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}</p>
+      </div>`;
+    }
+    async function saveNumbers(id, el) {
+      const box = document.getElementById(`plf-${id}`);
+      if (!box) return;
+      const body = {};
+      box.querySelectorAll("input,select").forEach(i => { body[i.name] = i.value; });
+      el.disabled = true;
+      try {
+        const r = await fetch(`/companies/${id}/numbers`, { method: "POST", headers: ah(), body: JSON.stringify(body) });
+        if (!r.ok) { toast("Couldn't save the numbers.", "warn"); el.disabled = false; return; }
+        toast("Saved. Your plan shows them now.", "success");
+        loadPlans();
+      } catch (_) { toast("Couldn't save the numbers.", "warn"); el.disabled = false; }
+    }
+
+    // Each post's job in the week (growth plan, 2 Dec 2026)
+    const _JOB_LABELS = { trust: "Build trust", authority: "Show what you know", proof: "Prove it works" };
     // Instagram (1 Dec 2026)
     const _IG_JOBS = { share: "Get it shared", personal: "Build trust", reel: "Reach new people" };
     function _igWeekLine(raw) {
@@ -3006,7 +3121,7 @@
             <span class="pend-av">${_escHtml((p.company_name || "?").trim()[0] || "?").toUpperCase()}</span>
             <div>
               <div class="pend-who">${_escHtml(p.company_name)}${prodTag}</div>
-              <div class="pend-meta">${_escHtml(p.post_type)} · ${fmt} · written ${_fmtWhen(p.created_at)}</div>
+              <div class="pend-meta">${p.job && _JOB_LABELS[p.job] ? `<span style="display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef1f8;color:#24365e;margin-right:6px;">${_JOB_LABELS[p.job]}</span>` : ""}${_escHtml(p.post_type)} · ${fmt} · written ${_fmtWhen(p.created_at)}</div>
             </div>
             ${_expiresChip(p)}
           </div>
@@ -4508,7 +4623,7 @@
     // stacked on one page for a second or two before they moved into their views.
     buildViews();
   </script>
-  <script src="/static/tour.js?v=2"></script>
+  <script src="/static/tour.js?v=3"></script>
   <script
     async
     crossorigin="anonymous"
