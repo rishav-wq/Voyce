@@ -2562,6 +2562,12 @@
       } catch (_) { err.textContent = "It couldn't be saved."; }
       finally { btn.disabled = false; }
     }
+    // The monthly review (2 Dec 2026, monthly_review.py): the last one, and when the next comes
+    function _reviewLine(rv) {
+      if (!rv) return "";
+      const nxt = rv.next ? new Date(rv.next + "T00:00:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) : "";
+      return `<p class="pl-sub" style="margin-top:10px;"><b>Monthly review:</b> ${rv.last ? `<a href="${_escHtml(rv.last.link)}" target="_blank" rel="noopener" style="color:#24365e;font-weight:600;">${_escHtml(rv.last.period)} →</a> · ` : ""}${nxt ? `next on ${_escHtml(nxt)}, by email: what LinkedIn brought you, your numbers, and four decisions for the month ahead.` : ""}</p>`;
+    }
     function _planTicks(id, week) { try { return JSON.parse(localStorage.getItem(`plan-ticks:${id}:${week}`) || "{}"); } catch (_) { return {}; } }
     function planTick(id, week, i, on) {
       try { const t = _planTicks(id, week); t[i] = on; localStorage.setItem(`plan-ticks:${id}:${week}`, JSON.stringify(t)); } catch (_) {}
@@ -2600,7 +2606,7 @@
           <div class="pl-box"><h3>This week</h3>${rows}</div>
           <div class="pl-box pl-you"><h3>Your part this week</h3>${you}${cap}</div>
         </div>
-        <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}</div>
+        <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}${_reviewLine(d.review)}</div>
         <details class="pl-box" style="margin-top:14px;" ${d.phase.key === "setup" ? "open" : ""} ontoggle="if (this.open) loadKit('${id}')"><summary style="cursor:pointer;font-size:14px;font-weight:700;color:#16181d;">Your profile kit</summary><div id="pk-${id}" style="margin-top:8px;"><p class="pl-sub">Loading…</p></div></details>
         <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}</p>
       </div>`;

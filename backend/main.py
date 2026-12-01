@@ -108,7 +108,7 @@ PUBLIC_PAGES = {
 }
 # Signed-in screens and one-time links: reachable, never listed in search results.
 _NOINDEX = ("/tool", "/setup", "/onboarding", "/login", "/signup", "/sales", "/approve/", "/connect/", "/auth/",
-            "/emails/", "/ig/", "/capture/")
+            "/emails/", "/ig/", "/capture/", "/review/")
 
 
 @app.middleware("http")
@@ -766,6 +766,14 @@ def startup():
         func=_capture.ask_sweep,
         trigger=CronTrigger(minute=45, timezone="UTC"),
         id="capture_ask",
+        replace_existing=True,
+    )
+    # The monthly review (monthly_review.py): every 4 weeks of a pilot's plan, 10:00 their time, on a day with no draft
+    import monthly_review as _review
+    scheduler.add_job(
+        func=_review.sweep,
+        trigger=CronTrigger(minute=50, timezone="UTC"),
+        id="monthly_review",
         replace_existing=True,
     )
     # Drafts kept for a later day go out at that day's post time (autonomous.release_held_posts)
@@ -4655,7 +4663,26 @@ def get_growth_plan(company_id: str, x_token: str = Header(None)):
     user, company = _my_company(company_id, x_token)
     if not company.get("growth_pilot"):
         return {"enabled": False}
-    return {"enabled": True, "name": company.get("name", ""), **growth_plan.plan(company, user)}
+    import monthly_review
+    out = {"enabled": True, "name": company.get("name", ""), **growth_plan.plan(company, user)}
+    last = monthly_review.latest(company)
+    out["review"] = {"next": monthly_review.next_date(company, growth_plan._today(company)).isoformat(),
+                     "last": ({"period": monthly_review._lines(last)["period"], "link": f"/review/{last['token']}"} if last else None)}
+    return out
+
+
+@app.get("/review/{token}")
+def review_page(token: str, request: Request):
+    """The monthly review, from its email: no login, like the approve and capture pages."""
+    import monthly_review
+    _rate_limit(f"reviewpage:{_client_ip(request)}", 30)
+    r = monthly_review.by_token(token)
+    if not r:
+        return _approve_shell("This link isn't valid", '<p style="color:#444;line-height:1.6;">It may be from an old email. '
+                              'Your plan in Voyce has every review.</p>'
+                              f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup", primary=True)}</p>')
+    return _approve_shell("Your month on LinkedIn", monthly_review.page_html(r)
+                          + f'<p style="margin:24px 0 0;">{_btn("Open your plan", "/setup", primary=True)}</p>')
 
 
 @app.post("/companies/{company_id}/numbers")
