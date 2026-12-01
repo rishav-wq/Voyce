@@ -186,10 +186,13 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     in_partner = bool(partner)
     # Say what it is in plain words ("a 10-slide carousel"), not the writer's post type ("Teardown"),
     # and show a carousel's cover: the email used to show only the caption, so a carousel looked like text.
-    fmt, n_slides, tok = "", 0, ""
+    fmt, n_slides, tok, ig = "", 0, "", {}
     try:
-        pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1}) or {}
+        pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
+                                                              "ig_token": 1, "ig_format": 1, "ig_slides": 1,
+                                                              "ig_role": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
+        ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
         pass
     if fmt == "carousel":
@@ -218,6 +221,16 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     if fmt == "carousel" and n_slides and tok and not in_partner:
         image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, "The carousel's first slide")
         paras.append("The first slide is below. All the slides are on the approve page.")
+    if ig and not in_partner:   # its Instagram version (1 Dec 2026)
+        role = ig.get("ig_role") or "share"
+        if role == "personal":
+            what = "a personal post from one of your moments"
+        elif role == "reel":
+            what = "a reel script to film"
+        else:
+            what = (f"a {ig.get('ig_slides')}-slide carousel" if ig.get("ig_format") == "carousel" and ig.get("ig_slides")
+                    else "a text card")
+        paras.append(f"Today is an Instagram day too: {what}, with its caption and the steps to post it, on the same page.")
     ask, after = "", []
     try:
         import notes

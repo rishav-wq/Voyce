@@ -184,14 +184,16 @@ other posts, 309,614 and 1.18M-post studies, top creators' best posts). Pick the
      beat bold claims by 31%.
   2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
      quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-  3. HOW TO + THE PROBLEM, or N WAYS: "How to price a retainer without discounting." / "3 ways boards lose a deal
-     before the pitch."
+  3. A SPECIFIC NUMBER about the reader's world, from the material ("20,000 employees moved to GCCs this
+     year."): 1.20x the author's usual post (2 Dec 2026 teardown, 60 creators).
   4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
   5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
-  6. THE AUTHOR'S OWN FRAMEWORK: "My 4-step check before any SOW."
+  6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
+     the one that cost us a quarter." A bare named framework scores 0.89x.
   1, 2 and 4 need a real moment, result or belief from the author's facts, notes or past posts; without one,
   use 3, 5 or 6 and invent nothing.
-  Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up."""
+  Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up,
+  never "How to…" (0.78x: open a how-to post on the problem as a moment or a number instead)."""
 
 # ── Company prompt templates ──────────────────────────────────────────────────
 COMPANY_PROMPTS = {
@@ -404,10 +406,11 @@ QUALITY RULES (non-negotiable):
   mimics, "information density", furthermore, "Ultimately,", "it is worth noting".
 - SIMPLICITY IS A HARD RULE: every word one a 15-year-old uses daily ("use" not "utilize").
   Most sentences under 12 words. If a sentence needs a second read, rewrite it.
-- LENGTH: aim for 130-260 words (about 800-1,600 characters), the range where posts do
-  best, and let the material set it. A real process, story or set of numbers fills it; one
-  sharp point can stop near 100 words. Never pad: a line that adds no fact, step, example or
-  turn gets cut. Past 300 words only for a step-by-step process. Never summarize yourself at
+- LENGTH: aim for 150-300 words (about 900-1,800 characters) and let the material set it.
+  Posts under 100 words scored 0.68-0.82x their author's usual post, 150-400 at par or better
+  (2 Dec 2026 teardown), so never stop under 130 words: a short point gets its example or its
+  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 300 words
+  only for a step-by-step process or a strong story (up to 400). Never summarize yourself at
   the end or restate the hook as a closer. Never end on a generic question ("What do you think?", "Agree?",
   "Thoughts?": it cost 7% of total engagement across 134,522 posts); end on the line that hands the point to
   the reader.
@@ -429,7 +432,8 @@ QUALITY RULES (non-negotiable):
   landing. Top posts almost never close on a question. Ask one only when it's specific and
   the post has earned it (it asks for something readers actually know and want to share),
   never as a reflex. NEVER directive engagement-bait ("Comment YES", "Tag someone",
-  "Agree?", "Repost if…") — LinkedIn auto-suppresses it.
+  "Agree?", "Repost if…", "Comment GUIDE and I'll send it", "Follow me for more") — LinkedIn
+  auto-suppresses it (comment-keyword asks scored 0.66x their author's usual post, 2 Dec 2026 teardown).
 - No promotional URLs in the body — off-platform links drag reach.
 - No hashtags: top posts don't use them and they add no reach. (Only if the author's own
   example posts use them, follow the author.)
@@ -2174,6 +2178,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         report: dict = {}
 
         import base64 as _b64
+        ig_deck = None   # the LinkedIn carousel's content, reused by its Instagram version
         if do_diy_video:
             post_text = generate_autonomous_post(subject, news_context, post_type,
                                                  gate_context=gate_context, report=report)
@@ -2196,6 +2201,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 author = None
             pdf_bytes = render_carousel_pdf(content, subject, previews=previews, author=author)
             post_text = content.get("post_text", "")
+            ig_deck = content
             payload = {"format": "carousel", "post_text": post_text, "publish_text": post_text,
                        "asset_b64": _b64.b64encode(pdf_bytes).decode(), "alt_text": "",
                        "title": company["name"], "slide_previews": previews}
@@ -2254,6 +2260,9 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             log_entry["pending_id"] = pending_id
             if held_reason:
                 log_entry["held_reason"] = held_reason
+            elif not do_diy_video:   # its Instagram version, when the profile has Instagram on (before the email links it)
+                import instagram_version
+                instagram_version.for_draft(company, payload["post_text"], pending_id, deck=ig_deck)
             auth_module.increment_gens(user_id)
             logger.info(f"[Autonomous] {POST_TYPE_LABELS.get(post_type, post_type)} held for approval "
                         f"({company['name']}){' — failed gate' if held_reason else ''}")
@@ -2266,6 +2275,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             result = _publish_payload(conn, payload)
             log_entry["post_urn"] = result.get("id", "")
             log_entry["status"] = "posted"
+            import instagram_version   # approval off: its Instagram version is made, and posted when that's on too
+            instagram_version.for_draft(company, payload["post_text"], deck=ig_deck, published=True)
             analytics.capture(user_id, "post_published", {"via": "autopilot", "post_type": post_type,
                                                        "format": payload.get("format", "text")})
             if result.get("fallback_from"):
@@ -2614,6 +2625,8 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         })
     logger.info(f"[Approval] Pending post {pending_id} approved and published"
                 + (f" as text ({fell_back} failed)" if fell_back else ""))
+    import instagram_version   # its Instagram version goes too, when the profile has posting there on
+    instagram_version.after_approve(pend)
     import partner_panel
     partner_panel.log_for(user_id, "posted", (published["post_text"] or "")[:140])
     return {"status": "posted", "post_urn": result.get("id", ""),

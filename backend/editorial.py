@@ -37,6 +37,10 @@ _FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 LAYOUTS = ("photo", "quote", "poster", "compare", "list", "stat")
 CARD_FAMILY = os.getenv("CARD_FAMILY", "editorial").strip().lower()
 EDITORIAL_JUDGE = os.getenv("EDITORIAL_JUDGE", "0") != "0"      # the vision judge on code-drawn cards (cost: one Sonnet look)
+# The "photo" layout posts their photo clean, full frame (2 Dec 2026 studies: a real photo of the author scored
+# 1.18-1.30x their usual post, a photo with text on it below a clean one). EDITORIAL_PHOTO_CLEAN=0 brings back the
+# tinted photo card with the headline.
+EDITORIAL_PHOTO_CLEAN = os.getenv("EDITORIAL_PHOTO_CLEAN", "1") != "0"
 
 _HOUSE_ACCENT = (16, 42, 67)          # Voyce navy, for a profile with no colours of its own
 _PAPER = (247, 246, 242)
@@ -659,6 +663,8 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         photo = photo or author_photos.pick(company)
         if photo is None:
             layout = "quote"
+        elif EDITORIAL_PHOTO_CLEAN:
+            return C._portrait_crop(photo), "photo"
     if layout == "compare" and not (_pairs(content) or (len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)):
         layout = "quote"
     if layout == "list" and len(_items(content)) < 3:

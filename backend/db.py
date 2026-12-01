@@ -38,4 +38,6 @@ partner_waitlist = _db["partner_waitlist"]       # the landing page's form: who 
 ai_usage = _db["ai_usage"]                       # each Claude call and drawn picture, with its account and cost
 author_photos = _db["author_photos"]
 work_media = _db["work_media"]                   # their campaign, results, award and team pictures (work_media.py, 1 Dec 2026)
+ig_connections = _db["ig_connections"]           # each profile's connected Instagram account + token (instagram.py, 1 Dec 2026)
+ig_versions = _db["ig_versions"]                 # the Instagram version of a draft: slides, caption, reel script (instagram_version.py)
 steer_log = _db["steer_log"]                     # what people asked a rewrite to change (steer.py): a repeat becomes a rule             # photos of the author for "Your photo" images (author_photos.py)

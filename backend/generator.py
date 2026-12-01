@@ -11,7 +11,7 @@ KNOWLEDGE_CHARS = 6000   # rules + facts summary; was 4000 (29 Nov 2026: Maddiee
 FACTS_CHARS = 16000      # THEIR CAREER: was 8000, which cut a LinkedIn profile plus case studies in half
 EXAMPLE_CHARS = 2500   # was 1,500 (29 Nov 2026 audit: an author's endings sat past it)
 
-# Said wherever the box reaches a writer. Without it the general rules (130-260 words, no hashtags, end on
+# Said wherever the box reaches a writer. Without it the general rules (150-300 words, no hashtags, end on
 # the takeaway) beat the author's own, and lines quoted in the box as examples of a style came back as
 # sentences ("the real question is quieter").
 RULES_NOTE = ("These are the author's own rules. Where they differ from the general writing rules (length, "
@@ -316,14 +316,16 @@ OPENING LINE (the only text visible before "...see more" — decides whether the
        beat bold claims by 31%.
     2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
        quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-    3. HOW TO + THE PROBLEM, or N WAYS: "How to price a retainer without discounting." / "3 ways boards lose a deal
-       before the pitch."
+    3. A SPECIFIC NUMBER about the reader's world, from the material ("20,000 employees moved to GCCs this
+       year."): 1.20x the author's usual post (2 Dec 2026 teardown, 60 creators).
     4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
     5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
-    6. THE AUTHOR'S OWN FRAMEWORK: "My 4-step check before any SOW."
+    6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
+       the one that cost us a quarter." A bare named framework scores 0.89x.
     1, 2 and 4 need a real moment, result or belief from the author's facts, notes or past posts; without one,
     use 3, 5 or 6 and invent nothing.
-    Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up.
+    Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up,
+    never "How to…" (0.78x: open a how-to post on the problem as a moment or a number instead).
 - Line 2 is the rehook: it raises the stakes or adds the specific that makes line 1 land.
 - A result or contrarian hook: the body MUST pay it off with the real specific, or it reads as clickbait.
 - Write it the way the AUTHOR would say it, not the way a marketer would.
@@ -401,10 +403,11 @@ WRITING CRAFT:
       loses all its power.
   Multiple parallel items = LIST. One thing happening over time = STORY. VARY the shape across
   posts, never make every post the same numbered-list template (LinkedIn demotes templated formats).
-- LENGTH: aim for 130-260 words (about 800-1,600 characters), the range where posts do
-  best, and let the material set it. A real process, story or set of numbers fills it; one
-  sharp point can stop near 100 words. Never pad: a line that adds no fact, step, example or
-  turn gets cut. Past 300 words only for a step-by-step process. Never summarize yourself at
+- LENGTH: aim for 150-300 words (about 900-1,800 characters) and let the material set it.
+  Posts under 100 words scored 0.68-0.82x their author's usual post, 150-400 at par or better
+  (2 Dec 2026 teardown), so never stop under 130 words: a short point gets its example or its
+  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 300 words
+  only for a step-by-step process or a strong story (up to 400). Never summarize yourself at
   the end or restate the hook as a closer.
 - SAVE-WORTHY: build the post so a reader thinks "I need this later" — a usable framework, a
   concrete example, a clear before→after, or a checklist when the content really is one.
@@ -415,7 +418,8 @@ WRITING CRAFT:
   landing. Top posts almost never close on a question. Ask one only when it's specific and
   the post has earned it (it asks for something readers actually know and want to share),
   never as a reflex. NEVER directive engagement-bait ("Comment YES", "Tag someone",
-  "Agree?", "Repost if…") — LinkedIn auto-suppresses it.
+  "Agree?", "Repost if…", "Comment GUIDE and I'll send it", "Follow me for more") — LinkedIn
+  auto-suppresses it (comment-keyword asks scored 0.66x their author's usual post, 2 Dec 2026 teardown).
 - No hashtags: top posts don't use them and they add no reach. (Only if the author's own
   example posts use them, follow the author.)
 
@@ -467,7 +471,7 @@ Hunt and fix:
     "Ultimately,", furthermore): rewrite in plain, spoken English with contractions.
 12. LENGTH: cut padding, never substance. A line that adds no fact, step, example or turn
     goes, and so do self-summaries, restated hooks and closers that rephrase the point. Past
-    ~300 words, cut toward 130-260. Never shorten a post that is all substance just to make it
+    ~300 words, cut toward 150-300 (a strong story may keep up to 400). Never shorten a post that is all substance just to make it
     short. End on the strongest sentence, not a wind-down.
 13. COMPLEX SENTENCES: any sentence over ~18 words or needing a second read gets split or
     simplified. Any word a 15-year-old wouldn't use daily gets swapped for the plain one.

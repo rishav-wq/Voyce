@@ -108,7 +108,7 @@ PUBLIC_PAGES = {
 }
 # Signed-in screens and one-time links: reachable, never listed in search results.
 _NOINDEX = ("/tool", "/setup", "/onboarding", "/login", "/signup", "/sales", "/approve/", "/connect/", "/auth/",
-            "/emails/")
+            "/emails/", "/ig/")
 
 
 @app.middleware("http")
@@ -178,7 +178,7 @@ async def _visitor_context(request: Request, call_next):
 
 # The forms anyone can post to, and the most each may send: a few huge bodies used to be read whole into the
 # small server's memory, and stored (security review, 3 Nov 2026)
-_PUBLIC_POSTS = ("/waitlist", "/partner/waitlist", "/voice-check", "/sample", "/approve/", "/emails/")
+_PUBLIC_POSTS = ("/waitlist", "/partner/waitlist", "/voice-check", "/sample", "/approve/", "/emails/", "/ig/")
 _PUBLIC_MAX_BYTES = 256 * 1024
 
 
@@ -664,6 +664,10 @@ def _ensure_indexes():
     problem must never stop the app from starting."""
     try:
         db.oauth_states.create_index("created_at", expireAfterSeconds=600)
+        db.ig_versions.create_index("token", unique=True)
+        db.ig_versions.create_index("pending_id")
+        db.ig_versions.create_index("created_at", expireAfterSeconds=30 * 86400)   # slides are heavy; a month is plenty
+        db.ig_connections.create_index("company_id", unique=True)
         db.run_claims.create_index("created", expireAfterSeconds=3 * 86400)
         db.li_invites.create_index("created_at", expireAfterSeconds=8 * 86400)
         db.usage.create_index("started_at", expireAfterSeconds=2 * 86400)
@@ -741,6 +745,14 @@ def startup():
         notify.sweep_expiries,
         trigger=CronTrigger(hour=13, minute=0, timezone="UTC"),
         id="notify_expiries",
+        replace_existing=True,
+    )
+    # Instagram tokens last 60 days: refresh the ones inside their last 15, every Monday (instagram.py)
+    import instagram
+    scheduler.add_job(
+        instagram.refresh_all_stale,
+        trigger=CronTrigger(day_of_week="mon", hour=4, minute=20, timezone="UTC"),
+        id="ig_refresh",
         replace_existing=True,
     )
     # Drafts kept for a later day go out at that day's post time (autonomous.release_held_posts)
@@ -2477,6 +2489,7 @@ def _clean_li_photo(data: dict) -> dict:
 
 
 TEAM_MAX_PROFILES = 200   # Sales team (admins / sales_access): sample profiles for prospects; a cap only against runaway loops
+DEFAULT_POST_DAYS = [0, 2, 4]   # a new profile posts Mon, Wed, Fri (2 Dec 2026)
 
 
 @app.post("/companies")
@@ -2519,6 +2532,12 @@ def create_company(request: CompanyRequest, x_token: str = Header(None)):
         if partner:   # save_company keeps only its own fields: the partner's tag goes on here
             db.companies.update_one({"id": company["id"]}, {"$set": {"partner_id": partner["id"]}})
             company["partner_id"] = partner["id"]
+        else:
+            # 3 posts a week, Mon/Wed/Fri, by default (2 Dec 2026, Rishav; the creator teardown: total engagement
+            # peaks at 2-4 posts a week, and a post within 24 h of the last one costs about 8%). Edit your week
+            # changes it; partner seats keep their partner's daily drafts.
+            db.companies.update_one({"id": company["id"]}, {"$set": {"post_days": DEFAULT_POST_DAYS}})
+            company["post_days"] = list(DEFAULT_POST_DAYS)
         vp = _apply_voice_posts(company["id"], request.voice_posts)
         if vp:
             company["linkedin_top_posts"] = vp["top_posts"]
@@ -2619,9 +2638,15 @@ def get_companies(x_token: str = Header(None)):
             {"$group": {"_id": "$company_id", "n": {"$sum": 1}}}])}
     except Exception:
         wcounts = {}
+    try:   # the Instagram account each profile posts to (1 Dec 2026)
+        igs = {r["company_id"]: r.get("username", "") for r in db.ig_connections.find(
+            {"company_id": {"$in": [c["id"] for c in companies]}}, {"company_id": 1, "username": 1})}
+    except Exception:
+        igs = {}
     for c in companies:
         c["photo_count"] = counts.get(c["id"], 0)
         c["work_count"] = wcounts.get(c["id"], 0)
+        c["ig_username"] = igs.get(c["id"], "")
     accounts: dict = {}
     for c in companies:
         # Which LinkedIn this profile publishes to: its own (a client's), or the user's.
@@ -2963,6 +2988,8 @@ def approve_page(token: str, request: Request):
             row = db.post_log.find_one({"pending_id": pend["id"], "status": "posted"}, {"post_urn": 1}) or {}
             if row.get("post_urn"):
                 live = _btn("View it on LinkedIn", _li_post_url(row["post_urn"]), primary=True) + " "
+            if pend.get("ig_token") and not partners.current():
+                live += _btn("Instagram version", f"/ig/{pend['ig_token']}") + " "
         return _approve_shell(title, f'<p style="color:#444;line-height:1.6;">{html_escape(msg)}</p>'
                               + (_another_box(pend, token) if status == "discarded" else "")
                               + f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{live}{_btn("Open Voyce", "/setup")}</p>')
@@ -3012,8 +3039,42 @@ def approve_page(token: str, request: Request):
                 f'<div style="margin:14px 0 0;">{_btn("Skip this post", form_action=f"/approve/{token}/skip")}</div>'
                 '<p style="font-size:12.5px;color:#6b7280;margin:18px 0 0;line-height:1.5;">Approving publishes it now to the '
                 'LinkedIn account connected to this profile. This link is just for you, so don\'t forward the email.</p>'
+                + _ig_box(pend, company)
                 + _question_box(pend, token)))
     return _approve_shell("Ready for your OK", inner)
+
+
+def _ig_box(pend: dict, company: dict) -> str:
+    """The draft's Instagram version (1 Dec 2026): the first slides and a link to its own page."""
+    tok = pend.get("ig_token") or ""
+    if not tok:
+        return ""
+    import instagram
+    import instagram_version
+    n = int(pend.get("ig_slides") or 0)
+    role = pend.get("ig_role") or "share"
+    label = instagram_version.ROLES.get(role, instagram_version.ROLES["share"])[0]
+    if role == "personal":
+        what = f"A personal post ({n} slides): a real moment from your notes, with what it taught you"
+    elif role == "reel":
+        what = "A reel script to film, with slides to post instead if you can't film today"
+    else:
+        what = f"A {n}-slide carousel" if pend.get("ig_format") == "carousel" and n > 1 else "A text card"
+    conn = instagram.public_info(company.get("id", "")) if company else {}
+    if conn.get("connected") and instagram_version.settings(company)["autopost"]:
+        how = f"It goes on Instagram (@{html_escape(conn['username'])}) too when you approve."
+    elif conn.get("connected") and instagram_version.AUTOPOST_LIVE:
+        how = "Post it from its page when you're ready."
+    else:
+        how = "Its page has the slides, the caption and the steps to post it from your phone."
+    thumbs = "".join(f'<img src="/ig/{html_escape(tok)}/{i}.jpg?w=360" alt="Instagram slide {i}" loading="lazy" '
+                     'style="height:150px;width:auto;border-radius:8px;border:1px solid #e4e7ec;flex:none;">'
+                     for i in range(1, min(n, 4) + 1))
+    return ('<div style="margin:22px 0 0;border-top:1px solid #eef1f6;padding-top:18px;">'
+            f'<p style="font-size:15px;font-weight:700;margin:0 0 4px;">Instagram today · {html_escape(label)}</p>'
+            f'<p style="font-size:13px;color:#4b5263;margin:0 0 10px;line-height:1.5;">{what}, and its caption. {how}</p>'
+            f'<div style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;">{thumbs}</div>'
+            f'{_btn("Open the Instagram version", f"/ig/{tok}")}</div>')
 
 
 def _day_label(iso: str) -> str:
@@ -3951,6 +4012,345 @@ def suggest_picture_style(company_id: str, x_token: str = Header(None)):
     if out.get("error"):
         raise HTTPException(status_code=400, detail=out["error"])
     return out
+
+
+# ── Instagram (1 Dec 2026) ────────────────────────────────────────────────────────────────────────────────────────
+# Each daily draft can carry an Instagram version (instagram_version.py), on its own page that whoever holds the link
+# can open, like the approve link. Its slides are public JPEGs because Instagram fetches them from a URL to post them.
+class InstagramSettingsRequest(BaseModel):
+    enabled: bool | None = None     # make the Instagram version of every draft
+    autopost: bool | None = None    # post it on the connected account when the LinkedIn post is approved
+    reel_lang: str | None = None    # the reel script's language: English | Hinglish | Hindi
+    per_week: int | None = None     # Instagram posts a week: 3 (default) or 5
+    offer_word: str | None = None   # the word people comment for the free thing ("" with offer_what "" clears it)
+    offer_what: str | None = None   # the free thing sent to them, e.g. "my one-page hiring checklist"
+
+
+def _owned_company(company_id: str, x_token: str) -> tuple[dict, dict]:
+    user = _require_user(x_token)
+    if partners.current() or user.get("partner_id"):   # a partner's seat: the partner runs their posting
+        raise HTTPException(status_code=403, detail="Instagram isn't part of this plan.")
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    return user, company
+
+
+def _ig_state(company: dict) -> dict:
+    import instagram
+    import instagram_version
+    return {**instagram_version.settings(company), "account": instagram.public_info(company["id"]),
+            "can_connect": instagram.configured() and instagram_version.AUTOPOST_LIVE,
+            "week": instagram_version.week_plan(company)}
+
+
+@app.get("/companies/{company_id}/instagram")
+def get_instagram(company_id: str, x_token: str = Header(None)):
+    _, company = _owned_company(company_id, x_token)
+    return _ig_state(company)
+
+
+@app.put("/companies/{company_id}/instagram")
+def set_instagram(company_id: str, request: InstagramSettingsRequest, x_token: str = Header(None)):
+    user, company = _owned_company(company_id, x_token)
+    _rate_limit(f"profile-edit:{user['id']}", 30, 3600)
+    import instagram
+    import instagram_version
+    upd = {}
+    if request.enabled is not None:
+        upd["ig_enabled"] = bool(request.enabled)
+    if request.autopost is not None:
+        if request.autopost and not (instagram_version.AUTOPOST_LIVE and instagram.connection(company_id)):
+            raise HTTPException(status_code=400, detail="Connect Instagram first.")
+        upd["ig_autopost"] = bool(request.autopost)
+    if request.per_week is not None:
+        if request.per_week not in instagram_version.PER_WEEK:
+            raise HTTPException(status_code=400, detail="Pick 3 or 5 posts a week.")
+        upd["ig_per_week"] = int(request.per_week)
+    if request.offer_word is not None or request.offer_what is not None:
+        word = re.sub(r"[^A-Za-z0-9]", "", request.offer_word or "").upper()[:20]
+        what = " ".join((request.offer_what or "").split())[:120]
+        if bool(word) != bool(what):
+            raise HTTPException(status_code=400, detail="Give both the word and what you'll send, or neither.")
+        upd["ig_offer"] = {"word": word, "what": what} if word else {}
+    if request.reel_lang is not None:
+        if request.reel_lang not in instagram_version.REEL_LANGS:
+            raise HTTPException(status_code=400, detail="Unknown language.")
+        upd["ig_reel_lang"] = request.reel_lang
+    if upd:
+        db.companies.update_one({"id": company_id}, {"$set": upd})
+    return _ig_state(get_company(company_id) or company)
+
+
+@app.post("/companies/{company_id}/instagram/make")
+def make_instagram_now(company_id: str, x_token: str = Header(None)):
+    """The Instagram version of the draft waiting for approval, made now (it is made with each draft once Instagram
+    is on; this one is for the draft already waiting when they turn it on)."""
+    user, company = _owned_company(company_id, x_token)
+    _rate_limit(f"ig-make:{user['id']}", 6, 86400)   # two Claude calls and a deck each time
+    pend = db.pending_posts.find_one({"company_id": company_id, "status": "pending"}, {"_id": 0},
+                                     sort=[("created_at", -1)])
+    if not pend:
+        raise HTTPException(status_code=404, detail="No draft is waiting for approval.")
+    if pend.get("format") == "diy_video":
+        raise HTTPException(status_code=400, detail="A video day has no Instagram version.")
+    import instagram_version
+    day = instagram_version.local_today(company)
+    role = instagram_version.role_for(company, day) or "share"
+    doc = instagram_version.make(company, pend.get("publish_text") or pend.get("post_text") or "", pend["id"],
+                                 role=role, lead=role == "share" and instagram_version.lead_day(company, day))
+    if not doc:
+        raise HTTPException(status_code=500, detail="It couldn't be made. Try again in a minute.")
+    return doc
+
+
+_IG_OAUTH_COOKIE = "ig_oauth"
+
+
+@app.post("/companies/{company_id}/instagram/connect")
+def instagram_connect(company_id: str, response: Response, x_token: str = Header(None)):
+    """Start connecting the profile's Instagram (a Business or Creator account) through Instagram Login."""
+    import instagram
+    user, company = _owned_company(company_id, x_token)
+    if not instagram.configured():
+        raise HTTPException(status_code=503, detail="Instagram isn't set up on this server yet.")
+    state, nonce = secrets.token_urlsafe(16), secrets.token_urlsafe(24)
+    li.register_state(state, {"conn": "instagram", "kind": "instagram", "owner_id": user["id"],
+                              "company_id": company_id}, nonce)
+    # The callback only accepts this state from the browser holding this cookie (as LinkedIn's connect does)
+    response.set_cookie(_IG_OAUTH_COOKIE, nonce, max_age=int(li.OAUTH_STATE_TTL.total_seconds()),
+                        httponly=True, samesite="lax", path="/auth/instagram",
+                        secure=instagram.REDIRECT_URI.startswith("https://"))
+    return {"auth_url": instagram.auth_url(state)}
+
+
+def _ig_result_page(ok: bool, title: str, detail: str) -> HTMLResponse:
+    msg = "instagram_connected" if ok else "instagram_error"
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Voyce · Instagram</title></head>
+<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;background:#f6f7f9;color:#16181d;margin:0;padding:56px 20px;text-align:center;">
+<p style="font-size:18px;font-weight:600;margin:0 0 8px;">{html_escape(title)}</p>
+<p style="font-size:15px;color:#5b6270;line-height:1.5;max-width:420px;margin:0 auto 20px;">{html_escape(detail)}</p>
+<p><a href="/setup" style="color:#24365e;font-weight:600;">Back to Voyce</a></p>
+<script>try {{ if (window.opener) {{ window.opener.postMessage("{msg}", location.origin); window.close(); }} }} catch (e) {{}}</script>
+</body></html>"""
+    resp = HTMLResponse(page)
+    resp.delete_cookie(_IG_OAUTH_COOKIE, path="/auth/instagram")
+    return resp
+
+
+@app.get("/auth/instagram/callback")
+def instagram_callback(request: Request, code: str = None, error: str = None, state: str = ""):
+    import instagram
+    if error or not code:
+        return _ig_result_page(False, "Instagram wasn't connected",
+                               "The connection was cancelled. You can close this window and try again from Voyce.")
+    target = li.consume_state(state, request.cookies.get(_IG_OAUTH_COOKIE, ""))
+    if not target or target.get("kind") != "instagram" or not target.get("company_id"):
+        return _ig_result_page(False, "This connect link has expired",
+                               "Connect links work once, for 10 minutes, in the browser that started them. "
+                               "Go back to Voyce and click Connect Instagram again.")
+    company = get_company(target["company_id"])
+    if not company or company.get("user_id") != target.get("owner_id"):
+        return _ig_result_page(False, "Instagram wasn't connected", "That profile isn't yours any more.")
+    try:
+        data = instagram.exchange_code(code)
+    except Exception as e:
+        logging.warning(f"[Instagram] connect failed for {company['id']}: {e}")
+        if "No Instagram account was shared" in str(e):
+            return _ig_result_page(False, "No Instagram account was picked",
+                                   "In the Facebook window, tick the Instagram account Voyce should post to, then finish. "
+                                   "Go back to Voyce and click Connect Instagram again.")
+        return _ig_result_page(False, "Instagram wasn't connected",
+                               "Instagram didn't let us in. It works for Instagram Business and Creator accounts. While "
+                               "Voyce's Instagram app is in review, the account also has to accept our tester invite "
+                               "first (Instagram on the web: Settings, Apps and websites, Tester invites).")
+    instagram.save_connection(company["id"], data, target.get("owner_id", ""))
+    who = f"@{data['username']}" if data.get("username") else "Your Instagram"
+    return _ig_result_page(True, f"{who} is connected",
+                           f"Voyce can now post {company.get('name', 'this profile')}'s Instagram version there. "
+                           "You can close this window.")
+
+
+@app.delete("/companies/{company_id}/instagram/connection")
+def instagram_disconnect(company_id: str, x_token: str = Header(None)):
+    import instagram
+    _, company = _owned_company(company_id, x_token)
+    instagram.disconnect(company_id)
+    db.companies.update_one({"id": company_id}, {"$set": {"ig_autopost": False}})
+    return _ig_state(get_company(company_id) or company)
+
+
+def _ig_doc(token: str) -> dict:
+    import instagram_version
+    doc = instagram_version.by_token(token)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Not found")
+    return doc
+
+
+@app.get("/ig/{token}/instagram.zip")
+def ig_zip(token: str):
+    import instagram_version
+    doc = _ig_doc(token)
+    return Response(instagram_version.zip_bytes(doc), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="instagram-version.zip"',
+                             "Cache-Control": "private, max-age=600"})
+
+
+@app.get("/ig/{token}/{n}.jpg")
+def ig_slide(token: str, n: int, w: int = 0):
+    """One slide as a JPEG. Instagram fetches these to post them, so they are public to whoever has the link.
+    w: a smaller copy for the previews."""
+    import instagram_version
+    data = instagram_version.slide_jpeg(_ig_doc(token), n)
+    if not data:
+        raise HTTPException(status_code=404, detail="Not found")
+    if 100 <= w < 1080:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        im.thumbnail((w, int(w * 1.25)))
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=80)
+        data = buf.getvalue()
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.post("/ig/{token}/post")
+def ig_post(token: str):
+    """Post it on the profile's connected Instagram now (off the request: Instagram reads each picture first)."""
+    import instagram
+    import instagram_version
+    doc = _ig_doc(token)
+    if instagram_version.AUTOPOST_LIVE and instagram.connection(doc["company_id"]) and doc.get("status") in ("draft", "failed"):
+        instagram_version.publish_later(token)
+    return RedirectResponse(f"/ig/{token}?posting=1", status_code=303)
+
+
+@app.get("/ig/{token}")
+def ig_page(token: str, posting: str = ""):
+    """The Instagram post's own page: the day's job, the slides to save, the caption to copy, the steps to post it by
+    hand (with a trending song), the reel script, and a Post button once posting for them is live and connected."""
+    import instagram
+    import instagram_version
+    doc = instagram_version.by_token(token)
+    if not doc:
+        return _approve_shell("This link isn't valid", '<p style="color:#444;line-height:1.6;">It may be from an old '
+                              'email: Instagram posts are kept for a month.</p>'
+                              f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup")}</p>')
+    company = get_company(doc["company_id"]) or {}
+    conn = instagram.public_info(doc["company_id"])
+    live = instagram_version.AUTOPOST_LIVE
+    n = len(doc.get("slides") or [])
+    t = html_escape(token)
+    role = doc.get("role") or "share"
+    label, why = instagram_version.ROLES.get(role, instagram_version.ROLES["share"])
+    what = (f"Personal post · {n} slides" if role == "personal" else
+            f"Carousel · {n} slides" if doc.get("format") == "carousel" and n > 1 else "Text card")
+    slides = "".join(f'<a href="/ig/{t}/{i}.jpg" download="slide-{i:02d}.jpg" style="flex:none;">'
+                     f'<img src="/ig/{t}/{i}.jpg?w=540" alt="Slide {i}" style="height:280px;width:auto;border-radius:10px;'
+                     'border:1px solid #e4e7ec;display:block;"></a>' for i in range(1, n + 1))
+    caption = instagram_version.full_text(doc)
+    reel = doc.get("reel") or {}
+    status = doc.get("status", "draft")
+    box = ("white-space:pre-wrap;font-size:14.5px;line-height:1.6;color:#1d2027;border:1px solid #eef1f6;"
+           "border-radius:12px;padding:14px 16px;margin:8px 0 0;background:#fbfcfe;")
+    copy_js = ("navigator.clipboard.writeText(document.getElementById(this.dataset.src).innerText)"
+               ".then(()=>{this.textContent='Copied'})")
+    h2 = 'font-size:15px;font-weight:700;margin:26px 0 2px;'
+    small = 'font-size:13px;color:#6b7280;margin:0;line-height:1.5;'
+
+    def copy_btn(src: str, label_: str) -> str:
+        return (f'<button type="button" data-src="{src}" onclick="{html_escape(copy_js)}" style="font:inherit;'
+                'font-size:13.5px;font-weight:600;padding:8px 14px;border-radius:10px;border:1px solid #d3d8e0;'
+                f'background:#fff;color:#24365e;cursor:pointer;">{label_}</button>')
+
+    def steps(items: list) -> str:
+        lis = "".join(f'<li style="margin:0 0 8px;">{x}</li>' for x in items)
+        return (f'<ol style="margin:8px 0 0;padding-left:20px;font-size:14px;line-height:1.55;color:#1d2027;">{lis}</ol>')
+
+    if status == "posted":
+        post = (f'<p style="margin:18px 0 0;">{_btn("View it on Instagram", doc["permalink"], primary=True)}</p>'
+                if doc.get("permalink") else
+                '<p style="color:#15803d;font-weight:600;margin:18px 0 0;">Posted on Instagram.</p>')
+    elif live and (status == "publishing" or posting):
+        post = ('<p style="color:#4b5263;margin:18px 0 0;line-height:1.5;">Posting to Instagram. It reads each slide '
+                'first, so this takes a minute or two. Refresh this page to see it.</p>')
+    elif live and conn.get("connected"):
+        err = (f'<p style="color:#b91c1c;font-size:13px;margin:18px 0 0;line-height:1.5;">The last try failed: '
+               f'{html_escape(doc.get("error") or "")}</p>' if status == "failed" else "")
+        post = err + (f'<div style="margin:18px 0 0;">'
+                      f'{_btn("Post to Instagram (@" + conn["username"] + ")", primary=True, form_action=f"/ig/{token}/post")}'
+                      '</div>')
+    else:
+        post = ""
+
+    word = re.search(r"Comment ([A-Z0-9]+) and I'll send you (.+?)\.?$", doc.get("caption") or "", re.M)
+    post_steps = [
+        '<b>Save the slides.</b> Tap "Download all", or on your phone press and hold each slide.',
+        '<b>In Instagram,</b> tap +, then Post, and pick the slides in order.',
+        '<b>Tap "Add music"</b> and pick a song from the Trending list. Music helps photo posts reach more people.',
+        '<b>Paste the caption</b> (Copy it below), then Share.',
+        '<i>Optional:</i> share it to your Story for your followers. It won\'t add reach, so skip it on a busy day.',
+    ]
+    people = [p for p in (doc.get("tag") or []) if p]
+    if people:   # 2 Dec 2026: top photo carousels were 68% tagged and 46% collabs; collab reels got 1.36x views
+        names = html_escape(", ".join(people))
+        post_steps.insert(3, f'<b>Tag {names}.</b> Before sharing, tap "Tag people" and add them, then "Invite '
+                             f'collaborator" for {html_escape(people[0])}: the post then shows on their profile too.')
+    else:
+        post_steps.insert(4, '<i>If a client or partner is in it:</i> tap "Tag people", then "Invite collaborator", '
+                             'so it shows on their profile too.')
+    if word:
+        post_steps.insert(4, f'<b>When people comment {html_escape(word.group(1))},</b> send them '
+                             f'{html_escape(word.group(2))} in a DM the same day.')
+    slides_html = (f'<div style="display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px;margin:14px 0 4px;">{slides}</div>'
+                   f'<p style="margin:0;">{_btn("Download all (zip)", f"/ig/{token}/instagram.zip")}</p>')
+    caption_html = (f'<p style="{h2}">Caption</p>'
+                    f'<div id="ig-caption" style="{box}">{html_escape(caption)}</div>'
+                    f'<div style="margin:8px 0 0;">{copy_btn("ig-caption", "Copy the caption")}</div>')
+
+    def reel_block(title: str) -> str:
+        if not reel.get("hook"):
+            return ""
+        pair = bool(reel.get("pair"))
+        beats = "".join(f'<li style="margin:0 0 8px;">{"<b>You ask:</b> " if pair else ""}{html_escape(b["say"])}'
+                        + (f'<br><span style="color:#6b7280;font-size:13px;">On screen: {html_escape(b["on_screen"])}</span>'
+                           if b.get("on_screen") else "") + '</li>' for b in reel.get("beats") or [])
+        how = ("with a client or colleague: you ask the 3 questions, they answer in their own words."
+               if pair else "talking to the camera.")
+        return (f'<p style="{h2}">{title}</p>'
+                f'<p style="{small}">About {int(reel.get("seconds") or 25)} seconds, {how} '
+                f'{html_escape(reel.get("film") or "")}</p>'
+                f'<div id="ig-reel" style="{box}white-space:normal;">'
+                f'<p style="margin:0 0 10px;"><b>First 3 seconds:</b> {html_escape(reel["hook"])}</p>'
+                f'<ol style="margin:0 0 10px;padding-left:20px;">{beats}</ol>'
+                f'<p style="margin:0 0 6px;"><b>Close:</b> {html_escape(reel.get("close") or "")}</p>'
+                f'<p style="margin:0;"><b>Cover text:</b> {html_escape(reel.get("cover_text") or "")}</p></div>'
+                f'<div style="margin:8px 0 0;">{copy_btn("ig-reel", "Copy the script")}</div>')
+
+    head = (f'<p style="font-size:13.5px;color:#6b7280;margin:0;">{html_escape(company.get("name") or "")} · {what}</p>'
+            f'<p style="font-size:20px;font-weight:700;margin:8px 0 0;">Today\'s job: {html_escape(label)}</p>'
+            f'<p style="font-size:13.5px;color:#3f4554;margin:6px 0 0;line-height:1.5;">{html_escape(why)}</p>'
+            + ('<p style="font-size:13px;color:#6b7280;margin:8px 0 0;line-height:1.5;">These photos come from your '
+               'Voyce photo library. If you have photos from this exact moment, post those instead: they work '
+               'best.</p>' if role == "personal" else ""))
+    if role == "reel" and reel.get("hook"):
+        reel_steps = steps([
+            '<b>Film it</b> in the Instagram app (+, then Reel) or with your phone camera, one take per beat.',
+            '<b>Add the on-screen text</b> from the script, and a song from Trending kept quiet under your voice.',
+            '<b>Paste the caption</b> (Copy it below), put the cover text on the cover, then Share.',
+        ])
+        title = "Film this reel with a client or colleague" if reel.get("pair") else "Film this reel"
+        inner = (head + reel_block(title) + f'<p style="{h2}">How to post it</p>' + reel_steps
+                 + caption_html
+                 + f'<p style="{h2}">Can\'t film today? Post these slides instead</p>' + slides_html
+                 + steps(post_steps[:3] + ['<b>Paste the same caption</b>, then Share.']) + post)
+    else:
+        inner = (head + slides_html + f'<p style="{h2}">How to post it</p>' + steps(post_steps) + caption_html + post
+                 + reel_block("Optional: film it as a reel"))
+    return _approve_shell("Instagram post", inner)
 
 
 class SchedulePlanRequest(BaseModel):

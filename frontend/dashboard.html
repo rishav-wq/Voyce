@@ -241,6 +241,7 @@
     .kn-t { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: #16181d; }
     .kn-st { font-size: 10.5px; font-weight: 700; border-radius: 6px; padding: 1px 7px; white-space: nowrap; }
     .kn-st.ok { background: #e6f4ea; color: #057642; } .kn-st.no { background: #fdeee2; color: #8a3b12; }
+    .kn-tile:not(.gap) .kn-st.no { background: #eef0f3; color: #4b5263; }   /* "Off" on an optional feature */
     .kn-b { font-size: 12.5px; color: #5b6270; line-height: 1.45; overflow-wrap: anywhere; }
     .kn-b em { color: #3f4554; }
     .kn-chips { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -963,11 +964,13 @@
     <div class="activity-section" id="analytics-section" style="display:none;">
       <div class="section-head">
         <h2>Post Analytics</h2>
-        <a class="nav-link" id="analytics-refresh-btn" onclick="refreshAnalytics()">Refresh from LinkedIn</a>
+        <!-- 2 Dec 2026: hidden. The refresh needs a LinkedIn permission Voyce doesn't have (r_member_social),
+             so it never returned a number: 0 of 59 published posts had engagement. -->
+        <a class="nav-link" id="analytics-refresh-btn" onclick="refreshAnalytics()" style="display:none;">Refresh from LinkedIn</a>
       </div>
       <div id="analytics-empty" class="empty-state" style="display:none;">
         <div class="empty-icon">📊</div>
-        <p>Likes, comments and reposts appear here after you publish to LinkedIn.<br>Connect LinkedIn and post from Create to start tracking engagement.</p>
+        <p>Your published posts and how often you post show up here.<br>LinkedIn doesn't share likes, comments or views with apps like Voyce yet, so each post's numbers are on LinkedIn: open the post and tap "View analytics".</p>
         <a class="nav-link" href="/tool" style="font-weight:600;">Go to Create →</a>
       </div>
 
@@ -980,10 +983,10 @@
            per post, which read as real engagement of exactly one. -->
       <div class="an-nodata" id="an-nodata" style="display:none;">
         <div>
-          <strong>No engagement figures yet.</strong>
-          Voyce knows what it published and when, but likes, comments and reposts live on LinkedIn.
+          <strong>Likes and views stay on LinkedIn for now.</strong>
+          LinkedIn doesn't share them with apps like Voyce yet. Voyce shows what it published and when; to see a
+          post's numbers, open it on LinkedIn and tap "View analytics".
         </div>
-        <button class="act-btn" onclick="refreshAnalytics()">↻ Refresh from LinkedIn</button>
       </div>
 
       <div class="an-chart-card" id="analytics-grid">
@@ -1423,6 +1426,8 @@
       if (e.origin !== location.origin) return;   // only our own callback page may report this
       if (e.data === "linkedin_connected") { if (window.vTrack) vTrack("linkedin_connected", { page: "settings" }); liConnected=true; updateLiBanner(true); toast("LinkedIn connected!", "success"); checkLinkedIn(); }
       else if (e.data === "linkedin_error") toast("LinkedIn connection failed.", "error");
+      else if (e.data === "instagram_connected") { toast("Instagram connected!", "success"); loadProfiles(); }
+      else if (e.data === "instagram_error") toast("Instagram wasn't connected.", "error");
     });
 
     // ── LinkedIn ──────────────────────────────────────────────────────────────
@@ -2216,7 +2221,7 @@
       const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
       const cut = (s, n) => _escHtml(String(s || "").slice(0, n)) + (String(s || "").length > n ? "…" : "");
       const btn = (label, js, primary) => `<button type="button" class="act-btn${primary ? " primary" : ""}" onclick="${js}">${label}</button>`;
-      const tile = (title, ok, body, acts, label) => `<div class="kn-tile${ok || label === "Default" ? "" : " gap"}"><div class="kn-t"><span>${title}</span>
+      const tile = (title, ok, body, acts, label) => `<div class="kn-tile${ok || label === "Default" || label === "Off" ? "" : " gap"}"><div class="kn-t"><span>${title}</span>
           <span class="kn-st ${ok ? "ok" : "no"}">${label || (ok ? "✓ In use" : "Not yet")}</span></div>
           <div class="kn-b">${body}</div>${acts ? `<div class="kn-act">${acts}</div>` : ""}</div>`;
       const style = String((raw.linkedin_analysis || {}).writing_style || "");
@@ -2275,6 +2280,39 @@
                   <option value="words" ${raw.card_prefer === "words" ? "selected" : ""}>My line and my photo, no grids</option>
                 </select></label>`,
              pstyle ? "✓ Set" : "Not yet"),
+        // Instagram (1 Dec 2026): 3 or 5 Instagram posts a week, each with one job (share, personal, reel), waiting on
+        // Today with the steps to post by hand. Connect and posting for them stay hidden until Meta's setup is live
+        // (window.IG_LIVE). Not on a partner's seat: the partner runs their posting.
+        ...(window.PARTNER ? [] : [tile("Instagram", !!raw.ig_enabled, raw.ig_enabled
+             ? `${_igWeekLine(raw)}
+                <div style="margin-top:6px;color:#6d7482;">Each one waits on Today and the approve page with its slides, caption and the steps to post it from your phone.</div>
+                ${raw.ig_username && window.IG_LIVE ? `<div style="margin-top:6px;">Connected: <b>@${_escHtml(raw.ig_username)}</b></div>
+                  <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:#3b4350;">
+                    <input type="checkbox" ${raw.ig_autopost ? "checked" : ""} onchange="saveInstagram('${id}', {autopost: this.checked}, this)"> Post it on Instagram when I approve the LinkedIn post</label>` : ""}
+                <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12.5px;color:#3b4350;">Posts a week
+                  <select onchange="saveInstagram('${id}', {per_week: +this.value}, this)" style="font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid #d5dae3;border-radius:6px;">
+                    <option value="3" ${(raw.ig_per_week || 3) === 3 ? "selected" : ""}>3 (recommended)</option>
+                    <option value="5" ${raw.ig_per_week === 5 ? "selected" : ""}>5</option>
+                  </select></label>
+                <label style="display:flex;align-items:center;gap:6px;margin-top:6px;font-size:12.5px;color:#3b4350;">Reel script in
+                  <select onchange="saveInstagram('${id}', {reel_lang: this.value}, this)" style="font:inherit;font-size:12.5px;padding:3px 6px;border:1px solid #d5dae3;border-radius:6px;">
+                    ${["English", "Hinglish", "Hindi"].map(l => `<option ${(raw.ig_reel_lang || "English") === l ? "selected" : ""}>${l}</option>`).join("")}
+                  </select></label>
+                <div style="margin-top:8px;font-size:12.5px;color:#3b4350;">Free thing to offer, once a week <span style="color:#8a909c;">(optional)</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                    <input id="ig-word-${id}" maxlength="20" placeholder="Word, e.g. PLAN" value="${_escHtml((raw.ig_offer || {}).word || "")}" style="font:inherit;font-size:12.5px;width:110px;padding:4px 7px;border:1px solid #d5dae3;border-radius:6px;">
+                    <input id="ig-what-${id}" maxlength="120" placeholder="What you'll send, e.g. my one-page hiring checklist" value="${_escHtml((raw.ig_offer || {}).what || "")}" style="font:inherit;font-size:12.5px;flex:1;min-width:180px;padding:4px 7px;border:1px solid #d5dae3;border-radius:6px;">
+                    <button type="button" class="act-btn" onclick="saveIgOffer('${id}', this)">Save</button>
+                  </div>
+                  <div style="color:#8a909c;margin-top:3px;line-height:1.45;">The first post of the week then ends with "Comment ${_escHtml((raw.ig_offer || {}).word || "WORD")} and I'll send you…". Leave it empty if you have nothing ready to send: then every post asks people to send it to a friend.</div>
+                </div>`
+             : "Off. Voyce can make 3 Instagram posts a week from your ideas and your own moments: a post people share, a personal one, and a reel script to film, each with the steps to post it.",
+             raw.ig_enabled
+             ? (raw.ig_username && window.IG_LIVE ? btn("Disconnect", `disconnectInstagram('${id}', this)`)
+                : window.IG_LIVE ? btn("Connect Instagram", `connectInstagram('${id}', this)`, true) : "")
+               + btn("Make today's now", `makeInstagramNow('${id}', this)`) + btn("Turn off", `saveInstagram('${id}', {enabled: false}, this)`)
+             : btn("Turn on", `saveInstagram('${id}', {enabled: true}, this)`, true),
+             raw.ig_enabled ? (raw.ig_username && window.IG_LIVE ? "✓ Connected" : "✓ On") : "Off")]),
       ];
       return `<section class="knows" aria-label="What Voyce knows about ${_escHtml(raw.name || "")}">
         <div class="kn-head"><div><h3>What Voyce knows about ${first}</h3><p>Every post is built from this. The more it knows, the less it guesses.</p></div>
@@ -2337,6 +2375,71 @@
       if (!r.ok) { toast(d.detail || "Couldn't save that.", "warn"); return; }
       (currentProfiles || []).forEach(p => { if (p.id === id) p.card_prefer = d.card_prefer; });
       toast(d.card_prefer === "words" ? "Saved. Cards carry your line and your photo; grids only for your own method or numbers." : "Saved. Voyce picks the card that fits each post.", "success");
+    }
+    // Instagram (1 Dec 2026)
+    const _IG_JOBS = { share: "Get it shared", personal: "Build trust", reel: "Reach new people" };
+    function _igWeekLine(raw) {
+      // the same rule as instagram_version.ig_days: spread over the posting days, weekdays for an every-day profile
+      const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const n = raw.ig_per_week === 5 ? 5 : 3;
+      let days = [...new Set((raw.post_days || []).map(Number).filter(d => d >= 0 && d <= 6))].sort((a, b) => a - b);
+      if (!days.length) days = [0, 1, 2, 3, 4, 5, 6];
+      if (days.length === 7) days = [0, 1, 2, 3, 4];
+      if (days.length > n) days = Array.from({ length: n }, (_, i) => days[Math.floor(i * (days.length - 1) / (n - 1))]);
+      const order = n === 5 ? ["share", "personal", "share", "reel", "share"] : ["share", "personal", "reel"];
+      return `<b>${days.length} Instagram post${days.length === 1 ? "" : "s"} a week, each with one job:</b> ` +
+        days.map((d, i) => `${names[d]}: ${_IG_JOBS[order[i] || "share"]}`).join(" · ") + ".";
+    }
+    function _igRefresh(id, d) {
+      (currentProfiles || []).forEach(p => { if (p.id === id) Object.assign(p, {
+        ig_enabled: d.enabled, ig_autopost: d.autopost, ig_reel_lang: d.reel_lang, ig_username: (d.account || {}).username || "",
+        ig_per_week: d.per_week, ig_offer: { word: d.offer_word || "", what: d.offer_what || "" } }); });
+      renderProfiles(currentProfiles);
+    }
+    function saveIgOffer(id, el) {
+      const word = (document.getElementById(`ig-word-${id}`) || {}).value || "";
+      const what = (document.getElementById(`ig-what-${id}`) || {}).value || "";
+      saveInstagram(id, { offer_word: word.trim(), offer_what: what.trim() }, el);
+    }
+    async function saveInstagram(id, change, el) {
+      if (el) el.disabled = true;
+      try {
+        const r = await fetch(`/companies/${id}/instagram`, { method: "PUT", headers: ah(), body: JSON.stringify(change) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "Couldn't save that.", "warn"); if (el) el.disabled = false; return; }
+        _igRefresh(id, d);
+        if ("enabled" in change) toast(change.enabled ? "On. Your next Instagram day comes with its post, on Today." : "Instagram is off.", "success");
+        else if ("per_week" in change) toast(`${change.per_week} Instagram posts a week.`, "success");
+        else if ("offer_word" in change) toast(change.offer_word ? "Saved. The first post of the week offers it." : "Removed. Posts ask people to send them on.", "success");
+        else if ("autopost" in change) toast(change.autopost ? "It posts on Instagram when you approve." : "You'll post it on Instagram yourself.", "success");
+        else toast("Saved.", "success");
+      } catch (_) { toast("Couldn't save that.", "warn"); if (el) el.disabled = false; }
+    }
+    async function connectInstagram(id, el) {
+      const r = await fetch(`/companies/${id}/instagram/connect`, { method: "POST", headers: ah() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.auth_url) { toast(d.detail || "Couldn't start connecting Instagram.", "warn"); return; }
+      window._igConnecting = id;
+      const w = window.open(d.auth_url, "ig_connect", "width=560,height=720");
+      if (!w) location.href = d.auth_url;
+    }
+    async function disconnectInstagram(id, el) {
+      if (!confirm("Disconnect this Instagram account? Voyce stops posting there; drafts still get their Instagram version.")) return;
+      const r = await fetch(`/companies/${id}/instagram/connection`, { method: "DELETE", headers: ah() });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.detail || "Couldn't disconnect.", "warn"); return; }
+      _igRefresh(id, d); toast("Instagram disconnected.", "success");
+    }
+    async function makeInstagramNow(id, el) {
+      if (el) { el.disabled = true; el.dataset.label = el.textContent; el.textContent = "Making it… (about a minute)"; }
+      try {
+        const r = await fetch(`/companies/${id}/instagram/make`, { method: "POST", headers: ah() });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "It couldn't be made.", "warn"); return; }
+        toast("Ready. It's on Today and the approve page too.", "success");
+        window.open(`/ig/${encodeURIComponent(d.token)}`, "_blank");
+      } catch (_) { toast("It couldn't be made.", "warn"); }
+      finally { if (el) { el.disabled = false; el.textContent = el.dataset.label || "Make today's now"; } }
     }
     async function suggestPictureStyle(id, btn) {
       if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Looking at your posts…"; }
@@ -2868,6 +2971,11 @@
           <div style="font-size:11.5px;color:#7a8190;margin:-6px 0 12px;line-height:1.5;">Based on:
             ${srcs.map(s => `<a href="${_escHtml(s.url)}" target="_blank" rel="noopener" style="color:#24365e;">${_escHtml(s.title || s.url)}</a>`).join(" · ")}
           </div>` : "";
+        const igLine = p.ig_token ? `
+          <div style="font-size:12.5px;color:#3f4554;margin:-4px 0 12px;line-height:1.5;padding:8px 10px;border:1px solid #e6e9ef;border-radius:8px;background:#fbfcfe;">
+            <b>Instagram today · ${_IG_JOBS[p.ig_role || "share"] || "Get it shared"}:</b> ${p.ig_role === "personal" ? "a personal post from one of your moments" : p.ig_role === "reel" ? "a reel script to film, with slides if you can't" : p.ig_format === "carousel" && p.ig_slides > 1 ? `a ${p.ig_slides}-slide carousel` : "a text card"}, its caption and the steps to post it.
+            <a href="/ig/${encodeURIComponent(p.ig_token)}" target="_blank" rel="noopener" style="color:#24365e;font-weight:600;">Open it</a>
+          </div>` : "";
         const diyBlock = isDiy ? `
           <div style="border:1px dashed #d9cfa8;border-radius:8px;padding:10px 12px;margin-bottom:12px;background:#fffef9;">
             <div style="font-size:11.5px;font-weight:600;color:#5b6270;margin-bottom:6px;">🎬 Your video-generation prompt <span style="font-weight:400;color:#98a0ae;">— paste into your AI video tool (Sora, Veo, Runway…), or Claude for a storyboard</span></div>
@@ -2908,6 +3016,7 @@
                oninput="markPendingEdited('${p.id}')">${_escHtml(p.post_text)}</div>
           <div id="edit-hint-${p.id}" style="font-size:11.5px;color:#98a0ae;margin-bottom:10px;">Click the text to edit it. Your version is what gets posted.</div>
           ${srcLine}
+          ${igLine}
           ${diyBlock}
           <div class="pend-actions">${actions}</div>
           ${isDiy ? "" : _styleRow(p)}
@@ -3471,7 +3580,7 @@
           title: (items) => posts[items[0].dataIndex].company_name + " — " + posts[items[0].dataIndex].post_type,
           afterBody: (items) => {
             const p = posts[items[0].dataIndex];
-            if (!p.engagement) return ["No engagement data yet — click Refresh from LinkedIn"];
+            if (!p.engagement) return ["Likes and views are on LinkedIn: open the post, tap View analytics"];
             const e = p.engagement;
             return [`Likes: ${e.likes}  Comments: ${e.comments}  Reposts: ${e.reposts}`];
           },
@@ -3565,7 +3674,7 @@
         ["Published", posts.length,
          `${carousels} carousel${carousels === 1 ? "" : "s"} · ${posts.length - carousels} text`],
         ["Engagement", hasAny ? total.toLocaleString() : "—",
-         hasAny ? "likes, comments and reposts" : "not fetched from LinkedIn yet"],
+         hasAny ? "likes, comments and reposts" : "on LinkedIn: View analytics"],
         ["Avg per post", avg === null ? "—" : avg,
          scored.length ? `across ${scored.length} measured post${scored.length === 1 ? "" : "s"}` : "refresh to measure"],
         ["Best post", best ? best.e : "—",

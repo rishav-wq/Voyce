@@ -1213,6 +1213,9 @@ STEP 2, format, from post_shape (follow this table; a picked format the table do
 - argument → "concept".
 - moment → "your_photo" when the request says the author has photos, else "note_card" (never an AI photo of
   a person: in the 22 Nov 2026 image audit stock-like photos were the weakest picture of all).
+- claim and argument → "your_photo" too when the request says the author has 4 or more photos (2 Dec 2026, 60
+  creators each against their own usual post: a real photo of the author 1.18-1.30x, a plain text card about 1.0x,
+  AI concept pictures about 1.04x); with fewer photos, as above.
 When a post fits two shapes, take the one its middle is built on (a post that lists four controls is
 a list, even if it opens with a claim).
 THE AUTHOR'S OWN METHOD: when the post names the author's own method or framework with named parts ("five words sit
@@ -2601,12 +2604,14 @@ def generate_ai_image_post(raw_text: str, company: dict = None, force_format: st
     explicitly instead of letting the model pick. has_photos: whether the author has uploaded photos
     of themselves (looked up when not given), so "your_photo" is only chosen when one can be drawn."""
     from generator import _strip_markdown, drop_author_furniture
+    n_photos = 0
+    try:
+        import author_photos
+        n_photos = author_photos.count((company or {}).get("id", "")) if (company or {}).get("id") else 0
+    except Exception:
+        n_photos = 0
     if has_photos is None:
-        try:
-            import author_photos
-            has_photos = author_photos.count((company or {}).get("id", "")) > 0
-        except Exception:
-            has_photos = False
+        has_photos = n_photos > 0
     voice_section = ""
     if company:
         from generator import _build_voice_block
@@ -2637,7 +2642,7 @@ If the connection needs a caption to make sense, discard the concept and pick a 
 
 Also return "key_line": the single most quotable line from the post itself (max 12 words,
 verbatim or lightly trimmed) — punchy enough to stand alone on a typographic card.
-AUTHOR HAS PHOTOS OF THEMSELVES: {"yes" if has_photos else "no (never pick your_photo)"}
+AUTHOR HAS PHOTOS OF THEMSELVES: {(f"yes, {n_photos}" if n_photos else "yes") if has_photos else "no (never pick your_photo)"}
 {f'''
 REQUIRED FORMAT: "{force_format}" — the user chose this format explicitly. Design for exactly
 this format and set "format" to this value.''' if force_format in _IMAGE_FORMATS else ""}
@@ -3039,7 +3044,17 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
     concept = (content.get("image_concept") or "").strip()
     fmt = (content.get("format") or "scene").strip().lower()
 
-    if CARD_FAMILY_EDITORIAL and not content.get("forced"):
+    # Their own photo goes out clean, full frame, no tint and no line (2 Dec 2026: the editorial system drew every
+    # picture, so a "your_photo" pick became a tinted photo card with a headline and no clean photo went out in
+    # November; photos with text on them scored below clean photos in every study we ran).
+    own_photo = fmt == "your_photo" and photo is not False and not YOUR_PHOTO_LINE
+    if own_photo and photo is None:
+        try:
+            import author_photos
+            own_photo = author_photos.count((company or {}).get("id", "")) > 0
+        except Exception:
+            own_photo = False
+    if CARD_FAMILY_EDITORIAL and not content.get("forced") and not own_photo:
         # one design system per author (editorial.py); the chain below only for the shapes it leaves alone
         try:
             import editorial
@@ -3901,7 +3916,8 @@ _SLIDE_CONSTRAINTS = """Slide constraints (follow exactly):
 Aim for 9-12 total slides. Build it as a contrast (what most do vs what works) whenever the content allows."""
 
 
-def generate_carousel_from_text(raw_text: str, company: dict = None) -> dict:
+def generate_carousel_from_text(raw_text: str, company: dict = None, extra: str = "") -> dict:
+    """extra: more instructions for the deck (the Instagram version's, 1 Dec 2026)."""
     voice_section = ""
     if company:
         from generator import _build_voice_block
@@ -3916,6 +3932,7 @@ def generate_carousel_from_text(raw_text: str, company: dict = None) -> dict:
 Build the carousel around the single most surprising or useful insight in the content.
 
 {_SLIDE_CONSTRAINTS}
+{extra}
 
 Return ONLY valid JSON in this shape:
 {_CAROUSEL_SCHEMA}"""

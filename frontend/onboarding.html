@@ -183,10 +183,10 @@
         <p class="ob-sub">That's the whole loop: Voyce writes from the news in your niche, you OK it, it posts.</p>
         <a class="submit-btn" id="ob-view-link" href="#" target="_blank" rel="noopener" style="display:block;text-decoration:none;">View it on LinkedIn ↗</a>
         <div class="ob-row">
-          <a href="#" id="ob-arm" onclick="armDaily(event)">Email me a draft every morning</a>
+          <a href="#" id="ob-arm" onclick="armDaily(event)">Email me drafts Mon, Wed and Fri</a>
           <a href="/setup">Go to Voyce</a>
         </div>
-        <p class="ob-note" id="ob-done-note">Daily posting writes one post a day at your time and emails it to you to approve. Nothing posts until you tap Approve.</p>
+        <p class="ob-note" id="ob-done-note">Voyce writes a post on Monday, Wednesday and Friday at your time and emails it to you to approve. Three a week is where posts do best. Nothing posts until you tap Approve.</p>
       </div>
 
     </div>
@@ -431,10 +431,10 @@
         if (r.status === 402 || r.status === 403) { _armNeedsPro(a, note); return; }
         if (!r.ok) throw new Error("toggle failed");
         if (window.vTrack) vTrack("daily_posting_armed_onboarding");
-        if (a) a.textContent = "On ✓ — your first draft comes tomorrow morning";
-        if (note) note.textContent = "Each morning Voyce emails you one draft. Approve it, change it, or skip it. The days and the time are in Settings.";
+        if (a) a.textContent = "On ✓ — your first draft comes on the next Mon, Wed or Fri";
+        if (note) note.textContent = "On Monday, Wednesday and Friday Voyce emails you one draft. Approve it, change it, or skip it. The days and the time are in Settings.";
       } catch (_) {
-        if (a) { a.textContent = "Email me a draft every morning"; a.style.pointerEvents = ""; }
+        if (a) { a.textContent = "Email me drafts Mon, Wed and Fri"; a.style.pointerEvents = ""; }
         window.location.href = "/setup#profiles";
       }
     }
