@@ -1154,9 +1154,19 @@ def job_for_day(company: dict, day) -> str:
 
 
 def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> str:
-    """A type that does the job, walked week by week so the same day doesn't repeat one type."""
+    """A type that does the job, walked week by week so the same day doesn't repeat one type. Trust with this
+    week's moment and proof with a work note name the type the run will write, so the week strip shows it."""
     if job in ("trust", "proof") and not has_story_material(company):
         job = "authority"
+    if job == "proof":
+        return "lesson_learned" if _proof_note(company) else "how_to"
+    if job == "trust":
+        try:
+            import capture
+            if capture.fresh_moment(company):
+                return "personal_story"
+        except Exception:
+            pass
     pool = list(JOB_TYPES.get(job, ()))
     if rotation:
         allowed = set(rotation.values()) | set(PERSONAL_PROMPTS)
