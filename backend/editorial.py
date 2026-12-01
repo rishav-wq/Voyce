@@ -403,11 +403,9 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
         return "photo"
     if shape == "claim" and OBJECT_QUOTES and last != "object":
         return "object"         # the claim's line on a real object, the quote card next time
-    head = _headline(content)
-    two_part = bool(re.search(r"[.:;,!?]\s+\S", head)) and len(head.split()) >= 6
-    if not two_part:
-        return "quote"          # the poster needs a big phrase and a rest; a one-line claim reads best as a quote
-    return "poster" if last == "quote" else "quote"
+    # The line on the author's quote card. No poster in Auto any more (2 Dec 2026 growth plan: posters and text on a
+    # colour background lost in every study, -26% to -28% in MagicPost's 88,550 posts); asked for by name it still draws.
+    return "quote"
 
 
 # ── layouts ───────────────────────────────────────────────────────────────────────────────────────

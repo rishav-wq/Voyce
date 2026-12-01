@@ -87,6 +87,29 @@ function getUser()  { try { return JSON.parse(localStorage.getItem("cm_user") ||
 function authHeaders(extra) { return { "Content-Type": "application/json", "x-token": getToken(), ...(extra||{}) }; }
 
 let activeType = "text";
+// The free first week (2 Dec 2026): Today's "Write it" opens Write as /tool?job=trust|authority|proof with that
+// post's brief filled in (the person sees it and can change it) and an example of what to type.
+const _STARTER_BRIEFS = {
+  trust: ["Build trust: tell one real moment from my work as it happened, then what it taught me. No advice list, no pitch.",
+          "e.g. Last Thursday a new manager told me nobody had ever shown her how to give feedback…"],
+  authority: ["Show what I know: my own position on my field, said plainly, with one specific example. No pitch.",
+              "e.g. why most training days are forgotten by Monday…"],
+  proof: ["Prove it works: one real result, or how I actually do the work, as it happened. End on the lesson. No hard sell.",
+          "e.g. how we helped a client cut hiring time from 60 days to 25…"],
+};
+let _starterJob = "";
+document.addEventListener("DOMContentLoaded", () => {
+  try {
+    const job = new URLSearchParams(location.search).get("job") || "";
+    if (!_STARTER_BRIEFS[job]) return;
+    _starterJob = job;
+    toggleBrief(true);
+    const b = document.getElementById("brief-input"), ta = document.getElementById("content-input");
+    if (b) b.value = _STARTER_BRIEFS[job][0];
+    if (ta) { ta.placeholder = _STARTER_BRIEFS[job][1]; ta.focus(); }
+    history.replaceState(null, "", location.pathname + location.hash);
+  } catch (e) {}
+});
 // One textarea serves all three tabs, so each tab's text is kept here while another
 // tab is showing. It used to carry over: a YouTube link showed up under Paste Text.
 const _tabText = { text: "", url: "", youtube: "" };
@@ -140,7 +163,7 @@ function showError(msg) {
   const el = document.getElementById("error-banner");
   if (!el) { toast(msg, "error"); return; }
   if (msg === "LIMIT_REACHED") {
-    el.innerHTML = `You've used all 5 free generations. <a href="#" onclick="openUpgradeModal();return false;" style="color:#24365e;font-weight:700;">Upgrade to Pro</a> to keep going.`;
+    el.innerHTML = `You've used the 5 free tries of your first week. <a href="#" onclick="openUpgradeModal();return false;" style="color:#24365e;font-weight:700;">Upgrade to Pro</a> to keep going.`;
   } else if (typeof msg === "string" && msg.startsWith("PASS_LIMIT_REACHED:")) {
     // An India pass with its generations used up: renewing adds more.
     el.textContent = msg.slice("PASS_LIMIT_REACHED:".length) + " ";
@@ -162,7 +185,7 @@ function showError(msg) {
   // page) left the error off-screen and the click looked dead, so it's said at the click too (12 Nov 2026).
   const r = el.getBoundingClientRect();
   if (r.top < 0 || r.bottom > window.innerHeight) {
-    const plain = msg === "LIMIT_REACHED" ? "You've used all 5 free generations. Upgrade to Pro to keep going."
+    const plain = msg === "LIMIT_REACHED" ? "You've used the 5 free tries of your first week. Upgrade to Pro to keep going."
       : String(msg).replace(/^PASS_LIMIT_REACHED:/, "");
     toast(plain, "error");
   }
@@ -442,7 +465,7 @@ async function generate() {
     const res = await fetch("/generate", {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ input_type: activeType, content, profile_id: getActiveProfileId(), instruction: _briefText() })
+      body: JSON.stringify({ input_type: activeType, content, profile_id: getActiveProfileId(), instruction: _briefText(), job: _starterJob })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Something went wrong.");
@@ -1849,7 +1872,7 @@ async function attachGenerateImage(extra = null) {
     const data = await res.json();
     if (!res.ok) {
       if (data.detail === "LIMIT_REACHED" || String(data.detail || "").startsWith("PASS_LIMIT_REACHED:")) {
-        toast(data.detail === "LIMIT_REACHED" ? "You've used all 5 free generations — upgrade to keep going."
+        toast(data.detail === "LIMIT_REACHED" ? "You've used the 5 free tries of your first week. Upgrade to keep going."
           : String(data.detail).slice("PASS_LIMIT_REACHED:".length), "warn");
         if (typeof openUpgradeModal === "function") openUpgradeModal();
         _attachState(_attachB64 ? "has" : "empty");
@@ -1964,7 +1987,7 @@ function _renderMeter(g) {
       bar.style.width = (limit ? Math.max(0, Math.min(1, left / limit)) * 100 : 0) + "%";
     }
   };
-  row("sm-gens", (g.limit ?? -1) - (g.used ?? 0), g.limit, "generations");
+  row("sm-gens", (g.limit ?? -1) - (g.used ?? 0), g.limit, g.plan === "free" ? "free tries" : "generations");
   row("sm-ai", (g.ai_limit ?? -1) - (g.ai_used ?? 0), g.ai_limit, "AI pictures");
   const k = document.getElementById("sm-k");
   if (k) {

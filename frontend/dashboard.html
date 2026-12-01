@@ -857,7 +857,7 @@
     <div class="side-spacer"></div>
     <div class="side-upsell" id="side-upsell" style="display:none;">
       <h4>Upgrade to Pro</h4>
-      <p>A post every morning, ready to approve, and room to write more.</p>
+      <p>Posts on the days you choose, ready to approve, and room to write more.</p>
       <button onclick="openUpgradeModal()">⚡ Upgrade</button>
     </div>
     <!-- What's left in the plan, the same as on Write (index.html) -->
@@ -911,7 +911,7 @@
         <ul style="list-style:none;margin-bottom:28px;">
           <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-gens"><strong>Unlimited</strong> generations</span></li>
           <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-ai"><strong>40 AI pictures</strong> a month · image cards unlimited</span></li>
-          <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span><strong>A post every morning</strong>, ready for you to approve</span></li>
+          <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span><strong>Posts on the days you choose</strong>, ready for you to approve</span></li>
           <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-profiles">Up to <strong>3 profiles</strong>, each can post to its own LinkedIn</span></li>
           <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span>Carousels in your daily posts</span></li>
           <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-drafts"><strong>Unlimited</strong> previews and idea lists</span></li>
@@ -1866,7 +1866,7 @@
           <button class="act-btn" onclick="closePreviewModal()">Close</button></div>`;
     }
     function _outOfFreeHtml(what) {
-      return `<div style="font-size:13.5px;color:#16181d;line-height:1.55;padding:4px 0;">You've used your 5 free generations.
+      return `<div style="font-size:13.5px;color:#16181d;line-height:1.55;padding:4px 0;">You've used the 5 free tries of your first week.
         ${what} use them too, since each one writes from the latest news.</div>
         <div style="margin-top:14px;display:flex;gap:8px;"><button class="act-btn" style="background:#24365e;color:#fff;border-color:#24365e;"
           onclick="closePreviewModal();openUpgradeModal();">⚡ Upgrade to Pro</button>
@@ -2429,7 +2429,7 @@
       const host = document.getElementById("plan-section");
       if (!host) return;
       const pilots = (currentProfiles || []).filter(p => p.growth_pilot);
-      if (!pilots.length) { host.hidden = true; return; }
+      if (!pilots.length) { loadStarter(host); return; }
       const cards = [];
       for (const p of pilots) {
         try {
@@ -2442,6 +2442,38 @@
       host.innerHTML = cards.join("");
       host.hidden = !cards.length;
       host.querySelectorAll("details[open] [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
+    }
+    // ── The free first week (2 Dec 2026): the 5 free tries as a plan ─────────────────────────────────────────
+    async function loadStarter(host) {
+      try {
+        const r = await fetch("/me/starter", { headers: ah() });
+        const d = r.ok ? await r.json() : {};
+        if (!d.show) { host.hidden = true; return; }
+        host.innerHTML = _starterCard(d);
+        host.hidden = false;
+      } catch (_) { host.hidden = true; }
+    }
+    const _STARTER_CHECKS = ["A clear photo of your face, in good light", "A headline that says who you help, not just your job title",
+                             "A banner with what you do, in a few words", "Your best post or a short \"how I work\" in Featured"];
+    function _starterTicks() { try { return JSON.parse(localStorage.getItem("starter-ticks") || "{}"); } catch (_) { return {}; } }
+    function starterTick(i, on) { try { const t = _starterTicks(); t[i] = on; localStorage.setItem("starter-ticks", JSON.stringify(t)); } catch (_) {} }
+    function _starterCard(d) {
+      const left = Math.max(0, d.limit - d.used), done = d.jobs.filter(j => j.done).length;
+      const rows = d.jobs.map((j, i) => `<div class="pl-row"><span class="pl-day">Post ${i + 1}</span><span><span class="pl-chip">${_escHtml(j.label)}</span><br>${_escHtml(j.what)}</span>${j.done
+        ? `<span class="pl-st p">Written</span>` : (left ? `<a class="act-btn primary" style="text-decoration:none;white-space:nowrap;" href="/tool?job=${j.job}">Write it</a>` : `<span class="pl-st">—</span>`)}</div>`).join("");
+      const ticks = _starterTicks();
+      const checks = _STARTER_CHECKS.map((t, i) => `<label><input type="checkbox" ${ticks[i] ? "checked" : ""} onchange="starterTick(${i}, this.checked)"> <span>${_escHtml(t)}</span></label>`).join("");
+      return `<div class="pl-card" id="starter-card">
+        <div class="pl-top"><div><p class="pl-eyebrow">Your free first week</p>
+          <p class="pl-h">${done === 3 ? "Your first week is written" : "Three posts, one job each"}</p>
+          <p class="pl-sub">${left} of ${d.limit} free tries left: three for these posts and two spare, for a carousel, a picture or another post. They don't expire. Post them on LinkedIn yourself, a day or two apart.</p></div>
+          <div class="pl-ms"><span>After this week</span><b>Pro writes 3 posts a week in your voice and emails each one for your OK</b></div></div>
+        <div class="pl-grid">
+          <div class="pl-box"><h3>Your three posts</h3>${rows}</div>
+          <div class="pl-box pl-you"><h3>Your profile, ready for visitors</h3>${checks}<p class="pl-sub" style="margin-top:6px;">People who like a post look at your profile next.</p></div>
+        </div>
+        ${done === 3 || !left ? `<p style="margin:14px 0 0;"><button type="button" class="act-btn primary" onclick="openUpgradeModal()">See Pro</button></p>` : ""}
+      </div>`;
     }
     function _planTicks(id, week) { try { return JSON.parse(localStorage.getItem(`plan-ticks:${id}:${week}`) || "{}"); } catch (_) { return {}; } }
     function planTick(id, week, i, on) {
@@ -3213,7 +3245,7 @@
           bar.style.width = (limit ? Math.max(0, Math.min(1, left / limit)) * 100 : 0) + "%";
         }
       };
-      row("sm-gens", (g.limit ?? -1) - (g.used ?? 0), g.limit, "generations");
+      row("sm-gens", (g.limit ?? -1) - (g.used ?? 0), g.limit, g.plan === "free" ? "free tries" : "generations");
       row("sm-ai", (g.ai_limit ?? -1) - (g.ai_used ?? 0), g.ai_limit, "AI pictures");
       const until = g.expires_at ? new Date(g.expires_at).toLocaleDateString([], { day: "numeric", month: "short" }) : "";
       document.getElementById("sm-k").textContent = g.plan === "admin" ? "Team account"

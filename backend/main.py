@@ -694,6 +694,7 @@ def _remember_write(user_id: str, profile_id: str | None, kind: str, request, te
         db.write_history.insert_one({
             "user_id": user_id, "profile_id": profile_id or "", "kind": kind, "format": fmt,
             "input_type": getattr(request, "input_type", ""), "source": (getattr(request, "content", "") or "")[:400],
+            "job": getattr(request, "job", "") if getattr(request, "job", "") in STARTER_JOBS else "",
             "text": (text or "")[:3000], "created_at": datetime.now(timezone.utc)})
     except Exception:
         logging.exception("[Write] could not keep the history entry")
@@ -913,6 +914,7 @@ class GenerateRequest(BaseModel):
     chart_data: str = ""          # style "data_chart": the author's own numbers, pasted
     chart_image_b64: str = ""     # style "data_chart": or a screenshot of them (analytics, results)
     chart_source: str = ""        # style "data_chart": where the numbers come from, in their words
+    job: str = ""                 # the free first week's post this is (trust | authority | proof), for its card
 
 
 class VariationsRequest(BaseModel):
@@ -4572,6 +4574,30 @@ def capture_page(token: str):
 }})();
 </script>"""
     return _approve_shell("This week's moment", inner)
+
+
+# ── The free first week (2 Dec 2026): the 5 free tries as a plan ────────────────────────────────────────────────
+# Decision 2 of the growth plan: the bare "5 free posts" becomes a first week with a shape: three posts, one job each
+# (the creator study's trust / authority / proof week), two spare tries, and the profile ready for visitors. Same 5
+# tries, no expiry. The card on Today opens Write with each job's brief filled in, and ticks a job off when a post
+# made for it exists (write_history.job).
+STARTER_JOBS = ("trust", "authority", "proof")
+STARTER_TEXT = {
+    "trust": ("Build trust", "A real moment from your work: what happened, who was there, what it taught you."),
+    "authority": ("Show what you know", "Your own take on something in your field, with one example you've seen."),
+    "proof": ("Prove it works", "A result you got for someone, or how you actually do the work."),
+}
+
+
+@app.get("/me/starter")
+def my_starter(x_token: str = Header(None)):
+    user = _require_user(x_token)
+    info = auth_module.get_gen_info(user["id"])
+    if info.get("plan") != "free":
+        return {"show": False}
+    made = set(j for j in db.write_history.distinct("job", {"user_id": user["id"]}) if j)
+    jobs = [{"job": j, "label": STARTER_TEXT[j][0], "what": STARTER_TEXT[j][1], "done": j in made} for j in STARTER_JOBS]
+    return {"show": True, "used": int(info.get("used") or 0), "limit": int(info.get("limit") or 5), "jobs": jobs}
 
 
 # ── The growth plan (2 Dec 2026, growth_plan.py): the card on Today and the Friday numbers ───────────────────────

@@ -1459,6 +1459,20 @@ def _recent_bands(company_id: str, n: int = 4) -> list:
 
 HANDWRITTEN_PER_MONTH = int(os.getenv("HANDWRITTEN_PER_MONTH", "2"))
 
+# Fewer weak pictures (2 Dec 2026 growth plan, visual rule 3): a text card goes on a post only when the post builds to
+# one quotable line (post_shape "claim"). An argument, an explanation or advice with nothing to draw and no photo of the
+# author goes out as text: a quote card got 25% fewer views than the same kind of post with no picture (MagicPost,
+# 88,550 posts), while a lived, quotable line on a card was among the best pictures in our creator study.
+# TEXT_ONLY_WHEN_WEAK=0 brings back a card on every post.
+TEXT_ONLY_WHEN_WEAK = os.getenv("TEXT_ONLY_WHEN_WEAK", "1") != "0"
+_LINE_CARDS = ("quote", "poster", "quote_card", "statement_card", "note_card", "dark_note", "tweet_card", "page_card")
+
+
+def _weak_picture(meta: dict, content: dict) -> bool:
+    """The picture is only a text card and the post has no quotable line to put on one."""
+    kind = meta.get("kind") if meta.get("format") == "editorial" else (meta.get("format") or content.get("format"))
+    return kind in _LINE_CARDS and (content.get("post_shape") or "").lower() != "claim"
+
 
 def _notes_this_month(company_id: str) -> int:
     since = (datetime.now() - timedelta(days=30)).isoformat()
@@ -1567,6 +1581,10 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
             meta = {}
             png = C.render_ai_image_png(content, company, author=author, meta=meta)
         if not png:
+            return None
+        if TEXT_ONLY_WHEN_WEAK and _weak_picture(meta, content):
+            logger.info(f"[Autonomous] {company.get('id')}: only a text card for a {content.get('post_shape') or 'shapeless'} "
+                        "post; it goes out as text")
             return None
         first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
         return {"png": png, "format": meta.get("format") or content.get("format", ""), "kind": meta.get("kind", ""),
