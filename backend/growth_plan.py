@@ -220,13 +220,19 @@ def _this_week(company: dict, today: date) -> list:
     rows = list(db.post_log.find({"company_id": company["id"]}, {"_id": 0, "timestamp": 1, "status": 1, "post_type": 1,
                                                                    "job": 1}).sort("timestamp", -1).limit(30))
     out = []
+    first = {"posted": 0, "pending_approval": 1}   # what went out, then what's waiting, then the newest of the rest
     for i in range(7):
         d = monday + timedelta(days=i)
+        day_rows = [r for r in rows if str(r.get("timestamp", ""))[:10] == d.isoformat()]
         if not A.posts_on(company, d):
+            went = next((r for r in day_rows if r.get("status") == "posted"), None)
+            if went:   # posted on a day outside the plan: it still counts this week
+                out.append({"date": d.isoformat(), "day": d.strftime("%a %d %b"), "job": "", "job_label": "Extra post",
+                            "type": went.get("post_type") or "", "status": STATUS["posted"], "instagram": ""})
             continue
         job = A.job_for_day(company, d)
         planned = A.type_for_job(company, job, d, rot) if job else ""
-        logged = next((r for r in rows if str(r.get("timestamp", ""))[:10] == d.isoformat()), None)
+        logged = min(day_rows, key=lambda r: first.get(r.get("status"), 2)) if day_rows else None
         if logged:
             status, label = STATUS.get(logged.get("status"), "Written"), logged.get("post_type") or ""
         else:
