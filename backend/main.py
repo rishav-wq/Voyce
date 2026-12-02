@@ -571,6 +571,14 @@ def _with_profile_context(profile: dict | None, raw_text: str, limit: int | None
     return "\n".join(context) + "\n\nContent to repurpose:\n" + raw_text
 
 
+SAME_DAY_GAP_HOURS = 12   # the shortest gap between two daily posts on different days (see _scheduled_run)
+
+
+def _too_soon(when, today, now) -> bool:
+    """A post went out today (their calendar) or less than SAME_DAY_GAP_HOURS ago: no second one yet."""
+    return when is None or when.date() == today or now - when < timedelta(hours=SAME_DAY_GAP_HOURS)
+
+
 def _scheduled_run(company: dict):
     """A scheduled daily post, run at most once per profile per local day across
     every server instance (see autonomous.claim_scheduled_run)."""
@@ -587,12 +595,20 @@ def _scheduled_run(company: dict):
         return
     # A late approval of yesterday's draft, or a Write now this morning, and the day's run would make a second
     # post the same day (the "Voyce floods LinkedIn" fear, 2 Nov 2026). One a day: the run is skipped and says so.
+    # "A day" is their own calendar day, plus a 12-hour gap (2 Dec 2026): the old rule, anything in the last 20 hours,
+    # skipped every second day for someone who approves in the afternoon (Raj Sundaram approves around 13:30 New York
+    # time; the next 09:00 run came 19.5 hours later and was skipped, so he posted every other day).
     recent = posted_recently(cid, 20)
+    when = None
     if recent:
         try:
             when = datetime.fromisoformat(recent["timestamp"]).astimezone(ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ))
-            ago = f"at {when.strftime('%H:%M')} today" if when.date() == today else f"at {when.strftime('%H:%M')} yesterday"
         except Exception:
+            when = None
+    if recent and _too_soon(when, today, datetime.now(when.tzinfo) if when else None):
+        if when is not None:
+            ago = f"at {when.strftime('%H:%M')} today" if when.date() == today else f"at {when.strftime('%H:%M')} yesterday"
+        else:
             ago = "a few hours ago"
         logging.info(f"[Cron] {cid}: a post went out {ago} — skipping today's draft")
         _append_log({"company_id": cid, "company_name": company.get("name", ""), "product_name": company.get("product_name", ""),

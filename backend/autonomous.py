@@ -1151,6 +1151,34 @@ JOB_BRIEFS = {
               "note does (no name it leaves out)."),
 }
 PROOF_NOTE_KINDS = ("client", "achievement", "data", "process")
+# Where the person is in their plan (growth_plan.PHASES), told to the writer after the day's job (2 Dec 2026). The card
+# on Today promised each phase's focus ("Set up: posts that say who you help and why you do this work") but only the
+# job reached the writer, so a week-1 post fitted its phase by luck. One short brief per phase; the job still leads.
+PHASE_BRIEFS = {
+    "setup": ("WHERE THEY ARE IN THEIR PLAN: the first weeks. New readers are meeting them for the first time, so let "
+              "this post make clear who the author helps and why they do this work, in a line or two that fits the "
+              "post. No biography, no pitch."),
+    "found": ("WHERE THEY ARE IN THEIR PLAN: getting found. Write for someone in their field who has never seen them: "
+              "a first line that stranger would stop for, and a point that is useful without knowing the author."),
+    "trust": ("WHERE THEY ARE IN THEIR PLAN: earning trust. Let the post show how the author actually works or what "
+              "happened with a real client, only as their notes tell it."),
+    "talk": ("WHERE THEY ARE IN THEIR PLAN: starting conversations. Make it easy for the right reader to reply: one "
+             "specific question about their own situation is fine to end on, never a generic \"Thoughts?\"."),
+}
+
+
+def phase_for_run(company: dict, day) -> str:
+    """The plan phase on that day ("setup", "found", "trust" or "talk"), or "" when there is no plan."""
+    try:
+        import growth_plan
+        if not growth_plan.growth_on(company):
+            return ""
+        user = db.users.find_one({"id": company.get("user_id", "")}, {"_id": 0}) or {}
+        length = growth_plan.length_for({**user, "id": company.get("user_id", "")})
+        n, _, _ = growth_plan.week_number(company, length, day)
+        return growth_plan.phase_for(length, n)["key"]
+    except Exception:
+        return ""
 
 
 def job_for_day(company: dict, day) -> str:
@@ -1778,6 +1806,8 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     )
     if company.get("_job") in JOB_BRIEFS:   # the day's job (growth plan, 2 Dec 2026)
         prompt += "\n\n" + JOB_BRIEFS[company["_job"]]
+        if company.get("_phase") in PHASE_BRIEFS:   # then where they are in their plan
+            prompt += "\n\n" + PHASE_BRIEFS[company["_phase"]]
     offer = ps_offer(company)
     if offer:   # the one post a week that mentions how to work with them (see PS_FROM_WEEK)
         prompt += ("\n\nEND WITH ONE SOFT P.S.: after the post, a single last line starting \"P.S.\" that links this "
@@ -2386,7 +2416,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 if pn.get("kind") == "client" and pn.get("client_ok"):
                     subject["_client_note_id"] = pn["id"]   # its picture: the client's words on the client card
         if job:   # (was "if job / elif proof", so the proof note was never forced; fixed 2 Dec 2026)
-            subject = {**subject, "_job": job}
+            subject = {**subject, "_job": job, "_phase": phase_for_run(company, local_today)}
 
     log_entry = {
         "company_id":   company_id,
@@ -2403,6 +2433,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         log_entry["topic"] = today_topic   # so the next run takes the next topic
     if job:
         log_entry["job"] = job
+        if subject.get("_phase"):
+            log_entry["phase"] = subject["_phase"]
 
     try:
         user_id = company.get("user_id", "")
