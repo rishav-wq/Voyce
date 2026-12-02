@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js" defer></script>
   <script>
     /* Chart defaults for the gold redesign — additive only; per-chart configs still win. */
     if (window.Chart) {
@@ -23,7 +23,7 @@
       Chart.defaults.elements.point.radius = 2.5;
     }
   </script>
-  <script src="/static/confirm.js"></script>
+  <script src="/static/confirm.js" defer></script>
   <style>
     * { box-sizing: border-box; }
     body { background: #ffffff; margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
@@ -1496,7 +1496,7 @@
       // The clerk.user check above is the real auth guard.
       try {
         const res = await fetch("/auth/me", { headers: { "x-token": _clerkToken } });
-        if (res.ok) { localStorage.setItem("cm_user", JSON.stringify(await res.json())); if (window._showSalesLink) _showSalesLink(); if (window.vIdentify) vIdentify(JSON.parse(localStorage.getItem("cm_user") || "null")); if (window.vMetaEvents) vMetaEvents(JSON.parse(localStorage.getItem("cm_user") || "null")); }
+        if (res.ok) { window._meOnce = await res.json(); localStorage.setItem("cm_user", JSON.stringify(window._meOnce)); if (window._showSalesLink) _showSalesLink(); if (window.vIdentify) vIdentify(JSON.parse(localStorage.getItem("cm_user") || "null")); if (window.vMetaEvents) vMetaEvents(JSON.parse(localStorage.getItem("cm_user") || "null")); }
       } catch (_) {}
       return true;
     }
@@ -1656,11 +1656,12 @@
         document.getElementById("nav-user").textContent = user.name || user.email;
         if (user.account_type === "company") switchMode("company");
       }
+      // the drafts first, and at once: they don't need the banner (2 Dec 2026)
+      loadPending();
+      loadQuestions();
       loadPlanBanner().then(() => {
         checkLinkedIn();
-        loadProfiles().then(_openTeachLink);
-        loadPending();
-        loadQuestions();
+        loadProfiles().then(r => { _refreshUntil(); return _openTeachLink(r); });
       });
       if (window.location.hash === "#upgrade") openUpgradeModal();
       document.getElementById("p-tone").addEventListener("change", () => { personalToneTouched = true; });
@@ -2646,15 +2647,15 @@
       const starter = document.getElementById("starter-section");
       if (!pilots.length) { _planTab(false); host.hidden = true; if (starter) loadStarter(starter); return; }
       if (starter) starter.hidden = true;
-      const cards = [];
-      for (const p of pilots) {
+      // all the plans at once, in their order (they loaded one after another)
+      const cards = (await Promise.all(pilots.map(async p => {
         try {
           const r = await fetch(`/companies/${p.id}/plan`, { headers: ah() });
-          if (!r.ok) continue;
+          if (!r.ok) return "";
           const d = await r.json();
-          if (d.enabled) cards.push(_planCard(p.id, d));
-        } catch (_) {}
-      }
+          return d.enabled ? _planCard(p.id, d) : "";
+        } catch (_) { return ""; }
+      }))).filter(Boolean);
       host.innerHTML = cards.join("");
       host.hidden = !cards.length;
       _planTab(cards.length > 0);
@@ -3724,7 +3725,7 @@
               <div class="pend-who">${_escHtml(p.company_name)}${prodTag}</div>
               <div class="pend-meta pc-row">${p.job && _JOB_LABELS[p.job] ? `<span class="pc-chip job">${_JOB_LABELS[p.job]}</span>` : ""}<span class="pc-chip" title="${fmt}">${_PC_IC[fmtChip[0]]}${_escHtml(fmtChip[1])}</span><span class="pc-when" title="Written ${_escHtml(_fmtWhen(p.created_at))}">${_escHtml(p.post_type)}</span></div>
             </div>
-            ${_expiresChip(p)}
+            <span data-until="${p.id}">${_expiresChip(p)}</span>
           </div>
           ${held}
           ${p.emailed_at ? `<details class="pend-mail pc-mail"><summary><span class="pc-chip">${_PC_IC.mail}Emailed ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><span class="pc-q">Can't find it?</span></summary><span class="pc-tip">Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</span></details>` : ""}
@@ -3780,6 +3781,9 @@
       return isNaN(d) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
     }
     const _PC_IC = {pic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>', deck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="13" height="16" rx="2"/><path d="M3 7v12a2 2 0 0 0 2 2h10"/></svg>', text: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>', video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>', clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>', pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'};
+    function _refreshUntil() {
+      document.querySelectorAll("[data-until]").forEach(el => { const p = (window._pendingById || {})[el.dataset.until]; if (p) el.innerHTML = _expiresChip(p); });
+    }
     function _expiresChip(p) {
       if (!p.expires_at || p.format === "diy_video" || p.status === "held") return "";
       // With daily posting on, the next draft replaces this one well before the 48 hours (the email says so too;
@@ -4345,6 +4349,11 @@
     }
 
     function renderAnalyticsChart(posts) {
+      // chart.js loads deferred: if the data came first, draw once the page has loaded it
+      if (typeof Chart === "undefined" && document.readyState !== "complete") {
+        window.addEventListener("load", () => renderAnalyticsChart(posts), { once: true });
+        return;
+      }
       const section = document.getElementById("analytics-section");
       const empty   = document.getElementById("analytics-empty");
       const grid    = document.getElementById("analytics-grid");
@@ -5204,9 +5213,14 @@
     async function loadPlanBanner() {
       const bannerEl = document.getElementById("plan-banner");
       try {
-        const res = await fetch("/auth/me", { headers: { "x-token": getToken() } });
-        if (!res.ok) { bannerEl.style.display = "none"; return; }
-        const data = await res.json();
+        // the sign-in step's answer when it's this page load's first banner (it was fetched twice); fresh after that
+        let data = window._meOnce;
+        window._meOnce = null;
+        if (!data) {
+          const res = await fetch("/auth/me", { headers: { "x-token": getToken() } });
+          if (!res.ok) { bannerEl.style.display = "none"; return; }
+          data = await res.json();
+        }
         const info = data.gen_info;
         if (!info) { bannerEl.style.display = "none"; return; }
         const banner  = document.getElementById("plan-banner");
@@ -5333,7 +5347,7 @@
     async
     crossorigin="anonymous"
     data-clerk-publishable-key="pk_live_Y2xlcmsudm95Y2UuY28uaW4k"
-    src="https://clerk.voyce.co.in/npm/@clerk/clerk-js@latest/dist/clerk.browser.js"
+    src="https://clerk.voyce.co.in/npm/@clerk/clerk-js@4.73.14/dist/clerk.browser.js"
     onload="startApp()"
   ></script>
 </body>
