@@ -24,6 +24,8 @@ _REPLY_TO  = os.getenv("NOTIFY_REPLY_TO", "hello@voyce.co.in")
 APP_URL    = os.getenv("APP_URL", "https://voyce.co.in").rstrip("/")
 _QUEUE_URL = f"{APP_URL}/setup"
 FIRST_DRAFTS_TIP = 3   # a person's first drafts say where Gmail may have filed them (2 Dec 2026)
+STORY_LABELS = ("Personal Story", "Origin Story", "Behind the Scenes")   # posts that ask for a photo of them
+REAL_PICTURES = ("your_photo", "work", "then_now")                        # pictures that are real photos of them
 
 
 def _already_sent(key: str) -> bool:
@@ -191,7 +193,8 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     try:
         pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
                                                               "ig_token": 1, "ig_format": 1, "ig_slides": 1,
-                                                              "ig_role": 1, "job": 1, "extra_b64": 1}) or {}
+                                                              "ig_role": 1, "job": 1, "extra_b64": 1,
+                                                              "picture_format": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
         ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
@@ -224,6 +227,16 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
                "proof": "Prove it works: a real result or how you do the work."}.get(job, "")
         if why:
             paras.append(f"<b>This post's job:</b> {html.escape(why)}")
+    # A story told without a real photo of them (2 Dec 2026, PLAN.md §2: real photos 1.18-1.41x a creator's usual
+    # post): the email leads with the ask, and the approve page takes the upload.
+    photo_ask = ""
+    story = job == "trust" or post_type in STORY_LABELS
+    if story and (pend or {}).get("picture_format") not in REAL_PICTURES and not held_reason and not in_partner:
+        photo_ask = ("This post needs your photo. A story lands better with a real photo of you from that moment: "
+                     "the session, the room, the people. On the approve page, open \"Change the picture\" and upload "
+                     "one, or approve it as it is.")
+        paras.insert(1, f"<b>This post needs your photo.</b> {html.escape(photo_ask.split('. ', 1)[1])}")
+        subject = f"Add a photo? Your post for {name} is ready to approve"
     # A partner's client approves signed in, so the button opens Today: the approve link only showed the post
     # again before sending them there (4 Nov 2026 launch audit)
     url = app_url(partner) + "/setup" if in_partner else _approve_url(pending_id)
@@ -275,7 +288,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     # With daily posting on, tomorrow's post replaces this one (_save_pending), well before the 48 hours.
     expiry = ("If you don't approve it, it never goes out, and your next post replaces it, so stale news never goes out."
               if company.get("active") else "Posts you don't approve expire after 48 hours, so stale news never goes out.")
-    text = (f"{html.unescape(intro)}\n\n{preview}\n\n"
+    text = (f"{html.unescape(intro)}\n\n" + (f"{photo_ask}\n\n" if photo_ask else "") + f"{preview}\n\n"
             + (f"{src_text}\n\n" if src_text else "")
             + f"Review and approve{'' if in_partner else ' (no login needed)'}: {url}\n\n" + ask + inbox_tip + expiry)
     body = _layout("Ready for your OK" if not held_reason else "Held for your review",
