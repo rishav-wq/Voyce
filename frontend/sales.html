@@ -205,6 +205,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tab { border: 0; background: none; padding: 10px 12px; font-weight: 600; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
 .tab .n { font-variant-numeric: tabular-nums; color: var(--faint); font-weight: 500; margin-left: 4px; }
+/* find a lead (2 Dec 2026): beside the tabs, on every tab */
+.tabbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; border-bottom: 1px solid var(--line); }
+.tabbar .tabs { margin-top: 0; border-bottom: 0; flex: 1 1 auto; min-width: 0; }
+.find { flex: 0 1 280px; min-width: 0; padding: 8px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--fg); font: inherit; font-size: 14px; }
+@media (max-width: 640px) { .find { flex: 1 1 100%; order: -1; margin-top: 4px; } }
+.find-note { font-size: 13px; color: var(--muted); align-self: center; flex: 1 1 220px; }
 #main { margin-top: 18px; }
 .banner { margin-top: 16px; padding: 10px 14px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
 
@@ -350,6 +356,7 @@ html.panel-open { overflow: hidden; }   /* on html only: overflow on body would 
       </div>
       <div class="summary" id="summary"></div>
       <div class="banner" id="banner" hidden></div>
+      <div class="tabbar">
       <nav class="tabs" role="tablist" id="tabs">
         <button class="tab" role="tab" data-view="today" aria-selected="true">Today<span class="n" id="n-today"></span></button>
         <button class="tab" role="tab" data-view="leads" aria-selected="false">Leads<span class="n" id="n-leads"></span></button>
@@ -357,6 +364,8 @@ html.panel-open { overflow: hidden; }   /* on html only: overflow on body would 
         <button class="tab" role="tab" data-view="team" aria-selected="false">Team</button>
         <button class="tab" role="tab" data-view="scripts" aria-selected="false">Scripts</button>
       </nav>
+      <input id="find" class="find" type="search" placeholder="Find a lead: name or number" aria-label="Find a lead by name or number" autocomplete="off" hidden>
+      </div>
       <div id="main"><div class="empty"><p>Loading your leads…</p></div></div>
     </div>
   </main>
@@ -410,6 +419,7 @@ const CHANNELS = ["LinkedIn", "WhatsApp", "Call", "Email", "Note"];
 
 let me = { id: null, name: "" }, canWrite = true, ready = false, denied = false;
 let leads = [], scripts = [], view = "today";
+let newPrefill = {};   // a new lead started from a searched number
 let openId = null, panel = null, dupMatch = null, editingScript = null, filters = { q: "", stage: "active", owner: "all" };
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -808,6 +818,7 @@ function renderSummary() {
   $("#banner").hidden = true;
   $("#add-lead").hidden = !ready || denied;
   $("#tabs").hidden = denied;
+  $("#find").hidden = denied || !ready;
   const tabView = view === "dms" ? "leads" : view;
   document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", String(t.dataset.view === tabView)));
 }
@@ -937,17 +948,52 @@ const catOf = l => CATEGORIES.find(c => c[2].test(`${l.segment || ""} | ${l.sour
 const catLabel = k => (CATEGORIES.find(c => c[0] === k) || [k, "Other"])[1];
 const isAiPositive = l => /^AI: talks about AI/m.test(l.notes || "");
 const catTags = l => `<span class="cat-tag">${esc(catOf(l)[1])}</span>${isAiPositive(l) ? `<span class="cat-tag ai" title="Talks about AI on their site or headline">AI-positive</span>` : ""}`;
+// ── Find a lead (2 Dec 2026). A number in any format finds it: spaces, +91, a leading 0, or just the last few digits,
+// in their phone, the firm's line, a wrong number or a number written in the notes. Words match one by one, and the
+// filler a caller ID adds is ignored, so "Likely: Bala Aatral Solutions" finds Premanand Balachandran at AATRAL.
+const FIND_SKIP = new Set(["likely", "solutions", "solution", "technologies", "technology", "tech", "pvt", "private", "ltd", "limited",
+  "llp", "inc", "services", "consulting", "consultancy", "consultants", "india", "group", "co", "company", "the", "and", "of", "mr", "mrs", "ms", "dr", "sir"]);
+const NUM_ONLY = /^[\d\s+\-().\/\u200e\u200f\u202a-\u202e]+$/;
+const numKey = s => { let d = digits(s); if (d.length > 10) d = d.slice(-10); return d.replace(/^0+/, ""); };
+const _nums = new WeakMap();
+function leadNumbers(l) {
+  if (_nums.has(l)) return _nums.get(l);
+  const raw = [l.phone, l.firm_phone, l.bad_number];
+  const text = [l.notes, ...(l.history || []).map(h => h.text)].join(" \n ");
+  for (const m of text.match(/\+?\d[\d\s\-().]{5,}\d/g) || []) raw.push(m);
+  const out = raw.map(digits).filter(d => d.length >= 6);
+  _nums.set(l, out);
+  return out;
+}
+function findQuery(q) {
+  q = String(q || "").trim();
+  if (!q) return null;
+  if (NUM_ONLY.test(q) && digits(q).length >= 4) return { num: numKey(q) };
+  const words = q.toLowerCase().replace(/[“”"'`,:;|]/g, " ").split(/\s+/).filter(Boolean);
+  const kept = words.filter(w => !FIND_SKIP.has(w));
+  return { words: kept.length ? kept : words };
+}
+function leadMatches(l, f) {
+  if (f.num) return !!f.num && leadNumbers(l).some(d => d.includes(f.num));
+  const hay = [l.name, l.company, l.city, l.role, l.email, l.website, l.linkedin, l.segment, l.source, catOf(l)[1], l.phone, l.firm_phone, l.notes]
+    .map(v => String(v || "")).join(" ").toLowerCase();
+  return f.words.every(w => /^\+?\d[\d-]{3,}$/.test(w) ? leadNumbers(l).some(d => d.includes(numKey(w)))
+    : w.length <= 2 ? new RegExp("(^|[^a-z0-9])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(hay)   // "IT": a word start, not inside "with"
+    : hay.includes(w));
+}
+let findStep = "all";   // while searching: every step, unless one is picked
+function setFind(v) { filters.q = v; const el = $("#find"); if (el && el.value !== v) el.value = v; }
 let catFilter = "all";
 const inCat = l => catFilter === "all" || catOf(l)[0] === catFilter;
 let stageKey = "contact", stageTrack = "all", stageSort = "best", closedFilter = "all", leadsShown = 60;
 let scope = "me", teamWeek = 0;   // the progress box: your numbers or the team's; the Team tab: this week (0) or last (-1)
 function viewLeads() {
-  const q = filters.q.trim().toLowerCase();
+  const fq = findQuery(filters.q);
   const cards = STAGE_CARDS.filter(c => me.admin || c.key !== "won");
   const inStage = (l, k) => k === "all" || (STAGE_CARDS.find(c => c.key === k) || { stages: [] }).stages.includes(l.stage);
   let base = leads.slice();
+  if (fq) return viewFind(fq, base, cards, inStage);
   if (filters.owner === "mine") base = base.filter(l => l.owner && l.owner === me.id);
-  if (q) base = base.filter(l => [l.name, l.company, l.city, l.role, l.phone, l.firm_phone, l.email, l.segment, catOf(l)[1]].some(v => String(v || "").toLowerCase().includes(q)));
   let list = stageKey === "lost" && closedFilter === "wrongnum" ? base.filter(isWrongNum) : base.filter(l => inStage(l, stageKey));
   if (stageKey === "lost" && closedFilter === "notint") list = list.filter(isNotInt);
   if (stageKey === "contact" && stageTrack !== "all")
@@ -966,12 +1012,27 @@ function viewLeads() {
   const catSel = `<select id="f-cat" aria-label="Category">${opt("all", `All categories (${before})`, catFilter)}${catKeys.map(k => opt(k, `${catLabel(k)} (${n[k] || 0})`, catFilter)).join("")}</select>`;
   const trackSel = stageKey === "contact" ? `<select id="f-track" aria-label="Channel">${[["all", "Any channel"], ["wa", "WhatsApp"], ["call", "Office-line calls"], ["dm", "LinkedIn"]].map(([v, l]) => opt(v, l, stageTrack)).join("")}</select>` : "";
   const closedSel = stageKey === "lost" ? `<select id="f-closed" aria-label="Closed">${[["all", "All closed"], ["notint", `Not interested (${leads.filter(isNotInt).length})`], ["wrongnum", `Wrong numbers (${leads.filter(isWrongNum).length})`]].map(([v, l]) => opt(v, l, closedFilter)).join("")}</select>` : "";
-  const head = `${steps}<div class="filters"><input id="f-q" type="search" placeholder="Search name, company, city, number or category" value="${esc(filters.q)}">
+  const head = `${steps}<div class="filters">
     ${catSel}${trackSel}${closedSel}<select id="f-owner" aria-label="Owner">${opt("all", "Everyone's leads", filters.owner)}${opt("mine", "My leads", filters.owner)}</select>
     <select id="f-stage-sort" aria-label="Order">${opt("best", "Best first", stageSort)}${opt("new", "Newest added", stageSort)}</select>
     ${canWrite ? `<button class="btn" data-act="go-dms">Log LinkedIn DMs</button>` : ""}</div>`;
   if (!leads.length) return head + emptyState("No leads yet.");
   if (!list.length) return head + `<div class="empty"><p>No leads match these filters.</p></div>`;
+  const more = list.length > leadsShown ? `<div class="more-row"><button class="btn" data-act="show-more">Show ${Math.min(60, list.length - leadsShown)} more (${list.length - leadsShown} left)</button></div>` : "";
+  return head + `<div class="list">${list.slice(0, leadsShown).map(l => leadRow(l)).join("")}</div>${more}`;
+}
+function viewFind(fq, all, cards, inStage) {
+  const base = all.filter(l => leadMatches(l, fq));
+  if (findStep !== "all" && !base.some(l => inStage(l, findStep))) findStep = "all";
+  const list = base.filter(l => inStage(l, findStep)).sort((a, b) => (isActive(b) - isActive(a)) || byPrio(a, b));
+  const seg = (k, label, c) => `<button class="btn ${findStep === k ? "primary" : ""}" data-act="find-step" data-k="${k}" aria-pressed="${findStep === k}">${esc(label)} <span class="num">${c}</span></button>`;
+  const used = cards.map(c => [c, base.filter(l => inStage(l, c.key)).length]).filter(([, c]) => c);
+  const steps = used.length > 1 ? `<div class="row-btns segs" role="group" aria-label="Step">${used.map(([c, n]) => seg(c.key, c.title, n)).join("")}${seg("all", "All", base.length)}</div>` : "";
+  const q = filters.q.trim(), what = fq.num ? "with that number" : `for “${q}”`;
+  const note = base.length ? `${base.length === 1 ? "1 lead" : `${base.length} leads`} ${what}, from every step and owner.` : `No lead ${what}.`;
+  const add = !base.length && canWrite ? `<button class="btn primary" data-act="new"${fq.num ? ` data-phone="${esc(q)}"` : ""}>+ Add ${fq.num ? "this number" : "a lead"}</button>` : "";
+  const head = `${steps}<div class="filters"><span class="find-note">${note}</span>${add}<button class="btn" data-act="clear-find">Clear search</button></div>`;
+  if (!base.length) return head;
   const more = list.length > leadsShown ? `<div class="more-row"><button class="btn" data-act="show-more">Show ${Math.min(60, list.length - leadsShown)} more (${list.length - leadsShown} left)</button></div>` : "";
   return head + `<div class="list">${list.slice(0, leadsShown).map(l => leadRow(l)).join("")}</div>${more}`;
 }
@@ -1185,7 +1246,7 @@ function renderDrawer() {
   d.hidden = false; $("#scrim").hidden = false;
   if (openId === "new") {
     d.innerHTML = `<div class="d-head"><div><h2>New lead</h2><div class="meta">Someone you're reaching out to.</div></div>${CLOSE_BTN}</div>
-      <form class="d-sec d-form" id="new-form" style="border-top:0">${detailsForm({}, true)}
+      <form class="d-sec d-form" id="new-form" style="border-top:0">${detailsForm(newPrefill, true)}
       ${dupMatch ? `<div class="warnbox">${esc(dupMatch.name)} is already in the tracker (${esc(STAGE[dupMatch.stage]?.label || "")}). <button type="button" class="btn" data-act="open" data-id="${esc(dupMatch.id)}">Open them</button> <button type="button" class="btn quiet" data-act="add-anyway">Add anyway</button></div>` : ""}
       <div class="row-btns"><button class="btn primary" type="submit">Add lead</button><button class="btn" type="button" data-act="close">Cancel</button></div></form>`;
     setTimeout(() => $("#l-name")?.focus(), 30);
@@ -1280,9 +1341,11 @@ document.addEventListener("click", e => {
 document.addEventListener("click", async e => {
   const el = e.target.closest("[data-act]"); if (!el) return;
   const act = el.dataset.act, id = el.dataset.id;
-  if (act === "new") { if (!canWrite) return; openId = "new"; panel = null; dupMatch = null; renderDrawer(); }
+  if (act === "new") { if (!canWrite) return; openId = "new"; panel = null; dupMatch = null; newPrefill = el.dataset.phone ? { phone: el.dataset.phone } : {}; renderDrawer(); }
   else if (act === "close") closeDrawer();
-  else if (act === "show-notint" || act === "show-wrongnum") { view = "leads"; stageKey = "lost"; closedFilter = act === "show-notint" ? "notint" : "wrongnum"; filters.q = ""; leadsShown = 60; renderSummary(); renderMain(); }
+  else if (act === "show-notint" || act === "show-wrongnum") { view = "leads"; stageKey = "lost"; closedFilter = act === "show-notint" ? "notint" : "wrongnum"; setFind(""); leadsShown = 60; renderSummary(); renderMain(); }
+  else if (act === "find-step") { findStep = el.dataset.k; leadsShown = 60; renderMain(); }
+  else if (act === "clear-find") { setFind(""); leadsShown = 60; renderMain(); $("#find")?.focus(); }
   else if (act === "go-team" || act === "go-dms") { view = act === "go-team" ? "team" : "dms"; renderSummary(); renderMain(); window.scrollTo({ top: 0 }); }
   else if (act === "go-contact") { view = "leads"; stageKey = "contact"; stageTrack = "all"; leadsShown = 60; renderSummary(); renderMain(); }
   else if (act === "show-more") { leadsShown += 60; renderMain(); }
@@ -1322,14 +1385,20 @@ document.addEventListener("click", async e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && openId !== null) closeDrawer();
+  if (e.key === "/" && openId === null && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !e.target.isContentEditable && !$("#find").hidden) { e.preventDefault(); $("#find").focus(); }
   if ((e.key === "Enter" || e.key === " ") && e.target.matches('[role="button"][data-act]')) { e.preventDefault(); e.target.click(); }
 });
 document.getElementById("tabs").addEventListener("click", e => {
-  const t = e.target.closest(".tab"); if (!t) return; view = t.dataset.view; editingScript = null; renderSummary(); renderMain();
+  const t = e.target.closest(".tab"); if (!t) return; view = t.dataset.view; editingScript = null; if (view !== "leads") setFind(""); renderSummary(); renderMain();
   try { localStorage.setItem("vs-view", view); } catch (_) {}
 });
 document.addEventListener("input", e => {
-  if (e.target.id === "f-q") { filters.q = e.target.value; const pos = e.target.selectionStart; renderMain(); const q = $("#f-q"); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (_) {} } }
+  if (e.target.id === "find") {
+    if (!filters.q.trim()) findStep = "all";
+    filters.q = e.target.value; leadsShown = 60;
+    if (filters.q.trim() && view !== "leads") { view = "leads"; openId = null; renderDrawer(); renderSummary(); }
+    renderMain();
+  }
 });
 document.addEventListener("change", async e => {
   if (e.target.id === "f-stage") { filters.stage = e.target.value; renderMain(); }
