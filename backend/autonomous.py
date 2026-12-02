@@ -1470,8 +1470,10 @@ def _ai_pictures_this_week(company_id: str) -> int:
 
 
 def _last_daily_picture(company_id: str) -> tuple:
-    """(format, kind) of the author's last daily picture, so today's isn't the same kind."""
-    p = db.post_log.find_one({"company_id": company_id, "picture_format": {"$exists": True}},
+    """(format, kind) of the author's last picture that went out on LinkedIn, so today's isn't the same kind. Only
+    posted ones (2 Dec 2026): a draft replaced unanswered never reached a reader, and counting it let Sujata's
+    explainer sketch follow the explainer she had posted the day before."""
+    p = db.post_log.find_one({"company_id": company_id, "status": "posted", "picture_format": {"$exists": True}},
                              {"_id": 0, "picture_format": 1, "picture_kind": 1}, sort=[("timestamp", -1)]) or {}
     return p.get("picture_format", ""), p.get("picture_kind", "")
 
@@ -1479,7 +1481,7 @@ def _last_daily_picture(company_id: str) -> tuple:
 def _recent_bands(company_id: str, n: int = 4) -> list:
     """The backgrounds of the author's last few daily pictures, newest first."""
     try:
-        rows = db.post_log.find({"company_id": company_id, "picture_band": {"$exists": True}, "status": {"$ne": "failed"}},
+        rows = db.post_log.find({"company_id": company_id, "picture_band": {"$exists": True}, "status": "posted"},
                                 {"_id": 0, "picture_band": 1}, sort=[("timestamp", -1)], limit=n)
         return [r.get("picture_band", "") for r in rows]
     except Exception:
@@ -1778,6 +1780,29 @@ def _variety_block(company: dict, n: int = 4) -> str:
             "Their followers would see a template, so build this one differently:\n" + "\n".join(f"- {t}" for t in todo))
 
 
+def _recent_ideas_block(company: dict, n: int = 3, days: int = 21) -> str:
+    """What the author posted lately, so today's post doesn't say it again (2 Dec 2026: Sujata posted "confidence
+    grows like a garden: soil, sunlight, water" on 1 Dec, and the next draft told it again with a tray of soil).
+    _variety_block covers how drafts are built; this covers what they said."""
+    try:
+        since = (datetime.now() - timedelta(days=days)).isoformat()
+        rows = list(db.post_log.find({"company_id": company.get("id", ""), "status": "posted", "timestamp": {"$gte": since},
+                                      "post_text": {"$nin": ["", None]}}, {"_id": 0, "timestamp": 1, "post_text": 1})
+                    .sort("timestamp", -1).limit(n))
+    except Exception:
+        return ""
+    lines = []
+    for r in rows:
+        gist = " ".join(_statements(r.get("post_text", "")))
+        if gist:
+            lines.append(f'- {str(r.get("timestamp", ""))[:10]}: "{gist[:300]}{"..." if len(gist) > 300 else ""}"')
+    if not lines:
+        return ""
+    return ("\n\nWHAT THIS AUTHOR POSTED RECENTLY (their readers have seen these). Don't say it again: not the same "
+            "idea, not the same metaphor or image, not the same example or story. Today's post takes a different angle "
+            "and a different picture of it:\n" + "\n".join(lines))
+
+
 def generate_autonomous_post(company: dict, news_context: str, post_type: str,
                              gate_context: str | None = None, report: dict | None = None,
                              use_note: bool = True) -> str:
@@ -1833,6 +1858,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     openings = _openings_to_avoid(company)
     prompt += _avoid_block(openings)
     prompt += _variety_block(company)
+    prompt += _recent_ideas_block(company)
     prompt += _today_block(company)
 
     draft = _format_linkedin_post(

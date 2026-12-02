@@ -3896,6 +3896,15 @@ Return ONLY valid JSON in this shape:
 
 # ── Autonomous content generation ────────────────────────────────────────────
 
+def _recent_ideas(company: dict) -> str:
+    """The author's recent posts, so the deck doesn't repeat their idea or image (autonomous._recent_ideas_block)."""
+    try:
+        from autonomous import _recent_ideas_block
+        return _recent_ideas_block(company)
+    except Exception:
+        return ""
+
+
 def generate_carousel_content(company: dict, news_context: str, post_type: str) -> dict:
     from autonomous import _build_company_brief, POST_TYPE_LABELS, _hook_guidance
 
@@ -3928,7 +3937,7 @@ Content-slide bodies must cite real companies, reports or numbers from the conte
 
 {voice_note}
 {_hook_guidance(company.get("allowed_hooks"))}
-{avoid}
+{avoid}{_recent_ideas(company)}
 The cover slide's title and the caption's first line count as openings.
 
 Return ONLY valid JSON in this shape:

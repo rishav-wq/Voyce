@@ -394,7 +394,10 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
             return "list"
     if shape == "stat" and content.get("dg_number"):
         return "stat"
-    if shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer":
+    # A real photo of them comes before the AI sketch (2 Dec 2026 growth plan: real photos 1.18-1.41x a creator's usual
+    # post, AI pictures -14%): the explainer only when they have no photo, or the last posted picture was already one.
+    if (shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer"
+            and not (has_photo and last != "photo")):
         return "explainer"      # the one AI drawing kept (30 Nov 2026): a mechanism, drawn, judged at 7, else a card
     if shape in ("numbers", "trend", "share", "range", "overlap", "gap", "self_check", "options", "journey", "tradeoff"):
         return ""          # the v2 diagrams draw these (trend and share: the real charts, 30 Nov 2026)
