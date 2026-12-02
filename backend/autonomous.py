@@ -2866,6 +2866,11 @@ def list_pending_posts(user_id: str) -> list:
             p["created_at"] = datetime.fromisoformat(p["created_at"]).astimezone().isoformat()
         except Exception:
             pass
+        try:   # when its email went out, so Today can say where to look for it (2 Dec 2026)
+            sent = db.notifications.find_one({"_id": f"ready:{p['id']}"}, {"_id": 0, "sent_at": 1})
+            p["emailed_at"] = datetime.fromisoformat(sent["sent_at"]).astimezone().isoformat() if sent else None
+        except Exception:
+            p["emailed_at"] = None
     return items
 
 

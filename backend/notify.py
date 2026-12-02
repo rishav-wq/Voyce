@@ -23,6 +23,7 @@ _FROM      = os.getenv("NOTIFY_FROM", "Voyce <posts@notify.voyce.co.in>")
 _REPLY_TO  = os.getenv("NOTIFY_REPLY_TO", "hello@voyce.co.in")
 APP_URL    = os.getenv("APP_URL", "https://voyce.co.in").rstrip("/")
 _QUEUE_URL = f"{APP_URL}/setup"
+FIRST_DRAFTS_TIP = 3   # a person's first drafts say where Gmail may have filed them (2 Dec 2026)
 
 
 def _already_sent(key: str) -> bool:
@@ -258,12 +259,25 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
                          "your real photo, in your colours, instead of a typographic card. Five to eight clear ones are plenty.")
     except Exception:
         pass
+    # A person's first few drafts: where to find the next ones (2 Dec 2026: Sujata's drafts were delivered to her Gmail
+    # and she couldn't see them; Gmail files a new sender's automated mail under Updates, Promotions or Spam until the
+    # reader moves one to the inbox).
+    inbox_tip = ""
+    if not in_partner:
+        try:
+            if db.notifications.count_documents({"user_id": company.get("user_id", ""), "kind": "post_ready"}) < FIRST_DRAFTS_TIP:
+                after.insert(0, "<b>Found this in Updates, Promotions or Spam?</b> Move it to your main inbox (or tap "
+                                "\"Not spam\") and add posts@notify.voyce.co.in to your contacts, so every draft reaches you.")
+                inbox_tip = ("Found this in Updates, Promotions or Spam? Move it to your main inbox and add "
+                             "posts@notify.voyce.co.in to your contacts, so every draft reaches you.\n\n")
+        except Exception:
+            pass
     # With daily posting on, tomorrow's post replaces this one (_save_pending), well before the 48 hours.
     expiry = ("If you don't approve it, it never goes out, and your next post replaces it, so stale news never goes out."
               if company.get("active") else "Posts you don't approve expire after 48 hours, so stale news never goes out.")
     text = (f"{html.unescape(intro)}\n\n{preview}\n\n"
             + (f"{src_text}\n\n" if src_text else "")
-            + f"Review and approve{'' if in_partner else ' (no login needed)'}: {url}\n\n" + ask + expiry)
+            + f"Review and approve{'' if in_partner else ' (no login needed)'}: {url}\n\n" + ask + inbox_tip + expiry)
     body = _layout("Ready for your OK" if not held_reason else "Held for your review",
                    paras, button=("Open today's draft" if in_partner else "Review and approve", url),
                    quote=preview, footer=expiry, partner=partner, image=image, after=after)
