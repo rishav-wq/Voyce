@@ -2654,6 +2654,8 @@ def _publish_payload(user_id: str, payload: dict) -> dict:
     through the older ugcPosts endpoint. If the media path fails, the day's post
     still goes out as text rather than not at all; the result says so."""
     import base64 as _b64
+    # no blank first line: on LinkedIn it pushes the hook down (2 Dec 2026, a carousel caption began with one)
+    payload = {**payload, "publish_text": str(payload.get("publish_text") or "").strip()}
     fmt = payload.get("format", "text")
     if fmt not in ("carousel", "tweet_card"):
         return li.post_to_linkedin(user_id, payload.get("publish_text", ""))
@@ -2691,6 +2693,7 @@ def _save_pending(company: dict, post_type: str, payload: dict) -> str:
     import uuid
     import secrets
     import base64 as _b64
+    payload = {**payload, **{k: payload[k].strip() for k in ("post_text", "publish_text") if isinstance(payload.get(k), str)}}
     old = [p["id"] for p in db.pending_posts.find({"company_id": company["id"], "status": "pending"}, {"id": 1})]
     if old:
         db.pending_posts.update_many({"id": {"$in": old}}, {"$set": {"status": "superseded"}})
