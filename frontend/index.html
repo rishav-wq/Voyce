@@ -884,6 +884,7 @@
     .side-prof-txt small { color: rgba(255,255,255,.55); font-size: 11.5px; }
     .side-prof-pick { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
     .side-meter { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 11px 12px; }
+    .side-meter[hidden] { display: none !important; }   /* phones: display:flex beat hidden, "0 left" flashed (2 Dec 2026) */
     .sm-k { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 4px; }
     .sm-row { font-size: 12.5px; color: rgba(255,255,255,.75); margin-top: 7px; } .sm-row b { color: #fff; }
     .sm-bar { display: block; height: 5px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; margin-top: 5px; }

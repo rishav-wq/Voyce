@@ -388,6 +388,7 @@
     .q-status.waiting { background: #fff8e6; border-color: #f0d58a; } .q-status.waiting .q-dot { background: #d18b00; box-shadow: 0 0 0 4px rgba(209,139,0,.15); }
     /* The plan's counters in the menu, as on Write */
     .side-meter { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 11px 12px; margin-bottom: 10px; }
+    .side-meter[hidden] { display: none !important; }   /* phones: display:flex beat hidden, "0 left" flashed (2 Dec 2026) */
     .sm-k { font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.5); margin-bottom: 4px; }
     .sm-row { font-size: 12.5px; color: rgba(255,255,255,.75); margin-top: 7px; } .sm-row b { color: #fff; }
     .sm-bar { display: block; height: 5px; border-radius: 99px; background: rgba(255,255,255,.14); overflow: hidden; margin-top: 5px; }
@@ -766,6 +767,20 @@
       #upgrade-modal > div { padding: 26px 20px !important; max-height: 92vh; overflow-y: auto; }
     }
   
+    /* Today's draft card as chips (2 Dec 2026 audit: helper sentences became chips) */
+    .pc-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px;}
+    .pc-chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;background:#f1f3f7;color:#3f4554;white-space:nowrap;}
+    .pc-chip svg,.pc-until svg,.pc-edit svg{width:13px;height:13px;flex:none;}
+    .pc-chip.job{background:#eef1f8;color:#24365e;font-weight:700;}
+    .pc-when{font-size:12px;color:#7a8190;}
+    .pc-until{display:inline-flex;align-items:center;gap:5px;}
+    .pc-mail{margin:0 0 10px;font-size:12.5px;color:#5b6270;}
+    .pc-mail summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:8px;}
+    .pc-mail summary::-webkit-details-marker{display:none;}
+    .pc-q{font-size:12px;color:#24365e;font-weight:600;text-decoration:underline;text-underline-offset:2px;}
+    .pc-tip{display:block;margin-top:6px;padding:8px 10px;border-radius:8px;background:#f6f7f9;line-height:1.45;}
+    .pc-edit{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:#98a0ae;margin:0 0 10px;}
+    .pc-edit.on{color:#a1780a;font-weight:600;}
     /* The growth plan card (2 Dec 2026, growth_plan.py) */
     .pl-card{background:#fff;border:1px solid #e4e7ec;border-radius:16px;padding:20px 22px;margin:0 0 22px;}
     .pl-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;margin:0;}
@@ -918,6 +933,16 @@
     .rm-exp-s span{display:block;font-size:13.5px;color:#16181d;font-weight:600;margin-top:2px;}
     .rm-exp-s.on{border-color:#24365e;box-shadow:inset 0 0 0 1px #24365e;}
     .rm-exp-s.on::after{content:"You are here";position:absolute;top:-9px;right:10px;font-size:10px;font-weight:700;background:#24365e;color:#fff;border-radius:4px;padding:2px 6px;}
+    /* the milestones as closed cards (2 Dec 2026) */
+    .rm-msrow{display:grid;gap:10px;margin-top:14px;}
+    .rm-ms{grid-row:auto;border:1px solid #e4e7ec;border-radius:12px;background:#fff;padding:10px 12px;margin:0;min-width:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:#3f4554;}
+    .rm-ms.now{border-color:var(--c);box-shadow:inset 0 0 0 1px var(--c);}
+    .rm-ms.done{background:#f8faf9;}
+    .rm-msh{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--c);}
+    .rm-ms b{display:block;font-size:13px;font-weight:600;color:#16181d;line-height:1.35;margin:0;}
+    .rm-ms small{display:block;font-size:11.5px;color:#6b7280;margin-top:auto;padding-top:2px;}
+    .rm-ms.done small{color:#18a07a;font-weight:600;}
+    @media (max-width:900px){.rm-msrow{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}
     @media (max-width:640px){.rm-page{padding:18px 14px;}.rm-kpi{padding:8px;}.rm-kpi span{font-size:11px;}.rm-fit button{padding:6px 10px;font-size:12px;}.rm-exp-row{grid-template-columns:1fr;gap:12px;}.rm-kpi b{font-size:18px;}}
 
     /* The profile kit (2 Dec 2026) */
@@ -1236,7 +1261,6 @@
         <h2>Needs your OK</h2>
         <a class="nav-link" onclick="loadPending()">Refresh</a>
       </div>
-      <p class="sec-sub">Written for today from your notes and this week's news. Change the words, the picture or the tone on the card, then approve. Nothing posts until you do.</p>
       <div id="pending-container"></div>
     </div>
 
@@ -1509,7 +1533,7 @@
       // stats-row carries "next up: type · time", so it belongs with today's work.
       today:     ["skip-offer", "pending-section", "starter-section", "question-section", "queue-empty", "upcoming-section"],
       plan:      ["plan-section"],   // the roadmap has its own tab (Rishav, 2 Dec 2026)
-      profiles:  ["profiles-head", "profiles-grid"],
+      profiles:  ["profiles-head", "profiles-sub", "profiles-grid"],   // the line under the heading too (it showed on every view)
       analytics: ["analytics-section", "log-section"],
       account:   [],
     };
@@ -2824,9 +2848,11 @@
           <span class="rm-wl">${w.state === "now" ? "Now" : "W" + w.n}</span>${w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`}
           ${rv.includes(w.n) ? `<span class="rm-rv" title="Monthly review">${_RM_STAR}</span>` : ""}</div>`;
       }
-      for (const p of d.phases) {
-        const [c] = _RM_COL[p.key] || _RM_COL.setup;
-        h += `<div class="rm-ms" style="grid-column:${p.from} / ${p.to + 1};border-color:${c}"><b style="color:${c}">${_RM_FLAG(c)} ${p.state === "done" ? "Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</b>${_escHtml(p.milestone || "")}</div>`;
+      h += `</div><div class="rm-msrow" style="grid-template-columns:repeat(${d.phases.length},minmax(0,1fr))">`;
+      for (const p of d.phases) {   // the milestones as closed cards, one per phase (2 Dec 2026)
+        const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
+        h += `<div class="rm-ms ${p.state}" style="--c:${c};--t:${t}"><div class="rm-msh">${_RM_FLAG(c)}<span>${_escHtml(p.label)}</span></div>
+          <b>${_escHtml(p.milestone || "")}</b><small>${p.state === "done" ? "✓ Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>`;
       }
       return h + `</div>`;
     }
@@ -3628,16 +3654,19 @@
       // A skip needs the draft's profile afterwards, to offer a different post for today
       window._pendingById = Object.fromEntries((Array.isArray(items) ? items : []).filter(x => x && x.id).map(x => [x.id, x]));
       // Sidebar badge: the whole point of Today is that this number is visible.
+      // only what needs them counts as waiting; a draft approved for a later day is not (2 Dec 2026)
+      const needs = items.filter(x => x && x.status !== "held").length, later = items.length - needs;
       const badge = document.getElementById("nav-pending-count");
-      if (badge) { badge.textContent = items.length; badge.hidden = !items.length; }
-      const changed = window._pendingCount !== items.length;
-      window._pendingCount = items.length;
+      if (badge) { badge.textContent = needs; badge.hidden = !needs; }
+      const changed = window._pendingCount !== needs;
+      window._pendingCount = needs;
       if (changed && window._lastLog) renderGlance(window._lastLog);
       const sub = document.getElementById("today-sub");
       const status = document.querySelector(".q-status");
-      if (status) status.classList.toggle("waiting", items.length > 0);
-      if (sub) sub.textContent = items.length
-        ? `${items.length} post${items.length === 1 ? "" : "s"} waiting for your approval. Nothing publishes until you say so.`
+      if (status) status.classList.toggle("waiting", needs > 0);
+      if (sub) sub.textContent = needs || later
+        ? [needs ? `${needs} post${needs === 1 ? "" : "s"} waiting for your approval` : "",
+           later ? `${later} approved for later` : ""].filter(Boolean).join(" · ") + (needs ? ". Nothing publishes until you say so." : ".")
         : _todayIdleText();
       if (!items.length) { section.style.display = "none"; box.innerHTML = ""; return; }
       section.style.display = "";
@@ -3646,6 +3675,8 @@
         const fmt = isDiy ? "video day — you generate &amp; post"
           : p.format === "carousel" ? "PDF carousel"
           : p.format === "tweet_card" ? "text + statement card" : "text post";
+        const fmtChip = isDiy ? ["video", "Video day"] : p.format === "carousel" ? ["deck", `Carousel${(p.slide_previews || []).length ? ` · ${(p.slide_previews || []).length} slides` : ""}`]
+          : p.format === "tweet_card" ? ["pic", "Picture post"] : ["text", "Text only"];
         const prodTag = p.product_name ? ` · ${_escHtml(p.product_name)}` : "";
         const held = p.held_reason ? `
           <div style="font-size:12.5px;color:#8a5a00;background:#fff4dc;border:1px solid #f0d58a;border-radius:8px;padding:8px 10px;margin-bottom:10px;line-height:1.45;">
@@ -3691,17 +3722,17 @@
             <span class="pend-av">${_escHtml((p.company_name || "?").trim()[0] || "?").toUpperCase()}</span>
             <div>
               <div class="pend-who">${_escHtml(p.company_name)}${prodTag}</div>
-              <div class="pend-meta">${p.job && _JOB_LABELS[p.job] ? `<span style="display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#eef1f8;color:#24365e;margin-right:6px;">${_JOB_LABELS[p.job]}</span>` : ""}${_escHtml(p.post_type)} · ${fmt} · written ${_fmtWhen(p.created_at)}</div>
+              <div class="pend-meta pc-row">${p.job && _JOB_LABELS[p.job] ? `<span class="pc-chip job">${_JOB_LABELS[p.job]}</span>` : ""}<span class="pc-chip" title="${fmt}">${_PC_IC[fmtChip[0]]}${_escHtml(fmtChip[1])}</span><span class="pc-when" title="Written ${_escHtml(_fmtWhen(p.created_at))}">${_escHtml(p.post_type)}</span></div>
             </div>
             ${_expiresChip(p)}
           </div>
           ${held}
-          ${p.emailed_at ? `<div class="pend-mail">Emailed at ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Not in your inbox? Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</div>` : ""}
+          ${p.emailed_at ? `<details class="pend-mail pc-mail"><summary><span class="pc-chip">${_PC_IC.mail}Emailed ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><span class="pc-q">Can't find it?</span></summary><span class="pc-tip">Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</span></details>` : ""}
           <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
           ${isDiy ? "" : _cardEditorApp(p)}
           <div id="diy-caption-${p.id}" class="pend-text" contenteditable="true" spellcheck="true"
                oninput="markPendingEdited('${p.id}')">${_escHtml(p.post_text)}</div>
-          <div id="edit-hint-${p.id}" style="font-size:11.5px;color:#98a0ae;margin-bottom:10px;">Click the text to edit it. Your version is what gets posted.</div>
+          <div id="edit-hint-${p.id}" class="pc-edit">${_PC_IC.pen}<span>Tap the text to change it</span></div>
           ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button><div id="pend-lip-${p.id}" hidden></div>`}
           ${srcLine}
           ${igLine}
@@ -3748,12 +3779,21 @@
       const d = new Date(s);
       return isNaN(d) ? "" : d.toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
     }
+    const _PC_IC = {pic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>', deck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="3" width="13" height="16" rx="2"/><path d="M3 7v12a2 2 0 0 0 2 2h10"/></svg>', text: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>', video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/></svg>', clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>', mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>', pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>'};
     function _expiresChip(p) {
       if (!p.expires_at || p.format === "diy_video" || p.status === "held") return "";
       // With daily posting on, the next draft replaces this one well before the 48 hours (the email says so too;
       // the chip used to promise two days).
       const prof = (currentProfiles || []).find(x => x.id === p.company_id);
-      if (prof && prof.active) return `<span class="pend-exp" title="Approve, keep it for a day, or skip it before the next draft arrives">Replaced by the next draft unless approved</span>`;
+      if (prof && prof.active) {   // "Until Fri 9:00": the next posting day replaces it (2 Dec 2026)
+        const days = Array.isArray(prof.post_days) && prof.post_days.length ? prof.post_days : [0, 1, 2, 3, 4, 5, 6];
+        let nxt = "";
+        for (let i = 1; i <= 7 && !nxt; i++) {
+          const d = new Date(); d.setDate(d.getDate() + i);
+          if (days.includes((d.getDay() + 6) % 7)) nxt = d.toLocaleDateString("en-GB", { weekday: "short" }) + (prof.post_time ? ` ${prof.post_time}` : "");
+        }
+        return `<span class="pend-exp pc-until" title="The next draft replaces this one unless you approve it, keep it for a day, or skip it">${_PC_IC.clock}${nxt ? `Until ${_escHtml(nxt)}` : "Until the next draft"}</span>`;
+      }
       const h = Math.floor((new Date(p.expires_at) - Date.now()) / 36e5);
       return `<span class="pend-exp${h < 6 ? " soon" : ""}" title="Posts you don't approve expire, so stale news never goes out">${h < 1 ? "Expires within the hour" : `Expires in ${h} h`}</span>`;
     }
@@ -3856,8 +3896,8 @@
       const hint = document.getElementById(`edit-hint-${id}`);
       if (hint && !hint.dataset.touched) {
         hint.dataset.touched = "1";
-        hint.textContent = "Edited — your version is what gets published.";
-        hint.style.color = "#a1780a";
+        hint.classList.add("on");
+        hint.innerHTML = `${_PC_IC.pen}<span>Edited: your version is what posts</span>`;
       }
     }
 
