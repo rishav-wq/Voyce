@@ -194,7 +194,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
         pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
                                                               "ig_token": 1, "ig_format": 1, "ig_slides": 1,
                                                               "ig_role": 1, "job": 1, "extra_b64": 1,
-                                                              "picture_format": 1}) or {}
+                                                              "picture_format": 1, "alt_text": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
         ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
@@ -244,6 +244,8 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     if fmt == "carousel" and n_slides and tok and not in_partner:
         image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, "The carousel's first slide")
         paras.append("The first slide is below. All the slides are on the approve page.")
+    elif fmt == "tweet_card" and n_slides and tok and not in_partner:   # a picture post shows its picture (2 Dec 2026)
+        image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, (pend.get("alt_text") or "The post's picture")[:200])
     if ig and not in_partner:   # its Instagram version (1 Dec 2026)
         role = ig.get("ig_role") or "share"
         if role == "personal":

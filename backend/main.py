@@ -3710,13 +3710,14 @@ def approve_slides(token: str, request: Request):
 
 @app.get("/approve/{token}/cover.jpg")
 def approve_cover(token: str, request: Request):
-    """A carousel's first slide, for the approval email (the approve page itself shows every slide).
-    Fetching it changes nothing, so mail scanners and image proxies opening it are harmless."""
+    """A carousel's first slide or a picture post's picture, for the approval email (the approve page shows them all;
+    picture posts were shown as text only until 2 Dec 2026). Fetching it changes nothing, so mail scanners and image
+    proxies opening it are harmless."""
     _rate_limit(f"approvecover:{_client_ip(request)}", 60)
     import base64
     pend = _pending_by_token(token)
     previews = (pend or {}).get("slide_previews") or []
-    if not pend or pend.get("format") != "carousel" or not previews:
+    if not pend or pend.get("format") not in ("carousel", "tweet_card") or not previews:
         raise HTTPException(status_code=404, detail="Not found")
     return Response(content=base64.b64decode(previews[0]), media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=86400"})
