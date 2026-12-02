@@ -3084,12 +3084,9 @@ def approve_page(token: str, request: Request):
                 '<select name="publish_on" form="approve-form" style="font:inherit;font-size:13.5px;padding:6px 8px;'
                 'border:1.5px solid #d3d8e0;border-radius:8px;background:#fff;"><option value="">now</option>'
                 + "".join(f'<option value="{html_escape(d["date"])}">on {html_escape(d["label"])}</option>' for d in days)
-                + '</select> <span style="color:#6b7280;">— a later day keeps it until then, at your usual time.</span></p>')
+                + '</select> <span style="color:#6b7280;">at your usual time</span></p>')
     inner = (f'<p style="font-size:13.5px;color:#6b7280;margin:0;">{html_escape(pend.get("company_name") or "")} · '
              f'{html_escape(pend.get("post_type") or "")} · {fmt} · <b style="color:#b45309;">{when}</b></p>'
-             + ("" if partners.current() else
-                '<p style="font-size:13px;color:#3f4554;margin:10px 0 0;line-height:1.5;">Change the words, the picture or the '
-                'tone below, then approve. Nothing posts until you tap Approve.</p>')
              + preview
              + (slides if pend.get("format") == "carousel" else "")
              + (f'<div style="white-space:pre-wrap;font-size:15px;line-height:1.6;color:#1d2027;border:1px solid #eef1f6;'
@@ -3102,12 +3099,29 @@ def approve_page(token: str, request: Request):
                 f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 0;">'
                 f'{_btn("Approve & post to LinkedIn", primary=True, form_action=f"/approve/{token}", form_id="approve-form")}'
                 f'{_btn("Open in Voyce", "/setup#today")}</div>'
-                f'<div style="margin:14px 0 0;">{_btn("Skip this post", form_action=f"/approve/{token}/skip")}</div>'
-                '<p style="font-size:12.5px;color:#6b7280;margin:18px 0 0;line-height:1.5;">Approving publishes it now to the '
-                'LinkedIn account connected to this profile. This link is just for you, so don\'t forward the email.</p>'
+                f'<div style="margin:14px 0 0;">{_btn("Skip this post", form_action=f"/approve/{token}/skip", form_id="skip-form")}</div>'
+                '<p style="font-size:12.5px;color:#6b7280;margin:18px 0 0;line-height:1.5;">Approving posts it to the LinkedIn '
+                'account on this profile. This link is just for you: please don\'t forward the email.</p>'
+                + _approve_bar()
                 + _ig_box(pend, company)
                 + _question_box(pend, token)))
     return _approve_shell("Ready for your OK", inner)
+
+
+def _approve_bar() -> str:
+    """Phones: Approve and Skip in a bar fixed to the bottom (the buttons sat ~1,700 px down; 2 Dec 2026 visual audit).
+    They submit the page's own forms, so the edited text and the chosen day go with them."""
+    return ('<style>.ap-bar{display:none}@media (max-width:640px){.ap-bar{display:flex;position:fixed;left:0;right:0;bottom:0;'
+            'z-index:50;gap:10px;align-items:center;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#fff;'
+            'border-top:1px solid #e4e7ec}.ap-bar button{font:inherit;font-weight:600;font-size:15px;border-radius:10px;'
+            'padding:12px 16px;cursor:pointer}.ap-bar .go{flex:1;background:#24365e;color:#fff;border:1px solid #24365e}'
+            '.ap-bar .no{background:#fff;color:#24365e;border:1px solid #d3d8e0}body{padding-bottom:96px!important}}</style>'
+            '<div class="ap-bar" role="region" aria-label="Approve or skip">'
+            '<button type="submit" form="approve-form" class="go" id="ap-go">Approve &amp; post</button>'
+            '<button type="submit" form="skip-form" class="no">Skip</button></div>'
+            '<script>(function(){var s=document.querySelector(\'select[name="publish_on"]\'),b=document.getElementById("ap-go");'
+            'if(!s||!b)return;s.addEventListener("change",function(){var o=s.options[s.selectedIndex];'
+            'b.textContent=s.value?"Approve for "+o.text.replace(/^on /,""):"Approve & post";});})();</script>')
 
 
 def _ig_box(pend: dict, company: dict) -> str:
@@ -3164,7 +3178,7 @@ def _edit_box(pend: dict) -> str:
             f'{html_escape(text)}</textarea>'
             # sized to its text once the page has laid out (no CSS can do this; the handler is the same as oninput)
             '<script>(function(){var t=document.querySelector(\'textarea[name="text"]\');if(t){' + grow.replace("this", "t") + '}})();</script>'
-            '<p style="font-size:12.5px;color:#6b7280;margin:6px 0 0;line-height:1.5;">Change any wording here. Whatever is in the box is what gets posted when you approve.</p>')
+            '<p style="font-size:12.5px;color:#6b7280;margin:6px 0 0;line-height:1.5;">✎ Edit it here: what\'s in the box is what posts.</p>')
 
 
 def _style_box(pend: dict, token: str) -> str:
