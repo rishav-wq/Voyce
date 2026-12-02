@@ -76,6 +76,26 @@
     .progress-wrap { background: #e7ebf4; border-radius: 100px; height: 8px; overflow: hidden; margin-bottom: 16px; }
     .progress-bar { height: 100%; background: #24365e; border-radius: 100px; transition: width 0.4s ease; width: 0%; }
     .loading-msg { font-size: 13px; color: #24365e; font-weight: 600; min-height: 20px; }
+    /* the questions on the wait screen, and screen 1's fold (2 Dec 2026) */
+    .ob-more { margin: 4px 0 16px; }
+    .ob-more summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: #24365e; }
+    #ob-loading .ob-wait { text-align: center; }
+    #ob-loading .ob-qs { text-align: left; margin-top: 22px; border-top: 1px solid #eef1f6; padding-top: 18px; }
+    #ob-loading .ob-qs p.ob-qk { font-size: 12px; font-weight: 700; letter-spacing: .04em; color: #6b7280; margin: 0 0 12px; text-transform: uppercase; }
+    #ob-loading .ob-qs .form-hint { margin: 6px 0 0; color: #5b6270; font-size: 12.5px; }
+    #ob-loading .ob-qs p.ob-qdone { font-size: 14px; color: #15803d; font-weight: 600; margin: 0; }
+    .ob-qnav { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+    .ob-qnav[hidden] { display: none; }
+    .ob-skipq { background: none; border: 0; color: #6b7280; font: inherit; font-size: 13.5px; cursor: pointer; padding: 8px 0; }
+    .ob-nextq { background: #24365e; color: #fff; border: 0; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; padding: 9px 18px; cursor: pointer; }
+    .form-group label.ob-drop, .ob-drop { display: flex; align-items: center; justify-content: center; min-height: 72px; border: 2px dashed #c8cfdb; border-radius: 12px; background: #fbfcfe; color: #24365e; font-weight: 600; font-size: 14px; cursor: pointer; }
+    .ob-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .ob-ready { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: #e6f4ea; color: #15803d; font-weight: 600; font-size: 14px; text-align: left; }
+    .ob-ready[hidden] { display: none; }
+    .ob-ready span { flex: 1 1 200px; }
+    .ob-ready .submit-btn { width: auto; margin: 0; padding: 10px 18px; }
+    .ob-ready.fail { background: #fff4e5; color: #8a4b00; }
+    .ob-ready.fail a { color: #24365e; font-weight: 600; font-size: 13.5px; }
 
         /* ── Wordmark: cursive V flowing straight into "oyce", no gap ──────────────
        Fraunces italic is the same face as the italic "you" on the landing page,
@@ -120,78 +140,37 @@
   <div class="ob-wrap">
     <div class="ob-card">
 
-      <!-- Main: one question -->
+      <!-- Main: one question. The rest are asked while the first post is written (2 Dec 2026: the form had grown
+           to 11 questions above its button). -->
       <div id="ob-main">
         <div class="ob-kicker">Quick setup · about a minute</div>
         <h1>Welcome to Voyce 👋</h1>
-        <p class="ob-sub">Answer one question and Voyce writes your first post, from this week's news in your niche. Nothing posts until you say so.</p>
+        <p class="ob-sub">Tell Voyce what you post about and it writes your first post from this week's news in your niche. Nothing posts until you say so.</p>
 
         <form onsubmit="submitOnboarding(event)">
           <!-- Role first: it fills the topic suggestions right under the topics box -->
           <div class="form-group">
             <label for="ob-role">Your role <span class="optional-tag">(optional)</span></label>
             <input id="ob-role" placeholder="e.g. Fractional CMO, Leadership Coach, Consultant" autocomplete="off" />
-            <p class="form-hint">Voyce suggests topics from it and writes at your level.</p>
           </div>
           <div class="form-group">
             <label for="ob-topic">What do you post about? *</label>
             <input id="ob-topic" placeholder="e.g. leadership, B2B marketing, fundraising" autocomplete="off" required />
-            <p class="form-hint">A few topics, comma-separated, is perfect.</p>
             <div class="topic-suggest" id="ob-topic-suggest"></div>
           </div>
-          <!-- Goal and audience (2 Dec 2026): optional; they aim the plan and every post's ending. Editable later in
-               the profile section. -->
           <div class="form-group">
-            <span class="ob-q">What should LinkedIn do for you? <span class="optional-tag">(optional)</span></span>
-            <div class="ob-goal" role="radiogroup" aria-label="What should LinkedIn do for you?">
-              <label><input type="radio" name="ob-goal" value="leads"><span>Bring clients and enquiries</span></label>
-              <label><input type="radio" name="ob-goal" value="authority"><span>Make me known for my field</span></label>
-              <label><input type="radio" name="ob-goal" value="network"><span>Grow my network</span></label>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="ob-audience">Who should read your posts? <span class="optional-tag">(optional)</span></label>
-            <input id="ob-audience" maxlength="200" placeholder="e.g. HR heads at mid-size IT firms in India" autocomplete="off" />
-            <p class="form-hint">You can change both later in your profile.</p>
-          </div>
-          <div class="form-group">
-            <label>Roughly how many LinkedIn followers do you have? <span class="optional-tag">(optional)</span></label>
-            <div class="ob-goal" role="radiogroup">
-              <label><input type="radio" name="ob-band" value="u500"><span>Under 500</span></label>
-              <label><input type="radio" name="ob-band" value="500_1k"><span>500 to 1,000</span></label>
-              <label><input type="radio" name="ob-band" value="1k_5k"><span>1,000 to 5,000</span></label>
-              <label><input type="radio" name="ob-band" value="5k_10k"><span>5,000 to 10,000</span></label>
-              <label><input type="radio" name="ob-band" value="10k"><span>10,000+</span></label>
-            </div>
-            <label style="margin-top:10px;display:block;">How often do you post now? <span class="optional-tag">(optional)</span></label>
-            <div class="ob-goal" role="radiogroup">
-              <label><input type="radio" name="ob-freq" value="rarely"><span>Rarely or never</span></label>
-              <label><input type="radio" name="ob-freq" value="monthly"><span>About once a month</span></label>
-              <label><input type="radio" name="ob-freq" value="weekly"><span>Every week</span></label>
-            </div>
-            <p class="form-hint">Your plan fits where you start: a new account builds connections first, a big one moves faster.</p>
-          </div>
-          <div class="form-group">
-            <label for="ob-offer">Is there a free first step people can take with you? <span class="optional-tag">(optional)</span></label>
-            <input id="ob-offer" maxlength="160" placeholder="e.g. A free 20-minute call about your team's first 90 days" autocomplete="off" />
-            <input id="ob-offer-link" maxlength="200" placeholder="Its link, if it has one (e.g. calendly.com/you)" autocomplete="off" style="margin-top:8px;" />
-            <p class="form-hint">From your third week, one post a week ends with a short P.S. about it. Never a sales post.</p>
-          </div>
-          <div class="form-group">
-            <label for="ob-photos">A few photos of you <span class="optional-tag">(optional)</span></label>
-            <input type="file" id="ob-photos" accept="image/*" multiple />
-            <p class="form-hint">Real photos, at work or with people. Picture posts use them as they are; Voyce never changes your face. You can sort them in Settings.</p>
-          </div>
-          <div class="form-group">
-            <label for="ob-advice">What advice do you find yourself repeating to clients? <span class="optional-tag">(optional)</span></label>
+            <label for="ob-advice">Advice you find yourself repeating to clients <span class="optional-tag">(optional)</span></label>
             <textarea id="ob-advice" rows="2" maxlength="1200" placeholder="A sentence or two, the way you'd say it to a client." style="min-height:64px;"></textarea>
-            <p class="form-hint">Your first post is built around it. Only you know this, so it's what makes a post sound like you.</p>
+            <p class="form-hint">Your first post is built around it.</p>
           </div>
-          <div class="form-group">
-            <label for="ob-posts">Paste 1–3 of your LinkedIn posts <span class="optional-tag">(optional, makes it sound like you)</span></label>
-            <textarea id="ob-posts" placeholder="Paste a few recent posts, with a line of --- (three dashes) between them."></textarea>
-            <p class="form-hint">Voyce learns your voice and length from them. Without them it writes in a clear, conversational voice.</p>
-          </div>
+          <details class="ob-more">
+            <summary>Make it sound like you <span class="optional-tag">(optional)</span></summary>
+            <div class="form-group" style="margin:10px 0 0;">
+              <label for="ob-posts">Paste 1–3 of your LinkedIn posts</label>
+              <textarea id="ob-posts" placeholder="Paste a few recent posts, with a line of --- (three dashes) between them."></textarea>
+              <p class="form-hint">Voyce learns your voice and length from them.</p>
+            </div>
+          </details>
           <div id="ob-error" class="error-msg"></div>
           <button type="submit" class="submit-btn" id="ob-btn">Write my first post →</button>
         </form>
@@ -202,13 +181,61 @@
         <p class="ob-company-note">Posting for a client? <a href="/setup#profiles" onclick="skipOnboarding('/setup#profiles');return false;">Add a profile for them</a> in Settings, then send them a link to connect their LinkedIn.</p>
       </div>
 
-      <!-- Loading -->
+      <!-- Loading, with the other questions asked while the post is written (2 Dec 2026) -->
       <div id="ob-loading">
-        <div class="loading-icon">⚡</div>
-        <h2 id="ob-loading-title">Writing your first post…</h2>
-        <p id="ob-loading-sub">Voyce is reading this week's news in your niche. Usually under a minute.</p>
-        <div class="progress-wrap"><div class="progress-bar" id="ob-bar"></div></div>
-        <div class="loading-msg" id="ob-loading-msg">Saving your profile…</div>
+        <div class="ob-wait">
+          <h2 id="ob-loading-title">Writing your first post…</h2>
+          <div class="progress-wrap"><div class="progress-bar" id="ob-bar"></div></div>
+          <div class="loading-msg" id="ob-loading-msg">Saving your profile…</div>
+        </div>
+        <div class="ob-ready" id="ob-ready" hidden><span>Your first post is ready.</span><button type="button" class="submit-btn" onclick="obSeePost()">See it →</button></div>
+        <div class="ob-ready fail" id="ob-fail" hidden><span>Your first post couldn't be written just now. Your profile is saved.</span>
+          <button type="button" class="submit-btn" onclick="obRetry()">Try again</button><a href="#" onclick="obToWrite(event)">Open Write instead</a></div>
+        <div class="ob-qs" id="ob-qs">
+          <p class="ob-qk">While Voyce writes · <span id="ob-qn">1 of 5</span> · all optional</p>
+          <div class="ob-qstep form-group" data-q="goal">
+            <span class="ob-q">What should LinkedIn do for you?</span>
+            <div class="ob-goal" role="radiogroup" aria-label="What should LinkedIn do for you?">
+              <label><input type="radio" name="ob-goal" value="leads"><span>Bring clients and enquiries</span></label>
+              <label><input type="radio" name="ob-goal" value="authority"><span>Make me known for my field</span></label>
+              <label><input type="radio" name="ob-goal" value="network"><span>Grow my network</span></label>
+            </div>
+          </div>
+          <div class="ob-qstep form-group" data-q="audience" hidden>
+            <label for="ob-audience" class="ob-q">Who should read your posts?</label>
+            <input id="ob-audience" maxlength="200" placeholder="e.g. HR heads at mid-size IT firms in India" autocomplete="off" />
+          </div>
+          <div class="ob-qstep form-group" data-q="start" hidden>
+            <span class="ob-q">Roughly how many LinkedIn followers do you have?</span>
+            <div class="ob-goal" role="radiogroup">
+              <label><input type="radio" name="ob-band" value="u500"><span>Under 500</span></label>
+              <label><input type="radio" name="ob-band" value="500_1k"><span>500 to 1,000</span></label>
+              <label><input type="radio" name="ob-band" value="1k_5k"><span>1,000 to 5,000</span></label>
+              <label><input type="radio" name="ob-band" value="5k_10k"><span>5,000 to 10,000</span></label>
+              <label><input type="radio" name="ob-band" value="10k"><span>10,000+</span></label>
+            </div>
+            <span class="ob-q" style="margin-top:14px;">How often do you post now?</span>
+            <div class="ob-goal" role="radiogroup">
+              <label><input type="radio" name="ob-freq" value="rarely"><span>Rarely or never</span></label>
+              <label><input type="radio" name="ob-freq" value="monthly"><span>About once a month</span></label>
+              <label><input type="radio" name="ob-freq" value="weekly"><span>Every week</span></label>
+            </div>
+          </div>
+          <div class="ob-qstep form-group" data-q="offer" hidden>
+            <label for="ob-offer" class="ob-q">Is there a free first step people can take with you?</label>
+            <input id="ob-offer" maxlength="160" placeholder="e.g. A free 20-minute call about your team's first 90 days" autocomplete="off" />
+            <input id="ob-offer-link" maxlength="200" placeholder="Its link, if it has one (e.g. calendly.com/you)" autocomplete="off" style="margin-top:8px;" />
+            <p class="form-hint">From week 3, one post a week ends with a short P.S. about it. Never a sales post.</p>
+          </div>
+          <div class="ob-qstep form-group" data-q="photos" hidden>
+            <span class="ob-q">A few photos of you, at work or with people</span>
+            <label class="ob-drop" for="ob-photos"><span id="ob-drop-txt">Choose photos</span></label>
+            <input type="file" id="ob-photos" class="ob-file" accept="image/*" multiple onchange="obPhotos(this)" />
+            <p class="form-hint">Picture posts use them as they are. Voyce never changes your face.</p>
+          </div>
+          <div class="ob-qstep" data-q="done" hidden><p class="ob-qdone">That's everything. You can change these any time in Settings.</p></div>
+          <div class="ob-qnav" id="ob-qnav"><button type="button" class="ob-skipq" onclick="obNextQ(true)">Skip</button><button type="button" class="ob-nextq" onclick="obNextQ()">Next</button></div>
+        </div>
       </div>
 
       <!-- Your first post -->
@@ -441,25 +468,19 @@
         }
         const profile = await res.json();
         _profileId = profile.id; _topic = topic;
+        _profileReadyResolve();   // answers given on the wait screen can be saved now
         _voiceCount = (profile.linkedin_top_posts || []).length; _hasVoice = !!_voiceCount;
         localStorage.setItem("cm_profile_id", _profileId);
         await _saveAdvice();   // before the first post, so the post is built around it
-        const photosDone = _savePhotos();   // their photos upload while the first post is written
         // A How-To uses the advice note; the weekday's type may be news-led, and those skip notes (audit 28 Nov).
         const post = await _writeFirst(_adviceText ? "how_to" : "");
         _builtOnAdvice = !!(post && _adviceText);
-        if (!post) {
-          // Couldn't write it here: the composer still opens with the topic filled in.
-          localStorage.setItem("cm_seed_topic", topic);
-          await photosDone;   // leaving the page would cut an upload off
-          stopObProgress();
-          setTimeout(() => { window.location.href = "/tool"; }, 400);
-          return;
-        }
-        stopObProgress();
-        _showFirst(post);
+        // a bar says it's ready (no jump away from a half-typed answer); a failure is said, with Try again or Write
+        if (!post) { obFail(); return; }
+        obReady(post);
       } catch (ex) {
         stopObProgress();
+        _profileReadyResolve();   // nothing waits on a profile that wasn't made
         document.getElementById("ob-loading").style.display = "none";
         document.getElementById("ob-main").style.display = "block";
         _obSent = false; _obBtn(false);
@@ -496,6 +517,83 @@
           } catch (_) {}
         }
       })();
+    }
+
+    // ── The other questions, one at a time while the first post is written (2 Dec 2026) ────────────────────────
+    const _OB_QS = ["goal", "audience", "start", "offer", "photos"];
+    let _obQ = 0, _obPost = null, _obSaves = [], _obUploads = Promise.resolve(), _profileReadyResolve;
+    const _profileReady = new Promise(r => { _profileReadyResolve = r; });
+    function _obShowQ() {
+      document.querySelectorAll(".ob-qstep").forEach(el => { el.hidden = el.dataset.q !== (_OB_QS[_obQ] || "done"); });
+      const n = document.getElementById("ob-qn");
+      if (n) n.textContent = _obQ < _OB_QS.length ? `${_obQ + 1} of ${_OB_QS.length}` : "done";
+      const nav = document.getElementById("ob-qnav");
+      if (nav) nav.hidden = _obQ >= _OB_QS.length;
+    }
+    function _obAnswers(q) {
+      const pick = name => ((document.querySelector(`input[name="${name}"]:checked`) || {}).value) || "";
+      const val = id => ((document.getElementById(id) || {}).value || "").trim();
+      if (q === "goal") return { goal: pick("ob-goal") };
+      if (q === "audience") return { audience: val("ob-audience").slice(0, 200) };
+      if (q === "start") return { start_band: pick("ob-band"), start_freq: pick("ob-freq") };
+      if (q === "offer") return { offer_line: val("ob-offer").slice(0, 160), offer_link: val("ob-offer-link").slice(0, 200) };
+      return {};
+    }
+    async function _obSave(ans) {
+      const body = Object.fromEntries(Object.entries(ans).filter(([, v]) => v));
+      if (!Object.keys(body).length) return;
+      await _profileReady;
+      if (!_profileId) return;
+      try {
+        await fetch(`/companies/${encodeURIComponent(_profileId)}/setup-answers`, { method: "POST",
+          headers: { "Content-Type": "application/json", "x-token": getToken() }, body: JSON.stringify(body) });
+      } catch (_) {}
+    }
+    function obNextQ(skip) {
+      const q = _OB_QS[_obQ];
+      if (!skip && q) _obSaves.push(_obSave(_obAnswers(q)));
+      _obQ = Math.min(_obQ + 1, _OB_QS.length);
+      _obShowQ();
+    }
+    // a goal is one tap: it moves on by itself
+    document.addEventListener("change", e => {
+      if (e.target && e.target.name === "ob-goal" && _OB_QS[_obQ] === "goal") setTimeout(() => { if (_OB_QS[_obQ] === "goal") obNextQ(); }, 250);
+    });
+    function obPhotos(inp) {
+      const n = ((inp && inp.files) || []).length, t = document.getElementById("ob-drop-txt");
+      if (!n) return;
+      if (t) t.textContent = `Adding ${n} photo${n === 1 ? "" : "s"}…`;
+      _obUploads = (async () => { await _profileReady; await _savePhotos(); if (t) t.textContent = `${n} photo${n === 1 ? "" : "s"} added ✓`; })();
+    }
+    function obReady(post) {
+      _obPost = post;
+      stopObProgress();
+      document.getElementById("ob-loading-title").textContent = "Your first post is written";
+      document.getElementById("ob-loading-msg").textContent = "";
+      document.getElementById("ob-ready").hidden = false;
+    }
+    async function obSeePost() {
+      await Promise.all(_obSaves);   // what they answered is saved before the page moves on
+      _showFirst(_obPost);
+    }
+    function obFail() {
+      stopObProgress();
+      document.getElementById("ob-loading-title").textContent = "Your profile is saved";
+      document.getElementById("ob-loading-msg").textContent = "";
+      document.getElementById("ob-fail").hidden = false;
+    }
+    async function obRetry() {
+      document.getElementById("ob-fail").hidden = true;
+      document.getElementById("ob-loading-title").textContent = "Writing your first post…";
+      startObProgress();
+      const post = await _writeFirst(_adviceText ? "how_to" : "");
+      if (post) obReady(post); else obFail();
+    }
+    async function obToWrite(e) {
+      if (e) e.preventDefault();
+      localStorage.setItem("cm_seed_topic", _topic);   // the composer opens with the topic filled in
+      await Promise.all([_obUploads, ..._obSaves]);   // leaving would cut an upload or a save off
+      window.location.href = "/tool";
     }
 
     // Pressed means busy: greyed, a spinner, no second submit.

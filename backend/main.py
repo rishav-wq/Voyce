@@ -2710,6 +2710,34 @@ def get_companies(x_token: str = Header(None)):
     return companies
 
 
+class SetupAnswers(BaseModel):
+    goal: str | None = None
+    audience: str | None = None
+    start_band: str | None = None
+    start_freq: str | None = None
+    offer_line: str | None = None
+    offer_link: str | None = None
+
+
+@app.post("/companies/{company_id}/setup-answers")
+def setup_answers(company_id: str, body: SetupAnswers, x_token: str = Header(None)):
+    """The onboarding questions answered while the first post is written (2 Dec 2026: the form had grown to 11
+    questions above its button, so only the topic stays on screen 1). Sets only what was sent, cleaned as on create."""
+    from company import (clean_goal, clean_audience, clean_choice, clean_offer_line, clean_offer_link,
+                         START_BANDS, START_FREQS)
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    _rate_limit(f"setup-answers:{user['id']}", 60)
+    clean = {"goal": clean_goal, "audience": clean_audience, "offer_line": clean_offer_line, "offer_link": clean_offer_link,
+             "start_band": lambda v: clean_choice(v, START_BANDS), "start_freq": lambda v: clean_choice(v, START_FREQS)}
+    upd = {k: clean[k](getattr(body, k) or "") for k in body.model_fields_set if k in clean}
+    if upd:
+        db.companies.update_one({"id": company_id}, {"$set": upd})
+    return {"saved": sorted(upd)}
+
+
 @app.put("/companies/{company_id}")
 def edit_company(company_id: str, request: CompanyRequest, x_token: str = Header(None)):
     user = _require_user(x_token)
