@@ -179,3 +179,52 @@ def tick(company: dict, item: str, done: bool) -> dict:
         raise ValueError("Unknown item.")
     _col().update_one({"company_id": company["id"]}, {"$set": {f"ticks.{item}": bool(done)}}, upsert=True)
     return get(company) or {}
+
+
+def banner_png(company: dict, kit: dict) -> bytes:
+    """The banner text (promise, proof, next step) as a LinkedIn banner, 1584 x 396, on a flat fill in their own look.
+    The text sits right of centre: on a desktop profile the photo covers the bottom left, and phones crop the sides
+    (rules in Desktop/voyce-samples/rishav-linkedin/profile-setup.md)."""
+    import io
+    from PIL import Image, ImageDraw
+    import editorial as E
+    S = E.S
+    W, H = 1584 * S, 396 * S
+    L = E._looks(company)
+    t = L["dark"]
+    img = Image.new("RGB", (W, H), t["bg"])
+    d = ImageDraw.Draw(img)
+    b = kit.get("banner") or {}
+    line, proof, nxt = (" ".join(str(b.get(k) or "").split()) for k in ("line", "proof", "next"))
+    x0, x1 = int(W * 0.34), W - 90 * S
+    max_w = x1 - x0
+    for px in (60, 54, 48, 43, 38):
+        f_line = E.serif(px)
+        rows = E._wrap(d, [(w, False) for w in line.split()], lambda h: f_line, max_w)
+        if len(rows) <= 2:
+            break
+    f_proof, f_next = E.sans(25, "regular", L["font"]), E.sans(22, "semi", L["font"])
+    lh = E._lh(d, f_line)
+    pad_x, pad_y = 20 * S, 11 * S
+    pill_h = E._lh(d, f_next) + 2 * pad_y
+    block = len(rows) * lh + (10 * S) * (len(rows) - 1) + (26 * S + E._lh(d, f_proof) if proof else 0) + (30 * S + pill_h if nxt else 0)
+    y = (H - block) // 2
+    for r in rows:
+        d.text((x0, y), " ".join(w for w, _ in r), font=f_line, fill=t["ink"])
+        y += lh + 10 * S
+    y += 16 * S
+    if proof:
+        d.text((x0, y), proof, font=f_proof, fill=t["body"])
+        y += E._lh(d, f_proof) + 30 * S
+    if nxt:
+        w = E._tw(d, nxt, f_next) + 2 * pad_x
+        d.rounded_rectangle([x0, y, x0 + w, y + pill_h], radius=pill_h // 2, fill=t["marker"])
+        d.text((x0 + pad_x, y + pad_y), nxt, font=f_next, fill=t["on_marker"])
+    logo = (L.get("logo") or {}).get("dark")
+    if logo is not None:
+        lh_logo = 46 * S
+        mark = logo.resize((int(logo.width * lh_logo / logo.height), lh_logo))
+        img.paste(mark, (W - 90 * S - mark.width, 40 * S), mark)
+    buf = io.BytesIO()
+    img.resize((1584, 396), Image.LANCZOS).save(buf, format="PNG")
+    return buf.getvalue()

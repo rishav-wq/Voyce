@@ -4811,6 +4811,17 @@ def make_profile_kit(company_id: str, x_token: str = Header(None)):
         raise HTTPException(status_code=500, detail="It couldn't be written just now. Try again in a minute.")
 
 
+@app.get("/companies/{company_id}/profile-kit/banner.png")
+def profile_kit_banner(company_id: str, x_token: str = Header(None)):
+    """The kit's banner text as a ready-to-upload LinkedIn banner (1584 x 396), in their own look."""
+    import profile_kit
+    _, company = _my_company(company_id, x_token)
+    doc = profile_kit.get(company) or {}
+    if not ((doc.get("kit") or {}).get("banner") or {}).get("line"):
+        raise HTTPException(status_code=404, detail="Write your profile kit first.")
+    return Response(profile_kit.banner_png(company, doc["kit"]), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @app.post("/companies/{company_id}/profile-kit/tick")
 def tick_profile_kit(company_id: str, body: KitTick, x_token: str = Header(None)):
     import profile_kit

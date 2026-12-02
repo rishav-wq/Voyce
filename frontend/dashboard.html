@@ -2671,6 +2671,7 @@
       try {
         const r = await fetch(`/companies/${id}/profile-kit`, { headers: ah() });
         const d = await r.json().catch(() => ({}));
+        if (d && d.kit) setTimeout(() => kitBanner(id, false), 0);
         box.innerHTML = d && d.kit ? _kitHtml(id, d) : `<p class="pl-sub">Voyce writes your LinkedIn headline, About, banner text and Featured, and your Instagram bio, from what it knows about you. You paste them in.</p>
           <button type="button" class="act-btn primary" style="margin-top:8px;" onclick="makeKit('${id}', this)">Write my profile kit</button>`;
       } catch (_) {}
@@ -2682,11 +2683,23 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { toast(d.detail || "It couldn't be written just now.", "warn"); if (el) { el.disabled = false; el.textContent = "Write my profile kit"; } return; }
         document.getElementById(`pk-${id}`).innerHTML = _kitHtml(id, d);
+        kitBanner(id, false);
       } catch (_) { toast("It couldn't be written just now.", "warn"); if (el) { el.disabled = false; el.textContent = "Write my profile kit"; } }
     }
     function kitCopy(btn) {
       const t = btn.parentNode.querySelector(".pk-t");
       navigator.clipboard.writeText(t ? t.innerText : "").then(() => { btn.textContent = "Copied"; setTimeout(() => { btn.textContent = "Copy"; }, 1500); });
+    }
+    // The banner image (2 Dec 2026): the kit's banner text drawn at 1584 x 396 in their look, previewed and downloaded
+    async function kitBanner(id, download) {
+      try {
+        const r = await fetch(`/companies/${id}/profile-kit/banner.png`, { headers: ah() });
+        if (!r.ok) return;
+        const url = URL.createObjectURL(await r.blob());
+        const img = document.getElementById(`pk-ban-${id}`);
+        if (img) img.src = url;
+        if (download) { const a = document.createElement("a"); a.href = url; a.download = "linkedin-banner.png"; document.body.appendChild(a); a.click(); a.remove(); }
+      } catch (_) {}
     }
     async function kitTick(id, item, on) {
       try { await fetch(`/companies/${id}/profile-kit/tick`, { method: "POST", headers: ah(), body: JSON.stringify({ item, done: on }) }); } catch (_) {}
@@ -2696,7 +2709,9 @@
       const copy = (txt) => `<div class="pk-opt"><div class="pk-t">${_escHtml(txt).replace(/\n/g, "<br>")}</div><button type="button" class="act-btn" onclick="kitCopy(this)">Copy</button></div>`;
       const sec = (item, title, hint, body) => body ? `<div class="pk-sec"><label class="pk-h"><input type="checkbox" ${ticks[item] ? "checked" : ""} onchange="kitTick('${id}', '${item}', this.checked)"> <b>${title}</b></label>${hint ? `<p class="pl-sub">${hint}</p>` : ""}${body}</div>` : "";
       const b = k.banner || {};
-      const banner = (b.line || b.next) ? copy([b.line, b.proof, b.next].filter(Boolean).join("\n")) : "";
+      const banner = (b.line || b.next) ? copy([b.line, b.proof, b.next].filter(Boolean).join("\n"))
+        + `<img id="pk-ban-${id}" alt="Your LinkedIn banner" style="display:block;width:100%;margin-top:8px;border-radius:8px;border:1px solid #e4e7ec;min-height:40px;background:#f4f5f7;">
+           <button type="button" class="act-btn" style="margin-top:8px;" onclick="kitBanner('${id}', true)">Download the banner image</button>` : "";
       const pins = (k.ig_pins || []).map((p, i) => `<div class="pk-opt"><div class="pk-t"><b>${i + 1}. ${_escHtml(p.title)}</b><br>${_escHtml(p.what)}</div></div>`).join("");
       return `
         ${k.promise ? `<p class="pk-promise">Your promise, said three times: <b>${_escHtml(k.promise)}</b></p>` : ""}
