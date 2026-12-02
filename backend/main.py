@@ -999,6 +999,8 @@ class CompanyRequest(BaseModel):
     audience: str = Field("", max_length=200)   # who should read the posts, in their words
     offer_line: str = Field("", max_length=160)   # their free first step (2 Dec 2026): Friday's P.S. from week 3
     offer_link: str = Field("", max_length=200)   # where it is, typed in the P.S. as written
+    start_band: str = ""    # their LinkedIn followers when they start (growth_plan.BANDS), optional
+    start_freq: str = ""    # how often they post now (growth_plan.FREQS), optional
     timezone: str = ""      # IANA zone from the browser, e.g. "America/New_York"; post_time is local to it
 
 
@@ -2715,7 +2717,7 @@ def edit_company(company_id: str, request: CompanyRequest, x_token: str = Header
         data = _clean_li_photo(request.model_dump())
         if not _is_pro(user):
             data["carousel_enabled"] = False
-        for k in ("offer_line", "offer_link"):   # a form without the offer fields leaves the offer as it is
+        for k in ("offer_line", "offer_link", "start_band", "start_freq"):   # a form without these leaves them as they are
             if k not in request.model_fields_set:
                 data.pop(k, None)
             else:

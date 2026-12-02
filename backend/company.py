@@ -100,6 +100,8 @@ def save_company(profile: dict) -> dict:
         "audience":         clean_audience(profile.get("audience", "")),   # who should read the posts
         "offer_line":       clean_offer_line(profile.get("offer_line", "")),   # their free first step (2 Dec 2026)
         "offer_link":       clean_offer_link(profile.get("offer_link", "")),
+        "start_band":       clean_choice(profile.get("start_band", ""), START_BANDS),   # their starting point (2 Dec 2026)
+        "start_freq":       clean_choice(profile.get("start_freq", ""), START_FREQS),
     }
 
     db.companies.replace_one({"id": company_id}, {"_id": company_id, **entry}, upsert=True)
@@ -129,6 +131,15 @@ def clean_goal(value) -> str:
 
 def clean_audience(value) -> str:
     return " ".join(str(value or "").split())[:200]
+
+
+START_BANDS = ("u500", "500_1k", "1k_5k", "5k_10k", "10k")
+START_FREQS = ("rarely", "monthly", "weekly")
+
+
+def clean_choice(value, allowed: tuple) -> str:
+    v = str(value or "").strip()
+    return v if v in allowed else ""
 
 
 def clean_offer_line(value) -> str:
@@ -162,6 +173,10 @@ def update_company(company_id: str, data: dict) -> dict | None:
         c["offer_line"] = clean_offer_line(data["offer_line"])
     if "offer_link" in data:
         c["offer_link"] = clean_offer_link(data["offer_link"])
+    if "start_band" in data:
+        c["start_band"] = clean_choice(data["start_band"], START_BANDS)
+    if "start_freq" in data:
+        c["start_freq"] = clean_choice(data["start_freq"], START_FREQS)
     # An edit form without a time zone (or with a bad one) keeps the stored one.
     tz = valid_tz(data.get("timezone", ""))
     if tz:

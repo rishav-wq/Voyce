@@ -155,6 +155,23 @@
             <p class="form-hint">You can change both later in your profile.</p>
           </div>
           <div class="form-group">
+            <label>Roughly how many LinkedIn followers do you have? <span class="optional-tag">(optional)</span></label>
+            <div class="ob-goal" role="radiogroup">
+              <label><input type="radio" name="ob-band" value="u500"><span>Under 500</span></label>
+              <label><input type="radio" name="ob-band" value="500_1k"><span>500 to 1,000</span></label>
+              <label><input type="radio" name="ob-band" value="1k_5k"><span>1,000 to 5,000</span></label>
+              <label><input type="radio" name="ob-band" value="5k_10k"><span>5,000 to 10,000</span></label>
+              <label><input type="radio" name="ob-band" value="10k"><span>10,000+</span></label>
+            </div>
+            <label style="margin-top:10px;display:block;">How often do you post now? <span class="optional-tag">(optional)</span></label>
+            <div class="ob-goal" role="radiogroup">
+              <label><input type="radio" name="ob-freq" value="rarely"><span>Rarely or never</span></label>
+              <label><input type="radio" name="ob-freq" value="monthly"><span>About once a month</span></label>
+              <label><input type="radio" name="ob-freq" value="weekly"><span>Every week</span></label>
+            </div>
+            <p class="form-hint">Your plan fits where you start: a new account builds connections first, a big one moves faster.</p>
+          </div>
+          <div class="form-group">
             <label for="ob-offer">Is there a free first step people can take with you? <span class="optional-tag">(optional)</span></label>
             <input id="ob-offer" maxlength="160" placeholder="e.g. A free 20-minute call about your team's first 90 days" autocomplete="off" />
             <input id="ob-offer-link" maxlength="200" placeholder="Its link, if it has one (e.g. calendly.com/you)" autocomplete="off" style="margin-top:8px;" />
@@ -406,6 +423,8 @@
         goal:             ((document.querySelector('input[name="ob-goal"]:checked') || {}).value) || "",
         audience:         ((document.getElementById("ob-audience") || {}).value || "").trim().slice(0, 200),
         offer_line:       ((document.getElementById("ob-offer") || {}).value || "").trim().slice(0, 160),
+        start_band:       ((document.querySelector('input[name="ob-band"]:checked') || {}).value) || "",
+        start_freq:       ((document.querySelector('input[name="ob-freq"]:checked') || {}).value) || "",
         offer_link:       ((document.getElementById("ob-offer-link") || {}).value || "").trim().slice(0, 200),
       };
 

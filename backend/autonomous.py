@@ -1176,7 +1176,7 @@ def phase_for_run(company: dict, day) -> str:
         user = db.users.find_one({"id": company.get("user_id", "")}, {"_id": 0}) or {}
         length = growth_plan.length_for({**user, "id": company.get("user_id", "")})
         n, _, _ = growth_plan.week_number(company, length, day)
-        return growth_plan.phase_for(length, n)["key"]
+        return growth_plan.phase_for(length, n, company)["key"]
     except Exception:
         return ""
 

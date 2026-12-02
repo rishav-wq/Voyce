@@ -1208,6 +1208,13 @@
             <input type="text" id="p-audience" maxlength="200" placeholder="e.g. founders of D2C brands doing ₹1–10 crore, mostly in South India" />
             <p class="form-hint">Voyce writes for them: their situations, their words.</p>
           </div>
+          <div class="form-group"><label>Where you start <span class="label-sub">optional</span></label>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <select id="p-band" style="flex:1;min-width:160px;"><option value="">LinkedIn followers…</option><option value="u500">Under 500</option><option value="500_1k">500 to 1,000</option><option value="1k_5k">1,000 to 5,000</option><option value="5k_10k">5,000 to 10,000</option><option value="10k">10,000+</option></select>
+              <select id="p-freq" style="flex:1;min-width:160px;"><option value="">How often you post now…</option><option value="rarely">Rarely or never</option><option value="monthly">About once a month</option><option value="weekly">Every week</option></select>
+            </div>
+            <p class="form-hint">Your plan fits it: a new account builds connections first, a big one moves faster.</p>
+          </div>
           <div class="form-group"><label>Your free first step <span class="label-sub">optional</span></label>
             <input type="text" id="p-offer" maxlength="160" placeholder="e.g. A free 20-minute call about your team's first 90 days" />
             <input type="text" id="p-offer-link" maxlength="200" placeholder="Its link, if it has one (e.g. calendly.com/you)" style="margin-top:8px;" />
@@ -2635,7 +2642,7 @@
         ${_offerLine(id, d.offer)}
         <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}${_reviewLine(d.review)}</div>
         <details class="pl-box" style="margin-top:14px;" ${d.phase.key === "setup" ? "open" : ""} ontoggle="if (this.open) loadKit('${id}')"><summary style="cursor:pointer;font-size:14px;font-weight:700;color:#16181d;">Your profile kit</summary><div id="pk-${id}" style="margin-top:8px;"><p class="pl-sub">Loading…</p></div></details>
-        <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}</p>
+        <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}${d.start && !d.start.band ? ` <a href="#" onclick="event.preventDefault(); editProfile('${id}')" style="color:#24365e;font-weight:600;">Add where you start</a> and the plan fits it.` : ""}</p>
       </div>`;
     }
     async function saveNumbers(id, el) {
@@ -4629,6 +4636,8 @@
             document.getElementById("p-goal").value     = p.goal || "";
             document.getElementById("p-audience").value = p.audience || "";
             document.getElementById("p-offer").value = p.offer_line || "";
+            document.getElementById("p-band").value = p.start_band || "";
+            document.getElementById("p-freq").value = p.start_freq || "";
             document.getElementById("p-offer-link").value = p.offer_link || "";
             document.getElementById("p-time").value     = p.post_time || "09:00";
             const wtVal = p.website_type || "own";
@@ -4691,6 +4700,8 @@
         goal: (document.getElementById("p-goal")?.value || ""),
         audience: (document.getElementById("p-audience")?.value || "").trim(),
         offer_line: (document.getElementById("p-offer")?.value || "").trim(),
+        start_band: document.getElementById("p-band")?.value || "",
+        start_freq: document.getElementById("p-freq")?.value || "",
         offer_link: (document.getElementById("p-offer-link")?.value || "").trim(),
       } : {
         name: document.getElementById("c-name").value,

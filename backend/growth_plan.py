@@ -44,6 +44,36 @@ PHASES = {
 }
 WEEKS = {"quarter": 13, "month": 5, "starter": 1}
 
+# The starting point (2 Dec 2026; funnel-roadmap REPORT §3.5): follower band and how often they post now.
+#   scratch (under 500, or posting rarely): set up runs its full length, connections come first (500+ is a trust signal);
+#   standard (500-5,000, posting): the plan as it is;
+#   established (5,000+, posting weekly): set up is a one-week profile check, getting found starts in week 2.
+# Median views per post by follower band: The Shield Index, Feb 2026 (0-1k 148, 1-5k 479, 5-10k 774, 10-25k 1,216).
+BANDS = {"u500": ("Under 500", 148), "500_1k": ("500 to 1,000", 148), "1k_5k": ("1,000 to 5,000", 479),
+         "5k_10k": ("5,000 to 10,000", 774), "10k": ("10,000 or more", 1216)}
+FREQS = {"rarely": "Rarely or never", "monthly": "About once a month", "weekly": "Every week"}
+
+
+def segment_for(company: dict | None) -> str:
+    c = company or {}
+    band, freq = c.get("start_band") or "", c.get("start_freq") or ""
+    if band == "u500" or freq == "rarely":
+        return "scratch"
+    if band in ("5k_10k", "10k") and freq == "weekly":
+        return "established"
+    return "standard"
+
+
+def phases_for(length: str, company: dict | None = None) -> list:
+    """The plan's phases, fitted to where they start: an established account sets up in one week."""
+    seg = segment_for(company)
+    if length == "quarter" and seg == "established":
+        return [("setup", "Set up", 1, 1), ("found", "Get found", 2, 6), ("trust", "Earn trust", 7, 10),
+                ("talk", "Start conversations", 11, 13)]
+    if length == "month" and seg == "scratch":   # a new account gets the full two weeks of set-up on a pass too
+        return [("setup", "Set up", 1, 2), ("found", "Get found", 3, 4), ("trust", "Earn trust", 5, 5)]
+    return PHASES[length]
+
 PHASE_TEXT = {
     "setup": {
         "linkedin": "Posts that say who you help and why you do this work.",
@@ -80,6 +110,30 @@ PHASE_TEXT = {
 }
 EXPECT = ("Weeks 1-4 build the habit. Views usually rise in weeks 5-8, and enquiries usually start in month 2 or 3. "
           "A typical post from an account with 1,000-5,000 followers gets about 480 views.")
+def phase_text(key: str, company: dict | None = None) -> dict:
+    """The phase's text, fitted to the starting point."""
+    t = dict(PHASE_TEXT[key])
+    seg = segment_for(company)
+    # connections first only for an account that is really small (a big one that posts rarely needs posts, not reach)
+    if key == "setup" and (company or {}).get("start_band") == "u500":
+        t["you"] = ["Send 10 connection requests a week to people in your field, until you reach 500"] + list(t["you"])
+        t["milestone"] = "500 connections, three posts out, and your profile ready for visitors"
+    elif key == "setup" and seg == "established":
+        t["milestone"] = "Your profile checked against your posts, in week 1"
+    return t
+
+
+def expect_for(company: dict | None) -> str:
+    """What's normal, with the benchmark for their own follower band when they gave it."""
+    band = (company or {}).get("start_band") or ""
+    if band in BANDS:
+        label, views = BANDS[band]
+        size = "under 1,000" if band in ("u500", "500_1k") else label.lower().replace(" or more", "+")
+        return ("Weeks 1-4 build the habit. Views usually rise in weeks 5-8, and enquiries usually start in month 2 or 3. "
+                f"For an account with {size} followers, a typical post gets about {views:,} views (The Shield Index, 2026).")
+    return EXPECT
+
+
 STATUS = {"posted": "Posted", "pending_approval": "Waiting for you", "superseded": "Replaced unanswered",
           "skipped": "Skipped", "failed": "Didn't run", "held": "Held for later"}
 
@@ -145,11 +199,11 @@ def week_number(company: dict, length: str, today: date) -> tuple:
     return max(1, min(n, total)), total, rnd
 
 
-def phase_for(length: str, n: int) -> dict:
-    for key, label, a, b in PHASES[length]:
+def phase_for(length: str, n: int, company: dict | None = None) -> dict:
+    for key, label, a, b in phases_for(length, company):
         if a <= n <= b:
             return {"key": key, "label": label, "from": a, "to": b}
-    key, label, a, b = PHASES[length][-1]
+    key, label, a, b = phases_for(length, company)[-1]
     return {"key": key, "label": label, "from": a, "to": b}
 
 
@@ -219,16 +273,18 @@ def plan(company: dict, user: dict | None) -> dict:
     today = _today(company)
     length = length_for(user)
     n, total, rnd = week_number(company, length, today)
-    ph = phase_for(length, n)
+    ph = phase_for(length, n, company)
     phases = [{"key": k, "label": l, "weeks": f"{a}" if a == b else f"{a}-{b}",
-               "state": "done" if b < n else ("now" if a <= n <= b else "next")} for k, l, a, b in PHASES[length]]
+               "state": "done" if b < n else ("now" if a <= n <= b else "next")} for k, l, a, b in phases_for(length, company)]
     y, w, _ = today.isocalendar()
     nums = numbers(company)
     asked_numbers = today.weekday() >= 4 and not _numbers().find_one({"company_id": company["id"],
                                                                       "week": f"{y}-W{w:02d}"}, {"_id": 1})
     return {"length": length, "week": n, "of": total, "round": rnd, "phase": ph, "phases": phases,
-            "text": PHASE_TEXT[ph["key"]], "this_week": _this_week(company, today),
-            "capture": _capture_state(company, today), "expect": EXPECT, "numbers": nums,
+            "text": phase_text(ph["key"], company), "this_week": _this_week(company, today),
+            "capture": _capture_state(company, today), "expect": expect_for(company), "numbers": nums,
+            "start": {"band": company.get("start_band") or "", "freq": company.get("start_freq") or "",
+                      "segment": segment_for(company)},
             "offer": {"line": company.get("offer_line") or "", "link": company.get("offer_link") or "",
                       "from_week": 3, "on": n >= 3 or rnd > 1},
             "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled"))}
