@@ -58,6 +58,7 @@
     }
     .side-item:hover { background: #f1f3f7; color: #16181d; }
     .side-item.active { background: #e7ebf4; color: #24365e; }
+    .side-item[hidden] { display: none; }
     .side-item svg { width: 18px; height: 18px; flex-shrink: 0; }
     .side-spacer { flex: 1; }
     .side-upsell { background: #24365e; border-radius: 14px; padding: 16px; color: #fff; text-decoration: none; display: block; }
@@ -965,6 +966,10 @@
         <span>Queue</span>
         <span class="nav-count" id="nav-pending-count" hidden></span>
       </a>
+      <a class="side-item" id="nav-plan" href="/setup#plan" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
+        <span>My plan</span>
+      </a>
       <a class="side-item active" href="/tool">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z"/></svg>
         <span>Write</span>
@@ -982,6 +987,7 @@
         <span>⚡ Upgrade</span>
       </a>
     </nav>
+    <script>try { if (localStorage.getItem("voyce-has-plan") === "1") document.getElementById("nav-plan").hidden = false; } catch (_) {}</script>
 <script>
   // Team accounts see Sales. Read the cached account now so the link doesn't pop in late.
   function _showSalesLink() {

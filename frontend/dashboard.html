@@ -63,6 +63,7 @@
     }
     .side-item:hover { background: #f1f3f7; color: #16181d; }
     .side-item.active { background: #e7ebf4; color: #24365e; }
+    .side-item[hidden] { display: none; }
     .side-item svg { width: 18px; height: 18px; flex-shrink: 0; }
     .side-spacer { flex: 1; }
     .side-upsell { background: #24365e; border-radius: 14px; padding: 16px; color: #fff; }
@@ -835,8 +836,8 @@
     .rm-st .rm-sq{margin-top:0;}
     .rm-flag{font-size:12px;font-weight:600;color:var(--c);padding:0 0 8px;line-height:1.35;}
     .rm-flag small{display:block;font-weight:500;color:#98a0ae;font-size:11px;}
-    .rm-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-top:16px;}
-    @media (max-width:720px){.rm-grid{grid-template-columns:1fr;}}
+    .rm-grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;margin-top:16px;}
+    @media (max-width:720px){.rm-grid{grid-template-columns:minmax(0,1fr);}}
     .rm-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;}
     .rm-tile{border-radius:10px;padding:10px;background:#fff;border:1px solid #e4e7ec;min-width:0;}
     .rm-tile.extra{border-style:dashed;} .rm-tile.missed{background:#f9fafb;}
@@ -858,6 +859,66 @@
     .rm-chip.on{background:#24365e;color:#fff;} .rm-chip.amber{background:#fbf1de;color:#8a5a12;} .rm-chip.info{cursor:default;background:#f3f5f8;color:#4b5263;}
     .rm-panel{margin-top:12px;border:1px solid #eef1f6;border-radius:12px;padding:14px;background:#fbfcfe;}
     .rm-panel h3{font-size:14px;font-weight:700;margin:0 0 8px;color:#16181d;}
+
+    /* My plan, polished (2 Dec 2026): hero, filling track, tiles, checklist, steps */
+    .rm-page{padding:24px 26px;}
+    .rm-hero{display:flex;gap:18px;justify-content:space-between;align-items:stretch;flex-wrap:wrap;}
+    .rm-hl{flex:1 1 380px;min-width:0;}
+    .rm-phase{display:inline-block;font-size:14px;font-weight:700;padding:3px 11px;border-radius:999px;vertical-align:3px;margin-left:6px;}
+    .rm-prog{height:8px;border-radius:999px;background:#e9edf3;overflow:hidden;margin:12px 0 6px;max-width:520px;}
+    .rm-prog i{display:block;height:100%;background:#24365e;border-radius:999px;}
+    .rm-progt{font-size:12.5px;color:#6b7280;margin:0 0 8px;} .rm-progt b{color:#16181d;}
+    .rm-page .pl-ms{display:flex;flex-direction:column;justify-content:center;}
+    .pl-ms em{display:block;font-style:normal;font-size:12px;opacity:.85;margin-top:8px;font-weight:600;}
+    .rm-sech{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:24px 0 4px;}
+    .rm-sech h3{font-size:14px;font-weight:700;margin:0;color:#16181d;}
+    .rm-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:11.5px;color:#6b7280;align-items:center;}
+    .rm-legend span{display:inline-flex;align-items:center;gap:5px;}
+    .rm-legend i{width:9px;height:9px;border-radius:2px;display:inline-block;background:#e6e9ee;}
+    .rm-legend i.p{background:#18a07a;} .rm-legend i.x{background:#cfd5dd;} .rm-legend i.f{background:#fff;box-shadow:inset 0 0 0 1.5px #b8c2d3;}
+    .rm-star,.rm-fl{width:13px;height:13px;display:inline-block;vertical-align:-2px;flex:none;}
+    .rm-ph{background:transparent!important;height:auto;padding:0 6px 4px;font-size:13px;display:block;}
+    .rm-ph small{display:block;font-size:11px;font-weight:500;color:#98a0ae;margin-top:1px;}
+    .rm-ph .rm-now{vertical-align:1px;}
+    .rm-wk{padding-top:34px;}
+    .rm-wk::after{display:none;}
+    .rm-trk{position:absolute;top:13px;left:0;right:0;height:6px;background:var(--t);}
+    .rm-trk.s{left:4px;border-radius:3px 0 0 3px;} .rm-trk.e{right:4px;border-radius:0 3px 3px 0;} .rm-trk.s.e{border-radius:3px;}
+    .rm-trk i{display:block;height:100%;background:var(--c);}
+    .rm-dot{top:7px;width:18px;height:18px;margin-left:-9px;border:2px solid #cfd5dd;background:#fff;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;}
+    .rm-wk.done .rm-dot{background:var(--c);border-color:var(--c);}
+    .rm-wk.now .rm-dot{width:22px;height:22px;margin-left:-11px;top:5px;background:#24365e;border:3px solid #fff;box-shadow:0 0 0 2px #24365e;}
+    .rm-msf{position:absolute;top:-6px;left:calc(50% + 6px);z-index:2;line-height:0;}
+    .rm-msf .rm-fl{width:16px;height:16px;}
+    .rm-sq i{width:8px;height:8px;}
+    .rm-rv .rm-star{width:14px;height:14px;}
+    .rm-ms{font-size:12.5px;line-height:1.4;padding:2px 8px 0;border-top:0;border-left:3px solid;margin:12px 4px 0;}
+    .rm-ms b{font-size:11.5px;margin-bottom:2px;display:flex;align-items:center;gap:5px;}
+    .rm-flag .rm-fl{vertical-align:-2px;}
+    .rm-grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px;}
+    @media (max-width:720px){.rm-grid2{grid-template-columns:minmax(0,1fr);}}
+    .rm-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+    .rm-kpi{border:1px solid #e4e7ec;border-radius:10px;background:#fff;padding:10px;min-width:0;}
+    .rm-kpi b{display:block;font-size:22px;font-weight:700;color:#16181d;line-height:1.1;}
+    .rm-kpi span{display:block;font-size:11.5px;color:#6b7280;margin-top:4px;line-height:1.3;}
+    .rm-kpi em{display:block;font-style:normal;font-size:11px;color:#18a07a;font-weight:600;margin-top:3px;}
+    .rm-row2{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;}
+    .rm-rvline{font-size:12.5px;color:#4b5263;display:inline-flex;gap:8px;align-items:center;font-weight:600;}
+    .rm-rvline .rm-ti{width:26px;height:26px;}
+    .rm-fit{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #eef1f6;}
+    .rm-fit:first-of-type{border-top:0;padding-top:2px;}
+    .rm-fit > div{flex:1;min-width:0;font-size:13px;color:#16181d;font-weight:600;}
+    .rm-fit small{display:block;font-weight:400;color:#6b7280;font-size:12px;line-height:1.35;}
+    .rm-fit button{font:inherit;font-size:12.5px;font-weight:600;border:0;border-radius:999px;padding:6px 12px;cursor:pointer;background:#e8edf6;color:#24365e;white-space:nowrap;flex:none;}
+    .rm-fit button.amber{background:#fbf1de;color:#8a5a12;}
+    .rm-exp{margin-top:18px;}
+    .rm-exp-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px;}
+    .rm-exp-s{position:relative;border:1px solid #e4e7ec;border-radius:10px;padding:10px 12px;background:#fff;}
+    .rm-exp-s b{display:block;font-size:11.5px;color:#6b7280;font-weight:700;letter-spacing:.02em;}
+    .rm-exp-s span{display:block;font-size:13.5px;color:#16181d;font-weight:600;margin-top:2px;}
+    .rm-exp-s.on{border-color:#24365e;box-shadow:inset 0 0 0 1px #24365e;}
+    .rm-exp-s.on::after{content:"You are here";position:absolute;top:-9px;right:10px;font-size:10px;font-weight:700;background:#24365e;color:#fff;border-radius:4px;padding:2px 6px;}
+    @media (max-width:640px){.rm-page{padding:18px 14px;}.rm-kpi{padding:8px;}.rm-kpi span{font-size:11px;}.rm-fit button{padding:6px 10px;font-size:12px;}.rm-exp-row{grid-template-columns:1fr;gap:12px;}.rm-kpi b{font-size:18px;}}
 
     /* The profile kit (2 Dec 2026) */
     .pk-promise{font-size:13.5px;color:#16181d;margin:0 0 10px;line-height:1.5;}
@@ -927,6 +988,10 @@
         <span>Queue</span>
         <span class="nav-count" id="nav-pending-count" hidden></span>
       </button>
+      <button class="side-item" id="nav-plan" onclick="showView('plan', this)" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
+        <span>My plan</span>
+      </button>
       <a class="side-item" href="/tool">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z"/></svg>
         <span>Write</span>
@@ -947,6 +1012,8 @@
       const a = document.getElementById("nav-sales"); if (a) a.style.display = (u && u.sales_access) ? "" : "none"; } catch (_) {}
   }
   _showSalesLink();
+  // "My plan" (2 Dec 2026): shown at once when the last visit had a plan, confirmed when the plans load
+  try { if (localStorage.getItem("voyce-has-plan") === "1") document.getElementById("nav-plan").hidden = false; } catch (_) {}
 </script>
     <div class="side-spacer"></div>
     <div class="side-upsell" id="side-upsell" style="display:none;">
@@ -1040,6 +1107,10 @@
         <p id="today-sub"><span class="skeleton-line" style="width:280px;max-width:100%;margin:4px 0 0;"></span></p>
       </div>
       <!-- the posts waiting for you + the next 7 days get moved in here -->
+    </div>
+
+    <div class="view" id="view-plan">
+      <!-- the roadmap (plan-section) is moved in here -->
     </div>
 
     <div class="view" id="view-profiles">
@@ -1157,6 +1228,7 @@
 
     <!-- The growth plan (2 Dec 2026): where they are, this week's posts and jobs, their part, their numbers -->
     <div id="plan-section" hidden></div>
+    <div id="starter-section" hidden></div>
 
     <!-- Approval queue: posts Voyce wrote and is holding for the user's OK -->
     <div id="pending-section" style="display:none;">
@@ -1435,7 +1507,8 @@
     // elements, same ids — so every render function keeps working untouched.
     const VIEW_LAYOUT = {
       // stats-row carries "next up: type · time", so it belongs with today's work.
-      today:     ["skip-offer", "pending-section", "plan-section", "question-section", "queue-empty", "upcoming-section"],
+      today:     ["skip-offer", "pending-section", "starter-section", "question-section", "queue-empty", "upcoming-section"],
+      plan:      ["plan-section"],   // the roadmap has its own tab (Rishav, 2 Dec 2026)
       profiles:  ["profiles-head", "profiles-grid"],
       analytics: ["analytics-section", "log-section"],
       account:   [],
@@ -1476,18 +1549,22 @@
           .map(([v, l]) => `<button class="${el.dataset.on === v ? "on" : ""}" onclick="showView('${v}')">${l}</button>`).join("");
       });
       // Old links (#profiles, #analytics) keep working.
-      const ROUTES = { today: "today", queue: "today", profiles: "profiles", settings: "profiles",
+      const ROUTES = { today: "today", queue: "today", plan: "plan", roadmap: "plan", profiles: "profiles", settings: "profiles",
                        analytics: "analytics", results: "analytics", account: "account" };
       showView(ROUTES[deep] || "today");
+      // a link to another tab of this page (#plan, #profiles) switches the tab without a reload
+      window.addEventListener("hashchange", () => { const r = ROUTES[(location.hash || "").replace("#", "")]; if (r) showView(r); });
     }
 
     function showView(name, btn) {
+      // no plan (yet): #plan shows Queue, and the plan opens once it loads if there is one
+      if (name === "plan" && document.getElementById("nav-plan")?.hidden) { window._wantPlan = true; name = "today"; }
       document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
       const target = document.getElementById(`view-${name}`);
       if (target) target.classList.add("on");
       document.querySelectorAll(".side-nav .side-item").forEach((b) => b.classList.remove("active"));
       // Profiles, Results and Account are all Settings in the sidebar.
-      document.getElementById(name === "today" ? "nav-today" : "nav-profiles")?.classList.add("active");
+      document.getElementById(name === "today" ? "nav-today" : name === "plan" ? "nav-plan" : "nav-profiles")?.classList.add("active");
       // Sections hidden by their own loaders (empty analytics, no calendar yet) stay
       // hidden — showView only controls which view is on screen.
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2542,7 +2619,9 @@
       if (!host) return;
       // the plan card for each profile on the growth plan that posts (2 Dec 2026 rollout); free accounts get the first week
       const pilots = (currentProfiles || []).filter(p => p.growth_on && p.active);
-      if (!pilots.length) { loadStarter(host); return; }
+      const starter = document.getElementById("starter-section");
+      if (!pilots.length) { _planTab(false); host.hidden = true; if (starter) loadStarter(starter); return; }
+      if (starter) starter.hidden = true;
       const cards = [];
       for (const p of pilots) {
         try {
@@ -2554,7 +2633,16 @@
       }
       host.innerHTML = cards.join("");
       host.hidden = !cards.length;
+      _planTab(cards.length > 0);
       host.querySelectorAll(".rm-panel:not([hidden]) > [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
+    }
+    // "My plan" in the menu only when there's a plan to show; a link to #plan without one lands on Queue
+    function _planTab(on) {
+      const nav = document.getElementById("nav-plan");
+      if (nav) nav.hidden = !on;
+      try { localStorage.setItem("voyce-has-plan", on ? "1" : "0"); } catch (_) {}
+      if (on && window._wantPlan) { window._wantPlan = false; showView("plan"); }
+      if (!on && document.getElementById("view-plan")?.classList.contains("on")) showView("today");
     }
     // ── The free first week (2 Dec 2026): the 5 free tries as a plan ─────────────────────────────────────────
     async function loadStarter(host) {
@@ -2693,7 +2781,13 @@
       users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 3.8 5"/>',
       quote: '<path d="M7 11H4V6h4v6a4 4 0 0 1-4 4M17 11h-3V6h4v6a4 4 0 0 1-4 4"/>',
       video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
+      chart: '<path d="M4 20V11M10 20V5M16 20v-6M2 20h20"/>',
+      cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
     };
+    const _RM_FLAG = c => `<svg class="rm-fl" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/><path d="M5 4h12l-3 4 3 4H5z" fill="${c}"/></svg>`;
+    const _RM_STAR = `<svg class="rm-star" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" fill="#e0a526"/></svg>`;
+    const _rmToday0 = () => new Date(new Date().toLocaleDateString("en-CA") + "T00:00:00");
+    const _rmDays = iso => Math.round((new Date(iso + "T00:00:00") - _rmToday0()) / 86400000);
     const _rmIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_RM_IC[k] || _RM_IC.check}</svg>`;
     const _rmTaskIcon = t => /email|question|moment/i.test(t) ? "msg" : /photo/i.test(t) ? "cam" : /headline|profile|about|banner|featured/i.test(t) ? "user"
       : /client|quote/i.test(t) ? "quote" : /reel|film|video/i.test(t) ? "video" : /connection|comment|people|reply|message/i.test(t) ? "users" : "check";
@@ -2708,31 +2802,43 @@
       const n = Math.max(w.planned || 0, w.posted || 0);
       return Array.from({ length: n }, (_, i) => `<i class="${w.state === "done" ? (i < w.posted ? "p" : "x") : "f"}"></i>`).join("");
     }
+    function _rmFill(w) {   // how much of a week's stretch of track is walked
+      if (w.state === "done") return 100;
+      if (w.state !== "now") return 0;
+      return Math.round((((new Date().getDay() + 6) % 7) + 0.5) / 7 * 100);
+    }
     function _rmRail(d) {
       const rv = d.review_weeks || [];
+      const phOf = n => d.phases.find(p => n >= p.from && n <= p.to) || d.phases[0];
       let h = `<div class="rm-rail" style="grid-template-columns:repeat(${d.of},minmax(0,1fr))" aria-label="Your plan, week by week">`;
       for (const p of d.phases) {
-        const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
-        h += `<div class="rm-ph" style="grid-column:${p.from} / ${p.to + 1};background:${t};color:${c}">${p.state === "done" ? "✓ " : ""}${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}</div>`;
+        const [c] = _RM_COL[p.key] || _RM_COL.setup;
+        h += `<div class="rm-ph" style="grid-column:${p.from} / ${p.to + 1};color:${c}">${p.state === "done" ? "✓ " : ""}${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}<small>week${p.from === p.to ? "" : "s"} ${p.from === p.to ? p.from : `${p.from}–${p.to}`}</small></div>`;
       }
       for (const w of d.weeks || []) {
-        h += `<div class="rm-wk ${w.state}${w.n === 1 ? " first" : ""}${w.n === d.of ? " last" : ""}" style="grid-column:${w.n}" title="Week ${w.n}, from ${_rmDate(w.start)}">
-          <span class="rm-dot"></span><span class="rm-wl">${w.state === "now" ? "Now" : "W" + w.n}</span><span class="rm-sq">${_rmSquares(w, d)}</span>${rv.includes(w.n) ? `<span class="rm-rv" title="Monthly review">⭐</span>` : ""}</div>`;
+        const p = phOf(w.n), [c, t] = _RM_COL[p.key] || _RM_COL.setup;
+        const cap = (w.n === p.from ? " s" : "") + (w.n === p.to ? " e" : "");
+        h += `<div class="rm-wk ${w.state}" style="grid-column:${w.n};--c:${c};--t:${t}" title="Week ${w.n}, from ${_rmDate(w.start)}">
+          <span class="rm-trk${cap}"><i style="width:${_rmFill(w)}%"></i></span><span class="rm-dot">${w.state === "done" ? "✓" : ""}</span>
+          ${w.n === p.to ? `<span class="rm-msf" title="${_escHtml(p.milestone || "")}">${_RM_FLAG(c)}</span>` : ""}
+          <span class="rm-wl">${w.state === "now" ? "Now" : "W" + w.n}</span>${w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`}
+          ${rv.includes(w.n) ? `<span class="rm-rv" title="Monthly review">${_RM_STAR}</span>` : ""}</div>`;
       }
       for (const p of d.phases) {
         const [c] = _RM_COL[p.key] || _RM_COL.setup;
-        h += `<div class="rm-ms" style="grid-column:${p.from} / ${p.to + 1};border-color:${c}"><b style="color:${c}">🚩 by ${_escHtml(_rmDate(p.ends, true))}</b>${_escHtml(p.milestone || "")}</div>`;
+        h += `<div class="rm-ms" style="grid-column:${p.from} / ${p.to + 1};border-color:${c}"><b style="color:${c}">${_RM_FLAG(c)} ${p.state === "done" ? "Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</b>${_escHtml(p.milestone || "")}</div>`;
       }
       return h + `</div>`;
     }
+    const _rmLegend = () => `<div class="rm-legend"><span><i class="p"></i>Posted</span><span><i class="x"></i>No post</span><span><i class="f"></i>Coming up</span><span>${_RM_STAR} Monthly review</span></div>`;
     function _rmPath(d) {
       const rv = d.review_weeks || [], weeks = d.weeks || [];
       return `<div class="rm-path">` + d.phases.map(p => {
         const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
         const stops = weeks.filter(w => w.n >= p.from && w.n <= p.to).map(w => {
           const sq = w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`;
-          return `<div class="rm-stop ${w.state}"><span class="rm-pdot">${w.state === "done" ? "✓" : w.n}</span><span class="rm-st">${w.state === "now" ? `<b>You are here · week ${w.n}</b>` : _escHtml(_rmDate(w.start))}${sq}${rv.includes(w.n) ? `<span title="Monthly review">⭐</span>` : ""}</span></div>`
-            + (w.n === p.to ? `<div class="rm-flag">🚩 ${_escHtml(p.milestone || "")}<small>by ${_escHtml(_rmDate(p.ends, true))}</small></div>` : "");
+          return `<div class="rm-stop ${w.state}"><span class="rm-pdot">${w.state === "done" ? "✓" : w.n}</span><span class="rm-st">${w.state === "now" ? `<b>You are here · week ${w.n}</b>` : _escHtml(_rmDate(w.start))}${sq}${rv.includes(w.n) ? `<span title="Monthly review">${_RM_STAR}</span>` : ""}</span></div>`
+            + (w.n === p.to ? `<div class="rm-flag">${_RM_FLAG(c)} ${_escHtml(p.milestone || "")}<small>${p.state === "done" ? "Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>` : "");
         }).join("");
         return `<div class="rm-pg" style="--c:${c};--t:${t}"><div class="rm-pn">${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}</div>${stops}</div>`;
       }).join("") + `</div>`;
@@ -2758,23 +2864,36 @@
       if (open && btn) btn.classList.add("on");
       if (open && key === "kit") loadKit(id);
     }
+    const _RM_BANDS = { u500: "Under 500 followers", "500_1k": "500–1,000 followers", "1k_5k": "1,000–5,000 followers", "5k_10k": "5,000–10,000 followers", "10k": "10,000+ followers" };
+    const _RM_FREQ = { rarely: "posts rarely", monthly: "posts monthly", weekly: "posts weekly" };
     function _planCard(id, d) {
       const lenName = { quarter: "13-week plan", month: "1-month plan", starter: "First-week plan" }[d.length] || "Plan";
       const rnd = d.round > 1 ? ` · round ${d.round}` : "";
       const cur = (d.phases || []).find(p => p.state === "now") || {};
-      const [col] = _RM_COL[d.phase.key] || _RM_COL.setup;
+      const [col, tint] = _RM_COL[d.phase.key] || _RM_COL.setup;
       const lc = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : "";
+      // the hero: how far through, and the next milestone's countdown
+      const days = d.first ? -_rmDays(d.first) : (d.week - 1) * 7;
+      const pct = Math.max(3, Math.min(100, Math.round((days + 1) / (d.of * 7) * 100)));
+      const left = Math.max(0, d.of - d.week);
+      const lastWk = (d.weeks || [])[d.of - 1];
+      const endIso = lastWk ? new Date(new Date(lastWk.start + "T00:00:00").getTime() + 6 * 86400000).toLocaleDateString("en-CA") : "";
+      const msIn = cur.ends ? _rmDays(cur.ends) : null;
+      const msWhen = msIn == null ? "" : (msIn <= 0 ? "Due today" : `${msIn} day${msIn === 1 ? "" : "s"} left`) + ` · ${_rmDate(cur.ends, true)}`;
+      // to-dos
       const ticks = _planTicks(id, d.week);
       const you = (d.text.you || []).map((t, i) => {
         const m = t.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
         return `<label class="rm-task"><input type="checkbox" ${ticks[i] ? "checked" : ""} onchange="planTick('${id}', ${d.week}, ${i}, this.checked)"><span class="rm-ti">${_rmIcon(_rmTaskIcon(t))}</span><span>${_escHtml(m ? m[1] : t)}${m ? `<small>${_escHtml(m[2])}</small>` : ""}</span></label>`;
       }).join("");
       const cap = d.capture && d.capture.text ? `<div class="pl-cap ${d.capture.status === "answered" ? "ok" : ""}">${_escHtml(d.capture.text)}${d.capture.link && d.capture.status !== "answered" ? ` <a href="${_escHtml(d.capture.link)}" target="_blank" rel="noopener" style="font-weight:700;color:inherit;">Add it now →</a>` : ""}</div>` : "";
+      // how it's going: numbers as tiles
       const n = d.numbers || {}, f = n.first || {}, l = n.latest || {};
-      const tile = (label, k) => `<div class="pl-tile"><b>${l[k] != null ? Number(l[k]).toLocaleString() : "—"}</b><span>${label}${f[k] != null && n.count > 1 ? ` · started at ${Number(f[k]).toLocaleString()}` : ""}</span></div>`;
-      const tiles = n.count ? `<div class="pl-nums">${tile("LinkedIn followers", "li_followers")}${tile("Profile viewers, 7 days", "li_viewers")}${d.instagram ? tile("Instagram followers", "ig_followers") : ""}${tile("Conversations this week", "conversations")}</div><p class="pl-sub" style="margin-top:6px;">From your Friday numbers. LinkedIn and Instagram don't share these with Voyce yet.</p>` : `<p class="pl-sub">No numbers yet. On Friday, take 2 minutes to note them here: it's how you'll see the plan working.</p>`;
-      const form = d.ask_numbers ? `<div style="margin-top:12px;"><b style="font-size:13px;">Friday numbers (2 minutes)</b>
-        <div class="pl-form" id="plf-${id}">
+      const kpi = (label, k) => {
+        const v = l[k], v0 = f[k], dlt = v != null && v0 != null && n.count > 1 ? v - v0 : null;
+        return `<div class="rm-kpi"><b>${v != null ? Number(v).toLocaleString() : "—"}</b><span>${label}</span>${dlt ? `<em>${dlt > 0 ? "▲" : "▼"} ${Math.abs(dlt).toLocaleString()} since you started</em>` : ""}</div>`;
+      };
+      const form = d.ask_numbers ? `<div class="pl-form" id="plf-${id}">
           <input name="li_followers" inputmode="numeric" placeholder="LinkedIn followers">
           <input name="li_viewers" inputmode="numeric" placeholder="Profile viewers, last 7 days">
           ${d.instagram ? `<input name="ig_followers" inputmode="numeric" placeholder="Instagram followers">` : ""}
@@ -2782,33 +2901,49 @@
           <select name="source"><option value="">Where did they come from?</option><option>LinkedIn</option><option>Instagram</option><option>Referral</option><option>Other</option></select>
         </div>
         <button type="button" class="act-btn primary" style="margin-top:8px;" onclick="saveNumbers('${id}', this)">Save my numbers</button>
-        <p class="pl-sub" style="margin-top:6px;">Profile viewers: on LinkedIn, open your profile and tap "profile views".</p></div>` : "";
-      const kitOpen = d.phase.key === "setup";
+        <p class="pl-sub" style="margin-top:6px;">Profile viewers: on LinkedIn, open your profile and tap "profile views". LinkedIn doesn't share these with Voyce yet.</p>`
+        : `<p class="pl-sub">You add them from Friday to Sunday: followers, profile viewers and conversations, in 2 minutes. LinkedIn doesn't share these with Voyce yet.</p>`;
       const rvNext = d.review && d.review.next ? _rmDate(d.review.next, true) : "";
-      const o = d.offer || {};
-      const chips = [
-        `<button type="button" class="rm-chip${d.ask_numbers ? " on" : ""}" onclick="planPanel('${id}', 'nums', this)">📊 ${d.ask_numbers ? "Friday numbers: 2 min" : "Your numbers"}</button>`,
-        rvNext ? `<span class="rm-chip info">🗓 Monthly review · ${_escHtml(rvNext)}</span>` : "",
-        `<button type="button" class="rm-chip${kitOpen && !d.ask_numbers ? " on" : ""}" onclick="planPanel('${id}', 'kit', this)">✍️ Profile kit</button>`,
-        o.line ? `<button type="button" class="rm-chip" onclick="editProfile('${id}')" title="${_escHtml(o.line)}">💬 Friday's P.S.${o.on ? "" : ` from week ${o.from_week}`}</button>`
-               : `<button type="button" class="rm-chip amber" onclick="editProfile('${id}')">＋ Add your offer for the Friday P.S.</button>`,
-        d.start && !d.start.band ? `<button type="button" class="rm-chip amber" onclick="editProfile('${id}')">＋ Add where you start</button>` : "",
-        `<button type="button" class="rm-chip" onclick="planPanel('${id}', 'normal', this)">ⓘ What's normal</button>`,
-      ].join("");
-      return `<div class="pl-card" id="plan-${id}">
-        <div class="pl-top"><div><p class="pl-eyebrow">Your ${lenName} · ${_escHtml(d.name)}${rnd}</p>
-          <p class="pl-h">Week ${d.week} of ${d.of} · <span style="color:${col}">${_escHtml(d.phase.label)}</span></p>
-          <p class="pl-sub">This phase: ${_escHtml(lc(d.text.linkedin))}${d.instagram ? ` Instagram: ${_escHtml(lc(d.text.instagram))}` : ""}</p></div>
-          <div class="pl-ms"><span>Next milestone${cur.ends ? ` · by ${_escHtml(_rmDate(cur.ends, true))}` : ""}</span><b>${_escHtml(d.text.milestone)}</b></div></div>
+      // make the plan yours: kit, offer, starting point, each with its status
+      const kitOpen = d.phase.key === "setup" && !d.ask_numbers;
+      const o = d.offer || {}, st = d.start || {};
+      const fit = (icon, title, sub, btn) => `<div class="rm-fit"><span class="rm-ti">${_rmIcon(icon)}</span><div>${title}<small>${sub}</small></div>${btn}</div>`;
+      const fits = fit("user", "Your profile kit", "Headline, About, banner and Featured, written for you",
+                       `<button type="button" onclick="planPanel('${id}', 'kit', this)">Open</button>`)
+        + fit("msg", "Friday's P.S.", o.line ? `“${_escHtml(o.line)}”${o.on ? "" : ` · from week ${o.from_week}`}` : `One short line about your free first step, from week ${o.from_week || 3}`,
+              o.line ? `<button type="button" onclick="editProfile('${id}')">Change</button>` : `<button type="button" class="amber" onclick="editProfile('${id}')">Add your offer</button>`)
+        + fit("chart", "Where you start", st.band ? `${_escHtml(_RM_BANDS[st.band] || st.band)}${st.freq ? ` · ${_escHtml(_RM_FREQ[st.freq] || st.freq)}` : ""}` : "Fits the pace and the numbers to your account",
+              st.band ? `<button type="button" onclick="editProfile('${id}')">Change</button>` : `<button type="button" class="amber" onclick="editProfile('${id}')">Add where you start</button>`);
+      // what to expect: three steps, with where they are
+      const stepAt = d.week <= 4 ? 0 : d.week <= 8 ? 1 : 2;
+      const typical = (String(d.expect || "").split(/\.\s+/).find(x => /typical/i.test(x)) || "").replace(/\.?$/, ".").replace(/^\.$/, "");
+      const steps = [["Weeks 1–4", "Build the habit"], ["Weeks 5–8", "Views start to rise"], ["Month 2–3", "Enquiries usually start"]]
+        .map(([k, t], i) => `<div class="rm-exp-s${i === stepAt ? " on" : ""}"><b>${k}</b><span>${t}</span></div>`).join("");
+      return `<div class="pl-card rm-page" id="plan-${id}">
+        <div class="rm-hero">
+          <div class="rm-hl"><p class="pl-eyebrow">Your ${lenName} · ${_escHtml(d.name)}${rnd}</p>
+            <p class="pl-h">Week ${d.week} of ${d.of} <span class="rm-phase" style="background:${tint};color:${col}">${_escHtml(d.phase.label)}</span></p>
+            <div class="rm-prog" role="progressbar" aria-label="How far through the plan" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
+            <p class="rm-progt"><b>${pct}%</b> through · ${left ? `${left} week${left === 1 ? "" : "s"} to go` : "the last week"}${endIso ? ` · ends ${_escHtml(_rmDate(endIso, true))}` : ""}</p>
+            <p class="pl-sub">This phase: ${_escHtml(lc(d.text.linkedin))}${d.instagram ? ` Instagram: ${_escHtml(lc(d.text.instagram))}` : ""}</p></div>
+          <div class="pl-ms"><span>Next milestone</span><b>${_escHtml(d.text.milestone)}</b>${msWhen ? `<em>${_escHtml(msWhen)}</em>` : ""}</div>
+        </div>
+        <div class="rm-sech"><h3>Your ${d.of} weeks</h3>${_rmLegend()}</div>
         <div class="rm-wide">${_rmRail(d)}</div><div class="rm-narrow">${_rmPath(d)}</div>
         <div class="rm-grid">
           <div class="pl-box"><h3>This week</h3>${_rmTiles(d)}</div>
           <div class="pl-box"><h3>Your part this week</h3>${you}${cap}</div>
         </div>
-        <div class="rm-chips">${chips}</div>
-        <div class="rm-panel" id="rmp-${id}-nums" ${d.ask_numbers ? "" : "hidden"}><h3>How it's going</h3>${tiles}${form}${_reviewLine(d.review)}${o.line ? _offerLine(id, o) : ""}</div>
-        <div class="rm-panel" id="rmp-${id}-kit" ${kitOpen && !d.ask_numbers ? "" : "hidden"}><h3>Your profile kit</h3><div id="pk-${id}"><p class="pl-sub">Loading…</p></div></div>
-        <div class="rm-panel" id="rmp-${id}-normal" hidden><p class="pl-expect" style="margin:0;"><b>What's normal:</b> ${_escHtml(d.expect)}</p></div>
+        <div class="rm-grid2">
+          <div class="pl-box"><h3>How it's going</h3>
+            <div class="rm-kpis">${kpi("LinkedIn followers", "li_followers")}${kpi("Profile viewers, 7 days", "li_viewers")}${kpi("Conversations", "conversations")}</div>
+            <div class="rm-row2"><button type="button" class="act-btn${d.ask_numbers ? " primary" : ""}" onclick="planPanel('${id}', 'nums', this)">${d.ask_numbers ? "Add this Friday's numbers" : n.count ? "Your numbers" : "How numbers work"}</button>${rvNext ? `<span class="rm-rvline"><span class="rm-ti">${_rmIcon("cal")}</span>Monthly review · ${_escHtml(rvNext)}</span>` : ""}</div>
+          </div>
+          <div class="pl-box"><h3>Make the plan yours</h3>${fits}</div>
+        </div>
+        <div class="rm-panel" id="rmp-${id}-nums" ${d.ask_numbers ? "" : "hidden"}><h3>Your numbers</h3>${form}${_reviewLine(d.review)}</div>
+        <div class="rm-panel" id="rmp-${id}-kit" ${kitOpen ? "" : "hidden"}><h3>Your profile kit</h3><div id="pk-${id}"><p class="pl-sub">Loading…</p></div></div>
+        <div class="rm-exp"><div class="rm-sech" style="margin-top:0"><h3>What to expect</h3></div><div class="rm-exp-row">${steps}</div>${typical ? `<p class="pl-sub" style="margin-top:8px;">${_escHtml(typical)}</p>` : ""}</div>
       </div>`;
     }
     async function saveNumbers(id, el) {
