@@ -3506,8 +3506,8 @@ async def voice_from_link(token: str, request: Request, file: UploadFile = File(
 
 def _rewrite_type_key(pend: dict, company: dict) -> str:
     """The waiting draft's post type as the run's key ("Personal Story" → personal_story); "" when unknown."""
-    from autonomous import POST_TYPE_LABELS, PERSONAL_ROTATION, COMPANY_ROTATION
-    valid = set((PERSONAL_ROTATION if company.get("profile_type") == "personal" else COMPANY_ROTATION).values())
+    from autonomous import POST_TYPE_LABELS, known_types
+    valid = known_types(company.get("profile_type"))
     label = str(pend.get("post_type") or "")
     key = next((k for k, v in POST_TYPE_LABELS.items() if v == label or k == label), "")
     return key if key in valid else ""
@@ -3751,8 +3751,8 @@ def preview_post(company_id: str, post_type: str = "", seed: str = "",
         today_topic = _topic_for_today(company)   # several topics: the one the next daily post is about
         if today_topic:
             subject = {**company, "industry": today_topic, "all_topics": company.get("industry", "")}
-        valid = set((PERSONAL_ROTATION if company.get("profile_type") == "personal"
-                     else COMPANY_ROTATION).values())
+        from autonomous import known_types
+        valid = known_types(company.get("profile_type"))
         pt = post_type if post_type in valid else _get_post_type(company)
         news_results = search_industry_news(
             subject["industry"], subject["name"], 3, post_type=pt,

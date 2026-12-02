@@ -124,6 +124,10 @@ POST_TYPE_LABELS = {
     "personal_story":    "Personal Story",
     "how_to":            "How-To / Playbook",
     "listicle":          "Listicle",
+    "behind_the_scenes": "Behind the Scenes",   # plan types (2 Dec 2026)
+    "origin_story":      "Origin Story",
+    "client_result":     "Client Result",
+    "method":            "My Method",
     # Shared
     "teardown":          "Teardown",
     "prediction":        "Prediction",
@@ -147,6 +151,10 @@ POST_TYPE_DESCRIPTIONS = {
     "Personal Story":    "a real moment told as a short narrative",
     "How-To / Playbook": "your method for solving one specific problem",
     "Listicle":          "a tight, save-worthy list of specific insights",
+    "Behind the Scenes": "what your work looks like from the inside",
+    "Origin Story":      "why you do this work, and who you help now",
+    "Client Result":     "one client's situation, what you did, and what changed",
+    "My Method":         "your own way of doing one part of your work, step by step",
     "Teardown":          "a sharp breakdown of a real company's move",
     "Prediction":        "a bold, checkable call about where things are heading",
     "Open Question":     "a genuine dilemma posed to start a discussion",
@@ -487,6 +495,10 @@ NOTE_KINDS_FOR_TYPE = {
     "open_question":  ("opinion", "experience"),
     "how_to":         ("process", "experience", "achievement"),
     "listicle":       ("process", "experience", "opinion"),
+    "behind_the_scenes": ("process", "experience"),
+    "origin_story":   ("experience", "achievement"),
+    "client_result":  ("client", "achievement", "data"),
+    "method":         ("process",),
 }
 
 ONE_STORY_RULE = """
@@ -506,6 +518,106 @@ a Product Spotlight IS the sanctioned product post — write it proudly there. T
 applies to every other post type: educational posts teach, they never pivot into a pitch."""
 
 PERSONAL_PROMPTS = {
+    # ── Plan types (2 Dec 2026): chosen by the plan's jobs (trust, proof), not the everyday rotation ──
+    "behind_the_scenes": """You are ghostwriting a LinkedIn post for {name}, a personal brand in {industry}.
+
+AUTHOR CONTEXT:
+{company_brief}
+
+{quality_rules}
+
+Write a Behind the Scenes post in first person: what the author's work looks like from the inside, the part
+readers never see.
+
+Hook (1 line): a specific, unglamorous moment of the work as it happens ("At 7 a.m. I was rewriting slide 3 for
+the third time.").
+
+The scene (2-4 sentences): what they were doing, the detail that shows how they really work, and what most people
+assume happens instead.
+
+Why it's done that way (2-3 sentences): the reason behind the habit, in their own terms.
+
+Close: what a reader can take from it, in one plain sentence. No pitch.
+
+Use only what AUTHOR CONTEXT and TODAY'S MATERIAL say happened. If they hold no such moment, describe how the
+author works in general, without inventing a scene, a time or a person.
+
+THIS WEEK'S NEWS (context only: leave it out unless it genuinely connects):
+{news}
+
+Return ONLY the post text.""",
+
+    "origin_story": """You are ghostwriting a LinkedIn post for {name}, a personal brand in {industry}.
+
+AUTHOR CONTEXT:
+{company_brief}
+
+{quality_rules}
+
+Write an Origin Story post in first person: why the author does this work.
+
+Hook (1 line): the moment or turn that started it, dropped into mid-scene.
+
+What happened (3-4 sentences): where they were then (the role, place or year only as AUTHOR CONTEXT gives them),
+what they saw or went through, and the decision they made.
+
+Today (2-3 sentences): who they help now and what they do for them, in plain words.
+
+Close: one line on what still drives the work. No pitch, never "DM me".
+
+Use only facts AUTHOR CONTEXT and TODAY'S MATERIAL give: never invent a year, an employer, a turning point or a
+person. If they hold no origin, say plainly what the author does, for whom, and why it matters to them, without
+a story.
+
+Return ONLY the post text.""",
+
+    "client_result": """You are ghostwriting a LinkedIn post for {name}, a personal brand in {industry}.
+
+AUTHOR CONTEXT:
+{company_brief}
+
+{quality_rules}
+
+Write a Client Result post in first person: one client's situation, what the author did, and what changed.
+
+Hook (1 line): the result or the client's problem, specific: a number, or what the client said, exactly as
+TODAY'S MATERIAL gives it.
+
+Before (2 sentences): the situation the client was in. Describe the client only as the material does (a role, an
+industry, a size): never add a name, a company or a detail it leaves out.
+
+What was done (2-3 sentences): the steps, concretely.
+
+After (1-2 sentences): what changed, in the material's own numbers or words. If the material quotes the client,
+use their words exactly, once.
+
+Close: the lesson for a reader in the same spot, in one sentence. At most one soft line about working together,
+never a hard sell.
+
+Use only TODAY'S MATERIAL and AUTHOR CONTEXT. Never invent a client, a result or a number.
+
+Return ONLY the post text.""",
+
+    "method": """You are ghostwriting a LinkedIn post for {name}, a personal brand in {industry}.
+
+AUTHOR CONTEXT:
+{company_brief}
+
+{quality_rules}
+
+Write a My Method post in first person: the author's own way of doing one part of their work.
+
+Hook (1 line): the problem the method answers, the way someone living it would say it.
+
+The method: its steps or parts in the author's own words and order, as TODAY'S MATERIAL or AUTHOR CONTEXT gives
+them, one line each on what it is and why it is there. Never rename, add or reorder a part.
+
+An example (2 sentences): where they used it and what happened, only if the material gives one.
+
+Close: when to use it, in one line. No pitch.
+
+Return ONLY the post text.""",
+
 
     "trend_reaction": """You are ghostwriting a LinkedIn post for {name}, a personal brand in {industry}.
 
@@ -1134,9 +1246,9 @@ def _get_post_type(company: dict, runs_today: int | None = None) -> str:
 # other real stories; with no story material at all the day becomes an authority post, never an invented story.
 JOB_ORDER = {1: ("authority",), 2: ("trust", "authority"), 3: ("trust", "authority", "proof")}
 JOB_TYPES = {
-    "trust": ("personal_story", "lesson_learned"),
+    "trust": ("personal_story", "lesson_learned", "behind_the_scenes"),
     "authority": ("hot_take", "how_to", "expert_insight_p", "listicle", "teardown", "prediction", "trend_reaction"),
-    "proof": ("lesson_learned", "how_to"),
+    "proof": ("client_result", "method", "lesson_learned", "how_to"),
 }
 JOB_LABELS = {"trust": "Build trust", "authority": "Show what you know", "proof": "Prove it works"}
 JOB_BRIEFS = {
@@ -1198,8 +1310,17 @@ def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> 
     week's moment and proof with a work note name the type the run will write, so the week strip shows it."""
     if job in ("trust", "proof") and not has_story_material(company):
         job = "authority"
+    week = (day - FLOW_EPOCH).days // 7
     if job == "proof":
-        return "lesson_learned" if _proof_note(company) else "how_to"
+        pn = _proof_note(company)
+        if not pn:
+            return "how_to"
+        kind = pn.get("kind")
+        if kind == "client":
+            return "client_result"      # a client's words: their result, their words on the card
+        if kind == "process":
+            return "method"             # how they work, in their own words and order
+        return "client_result" if week % 2 == 0 else "lesson_learned"   # a win or a number: by turns
     if job == "trust":
         try:
             import capture
@@ -1207,6 +1328,9 @@ def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> 
                 return "personal_story"
         except Exception:
             pass
+        # the first weeks ("Set up": make clear who you help and why): the origin story, by turns with a story
+        if phase_for_run(company, day) == "setup":
+            return "origin_story" if week % 2 == 0 else "personal_story"
     pool = list(JOB_TYPES.get(job, ()))
     if rotation:
         allowed = set(rotation.values()) | set(PERSONAL_PROMPTS)
@@ -1238,7 +1362,16 @@ def _proof_note(company: dict) -> dict | None:
 
 # Story types ask for a memory. With no note and no career facts the writer could only give advice or an
 # invented "Imagine a bank..." under a "Personal Story" label (21 Nov 2026 audit: 7 of 45 drafts).
-STORY_TYPES = ("personal_story", "lesson_learned")
+STORY_TYPES = ("personal_story", "lesson_learned", "behind_the_scenes", "origin_story", "client_result", "method")
+# Chosen only by the plan's jobs, never in the everyday rotation (so partner seats and company pages are unchanged), but
+# valid wherever a type is picked: the week editor, Write now, a rewrite (known_types).
+PLAN_TYPES = ("behind_the_scenes", "origin_story", "client_result", "method")
+
+
+def known_types(profile_type: str | None) -> set:
+    if (profile_type or "") == "personal":
+        return set(PERSONAL_ROTATION.values()) | set(PLAN_TYPES)
+    return set(COMPANY_ROTATION.values())
 
 
 def has_story_material(company: dict) -> bool:
@@ -1347,7 +1480,8 @@ def _slot_type(company: dict, day, valid: set) -> str:
     """The type the author chose for that weekday, if it can be written: a story type needs something true
     to tell (has_story_material), else the day falls back to Voyce's choice."""
     t = week_slot(company, day).get("type") or ""
-    if t in valid and (t not in STORY_TYPES or has_story_material(company)):
+    plan_pick = t in PLAN_TYPES and company.get("profile_type") == "personal"   # pinned by the author (2 Dec 2026)
+    if (t in valid or plan_pick) and (t not in STORY_TYPES or has_story_material(company)):
         return t
     return ""
 
@@ -1358,7 +1492,7 @@ def clean_week_pattern(pattern, profile_type: str) -> list | None:
         return None
     if not isinstance(pattern, list) or len(pattern) != 7:
         raise ValueError("A week has seven days.")
-    valid = set((PERSONAL_ROTATION if profile_type == "personal" else COMPANY_ROTATION).values())
+    valid = known_types(profile_type)
     out = []
     for slot in pattern:
         slot = slot if isinstance(slot, dict) else {}
@@ -2373,7 +2507,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
     """notify_user=False for a manual "Post now": the result is already on screen."""
     company_id = company["id"]
     is_personal = company.get("profile_type") == "personal"
-    valid_types = set((PERSONAL_ROTATION if is_personal else COMPANY_ROTATION).values())
+    valid_types = known_types("personal" if is_personal else "company")
     runs_today = _runs_today(company)
     local_today = _local_today(company)
 
@@ -2438,7 +2572,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             pn = _proof_note(company)
             if pn:
                 subject = {**subject, "_force_note_id": pn["id"]}
-                post_type = "lesson_learned"
+                post_type = type_for_job(company, "proof", local_today) or "lesson_learned"
                 if pn.get("kind") == "client" and pn.get("client_ok"):
                     subject["_client_note_id"] = pn["id"]   # its picture: the client's words on the client card
         if job:   # (was "if job / elif proof", so the proof note was never forced; fixed 2 Dec 2026)
