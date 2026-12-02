@@ -275,13 +275,46 @@ def numbers(company: dict) -> dict:
     return {"first": docs[0] if docs else None, "latest": docs[-1] if docs else None, "count": len(docs)}
 
 
+def _weeks(company: dict, first: date, total: int, n: int) -> list:
+    """Each week of this round, for the roadmap: its Monday, the posts that went out, and the posting days planned."""
+    import autonomous as A
+    end = first + timedelta(weeks=total)
+    try:
+        rows = list(db.post_log.find({"company_id": company["id"], "status": "posted",
+                                      "timestamp": {"$gte": first.isoformat(), "$lt": end.isoformat()}},
+                                     {"_id": 0, "timestamp": 1}))
+    except Exception:
+        rows = []
+    went: dict = {}
+    for r in rows:
+        try:
+            d = date.fromisoformat(str(r.get("timestamp", ""))[:10])
+        except ValueError:
+            continue
+        i = (d - first).days // 7 + 1
+        went[i] = went.get(i, 0) + 1
+    out = []
+    for i in range(1, total + 1):
+        mon = first + timedelta(weeks=i - 1)
+        try:
+            planned = sum(1 for k in range(7) if A.posts_on(company, mon + timedelta(days=k)))
+        except Exception:
+            planned = 3
+        out.append({"n": i, "start": mon.isoformat(), "posted": went.get(i, 0), "planned": planned,
+                    "state": "done" if i < n else ("now" if i == n else "next")})
+    return out
+
+
 def plan(company: dict, user: dict | None) -> dict:
     today = _today(company)
     length = length_for(user)
     n, total, rnd = week_number(company, length, today)
     ph = phase_for(length, n, company)
-    phases = [{"key": k, "label": l, "weeks": f"{a}" if a == b else f"{a}-{b}",
-               "state": "done" if b < n else ("now" if a <= n <= b else "next")} for k, l, a, b in phases_for(length, company)]
+    first = start_for(company) + timedelta(weeks=total * (rnd - 1))   # this round's week 1
+    phases = [{"key": k, "label": l, "weeks": f"{a}" if a == b else f"{a}-{b}", "from": a, "to": b,
+               "state": "done" if b < n else ("now" if a <= n <= b else "next"),
+               "milestone": phase_text(k, company).get("milestone", ""),
+               "ends": (first + timedelta(days=7 * b - 1)).isoformat()} for k, l, a, b in phases_for(length, company)]
     y, w, _ = today.isocalendar()
     nums = numbers(company)
     asked_numbers = today.weekday() >= 4 and not _numbers().find_one({"company_id": company["id"],
@@ -293,7 +326,10 @@ def plan(company: dict, user: dict | None) -> dict:
                       "segment": segment_for(company)},
             "offer": {"line": company.get("offer_line") or "", "link": company.get("offer_link") or "",
                       "from_week": 3, "on": n >= 3 or rnd > 1},
-            "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled"))}
+            "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled")),
+            # the roadmap (2 Dec 2026): every week's posts, and the weeks a monthly review lands in (every 28 days)
+            "first": first.isoformat(), "weeks": _weeks(company, first, total, n),
+            "review_weeks": [w for w in range(5, total + 1, 4)]}
 
 
 def save_numbers(company: dict, data: dict) -> dict:

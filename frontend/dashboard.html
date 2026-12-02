@@ -800,6 +800,65 @@
     .pl-form input,.pl-form select{font:inherit;font-size:13px;padding:7px 9px;border:1px solid #d5dae3;border-radius:8px;width:100%;box-sizing:border-box;}
     .pl-expect{font-size:12.5px;color:#4b5263;margin:14px 0 0;line-height:1.5;}
 
+    /* The roadmap, drawn (2 Dec 2026): rail on laptops, path on phones */
+    .rm-wide{display:block;} .rm-narrow{display:none;}
+    @media (max-width:640px){.rm-wide{display:none;} .rm-narrow{display:block;}}
+    .rm-rail{display:grid;row-gap:6px;margin:18px 0 4px;}
+    .rm-ph{grid-row:1;height:30px;border-radius:8px;display:flex;align-items:center;gap:6px;padding:0 10px;font-size:12.5px;font-weight:700;margin:0 2px;white-space:nowrap;overflow:hidden;}
+    .rm-now{font-size:9.5px;font-weight:700;letter-spacing:.06em;background:#24365e;color:#fff;border-radius:4px;padding:2px 6px;margin-left:6px;}
+    .rm-wk{grid-row:2;position:relative;text-align:center;padding-top:24px;font-size:11px;color:#98a0ae;min-width:0;}
+    .rm-wk::after{content:"";position:absolute;top:8px;left:0;right:0;border-top:2px dashed #cdd3dc;}
+    .rm-wk.done::after{border-top-style:solid;border-top-color:#18a07a;}
+    .rm-wk.first::after{left:50%;} .rm-wk.last::after{right:50%;}
+    .rm-dot{position:absolute;top:3px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;border:2px solid #cdd3dc;box-sizing:border-box;z-index:1;}
+    .rm-wk.done .rm-dot{background:#18a07a;border-color:#18a07a;}
+    .rm-wk.now{color:#24365e;font-weight:700;}
+    .rm-wk.now .rm-dot{width:18px;height:18px;margin-left:-9px;top:0;background:#24365e;border-color:#24365e;box-shadow:0 0 0 4px #e8edf6;}
+    .rm-wl{display:block;}
+    .rm-sq{display:inline-flex;justify-content:center;gap:3px;margin-top:4px;flex-wrap:wrap;vertical-align:middle;}
+    .rm-sq i{width:7px;height:7px;border-radius:2px;display:block;background:#e6e9ee;}
+    .rm-sq i.p{background:#18a07a;} .rm-sq i.x{background:#cfd5dd;} .rm-sq i.w{background:#d08a1e;} .rm-sq i.f{background:#fff;box-shadow:inset 0 0 0 1.5px #b8c2d3;}
+    .rm-rv{display:block;font-size:12px;margin-top:2px;}
+    .rm-ms{grid-row:3;font-size:11.5px;color:#6b7280;line-height:1.35;padding:6px 4px 0;border-top:2px solid;margin:4px 2px 0;min-width:0;}
+    .rm-ms b{display:block;font-size:11px;}
+    .rm-path{margin:16px 0 4px;}
+    .rm-pg{position:relative;padding:2px 0 4px 50px;}
+    .rm-pg::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:30px;background:var(--t);border-radius:15px;}
+    .rm-pg + .rm-pg{margin-top:6px;}
+    .rm-pn{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--c);padding:8px 0 4px;}
+    .rm-stop{position:relative;min-height:36px;display:flex;align-items:center;font-size:12.5px;color:#6b7280;}
+    .rm-pdot{position:absolute;left:-39px;top:50%;margin-top:-12px;width:24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--c);color:var(--c);font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;box-sizing:border-box;}
+    .rm-stop.done .rm-pdot{background:#18a07a;border-color:#18a07a;color:#fff;}
+    .rm-stop.now .rm-pdot{width:30px;height:30px;margin-top:-15px;left:-42px;background:#24365e;border-color:#24365e;color:#fff;box-shadow:0 0 0 4px #e8edf6;}
+    .rm-stop.now{color:#24365e;}
+    .rm-st{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;}
+    .rm-st .rm-sq{margin-top:0;}
+    .rm-flag{font-size:12px;font-weight:600;color:var(--c);padding:0 0 8px;line-height:1.35;}
+    .rm-flag small{display:block;font-weight:500;color:#98a0ae;font-size:11px;}
+    .rm-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;margin-top:16px;}
+    @media (max-width:720px){.rm-grid{grid-template-columns:1fr;}}
+    .rm-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;}
+    .rm-tile{border-radius:10px;padding:10px;background:#fff;border:1px solid #e4e7ec;min-width:0;}
+    .rm-tile.extra{border-style:dashed;} .rm-tile.missed{background:#f9fafb;}
+    .rm-td{font-size:11px;color:#98a0ae;font-weight:600;text-transform:uppercase;letter-spacing:.04em;}
+    .rm-ic{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;margin:7px 0 6px;}
+    .rm-ic svg,.rm-ti svg{width:16px;height:16px;}
+    .rm-tj{font-size:12.5px;font-weight:700;color:#16181d;line-height:1.25;}
+    .rm-tt{font-size:11.5px;color:#6b7280;margin-top:2px;overflow:hidden;text-overflow:ellipsis;}
+    .rm-ts{margin-top:6px;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px;color:#98a0ae;}
+    .rm-ts::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;}
+    .rm-tile.posted .rm-ts{color:#18a07a;} .rm-tile.waiting .rm-ts{color:#b45309;} .rm-tile.today .rm-ts{color:#24365e;} .rm-tile.missed .rm-ts{color:#b3b9c4;}
+    @media (max-width:640px){.rm-tiles{grid-template-columns:repeat(2,minmax(0,1fr));}}
+    .rm-task{display:flex;align-items:center;gap:10px;font-size:13px;color:#3b4350;padding:5px 0;line-height:1.35;cursor:pointer;}
+    .rm-task input{flex:none;width:18px;height:18px;margin:0;}
+    .rm-ti{width:28px;height:28px;border-radius:8px;background:#e8edf6;color:#24365e;display:flex;align-items:center;justify-content:center;flex:none;}
+    .rm-task small{display:block;color:#98a0ae;font-size:11.5px;}
+    .rm-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;}
+    .rm-chip{font:inherit;font-size:12.5px;font-weight:600;color:#24365e;background:#e8edf6;border:0;border-radius:999px;padding:7px 12px;cursor:pointer;}
+    .rm-chip.on{background:#24365e;color:#fff;} .rm-chip.amber{background:#fbf1de;color:#8a5a12;} .rm-chip.info{cursor:default;background:#f3f5f8;color:#4b5263;}
+    .rm-panel{margin-top:12px;border:1px solid #eef1f6;border-radius:12px;padding:14px;background:#fbfcfe;}
+    .rm-panel h3{font-size:14px;font-weight:700;margin:0 0 8px;color:#16181d;}
+
     /* The profile kit (2 Dec 2026) */
     .pk-promise{font-size:13.5px;color:#16181d;margin:0 0 10px;line-height:1.5;}
     .pk-group{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#6b7280;margin:14px 0 6px;}
@@ -2495,7 +2554,7 @@
       }
       host.innerHTML = cards.join("");
       host.hidden = !cards.length;
-      host.querySelectorAll("details[open] [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
+      host.querySelectorAll(".rm-panel:not([hidden]) > [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
     }
     // ── The free first week (2 Dec 2026): the 5 free tries as a plan ─────────────────────────────────────────
     async function loadStarter(host) {
@@ -2620,16 +2679,96 @@
     function planTick(id, week, i, on) {
       try { const t = _planTicks(id, week); t[i] = on; localStorage.setItem(`plan-ticks:${id}:${week}`, JSON.stringify(t)); } catch (_) {}
     }
+    // ── The roadmap, drawn (2 Dec 2026): a timeline rail on laptops, a journey path on phones (Rishav chose B + A from
+    // the mock-ups in voyce-samples/growth-audit-2026-12-01/roadmap-visual); this week as tiles, the rest behind chips ──
+    const _RM_COL = { setup: ["#24365e", "#dfe5f1"], found: ["#1f7a66", "#d8eee6"], trust: ["#8a6a2f", "#f2e8d4"], talk: ["#9a4a3a", "#f3ddd7"] };
+    const _RM_JOB = { trust: ["#24365e", "#dfe5f1"], authority: ["#1f7a66", "#d8eee6"], proof: ["#8a6a2f", "#f2e8d4"] };
+    const _RM_IC = {
+      trust: '<path d="M12 21s-7-4.5-9.3-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.3 12C19 16.5 12 21 12 21z"/>',
+      authority: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+      proof: '<path d="M20 6 9 17l-5-5"/>', extra: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M20 6 9 17l-5-5"/>',
+      msg: '<path d="M4 5h16v12H8l-4 3z"/>',
+      cam: '<rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/>',
+      user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+      users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2 .6 3.3 2.2 3.8 5"/>',
+      quote: '<path d="M7 11H4V6h4v6a4 4 0 0 1-4 4M17 11h-3V6h4v6a4 4 0 0 1-4 4"/>',
+      video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
+    };
+    const _rmIcon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${_RM_IC[k] || _RM_IC.check}</svg>`;
+    const _rmTaskIcon = t => /email|question|moment/i.test(t) ? "msg" : /photo/i.test(t) ? "cam" : /headline|profile|about|banner|featured/i.test(t) ? "user"
+      : /client|quote/i.test(t) ? "quote" : /reel|film|video/i.test(t) ? "video" : /connection|comment|people|reply|message/i.test(t) ? "users" : "check";
+    const _rmDate = (iso, withDay) => {   // "13 Dec", or "Sun 13 Dec" (no comma, whatever the browser's habit)
+      if (!iso) return "";
+      const d = new Date(iso + "T00:00:00"), md = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+      return withDay ? `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${md}` : md;
+    };
+    const _rmStatus = st => /Posted/.test(st) ? "p" : /Waiting/.test(st) ? "w" : /No post/.test(st) ? "x" : "f";
+    function _rmSquares(w, d) {   // one square per post: this week's from its days, earlier weeks' from what went out
+      if (w.state === "now") return (d.this_week || []).map(x => `<i class="${_rmStatus(x.status)}"></i>`).join("");
+      const n = Math.max(w.planned || 0, w.posted || 0);
+      return Array.from({ length: n }, (_, i) => `<i class="${w.state === "done" ? (i < w.posted ? "p" : "x") : "f"}"></i>`).join("");
+    }
+    function _rmRail(d) {
+      const rv = d.review_weeks || [];
+      let h = `<div class="rm-rail" style="grid-template-columns:repeat(${d.of},minmax(0,1fr))" aria-label="Your plan, week by week">`;
+      for (const p of d.phases) {
+        const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
+        h += `<div class="rm-ph" style="grid-column:${p.from} / ${p.to + 1};background:${t};color:${c}">${p.state === "done" ? "✓ " : ""}${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}</div>`;
+      }
+      for (const w of d.weeks || []) {
+        h += `<div class="rm-wk ${w.state}${w.n === 1 ? " first" : ""}${w.n === d.of ? " last" : ""}" style="grid-column:${w.n}" title="Week ${w.n}, from ${_rmDate(w.start)}">
+          <span class="rm-dot"></span><span class="rm-wl">${w.state === "now" ? "Now" : "W" + w.n}</span><span class="rm-sq">${_rmSquares(w, d)}</span>${rv.includes(w.n) ? `<span class="rm-rv" title="Monthly review">⭐</span>` : ""}</div>`;
+      }
+      for (const p of d.phases) {
+        const [c] = _RM_COL[p.key] || _RM_COL.setup;
+        h += `<div class="rm-ms" style="grid-column:${p.from} / ${p.to + 1};border-color:${c}"><b style="color:${c}">🚩 by ${_escHtml(_rmDate(p.ends, true))}</b>${_escHtml(p.milestone || "")}</div>`;
+      }
+      return h + `</div>`;
+    }
+    function _rmPath(d) {
+      const rv = d.review_weeks || [], weeks = d.weeks || [];
+      return `<div class="rm-path">` + d.phases.map(p => {
+        const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
+        const stops = weeks.filter(w => w.n >= p.from && w.n <= p.to).map(w => {
+          const sq = w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`;
+          return `<div class="rm-stop ${w.state}"><span class="rm-pdot">${w.state === "done" ? "✓" : w.n}</span><span class="rm-st">${w.state === "now" ? `<b>You are here · week ${w.n}</b>` : _escHtml(_rmDate(w.start))}${sq}${rv.includes(w.n) ? `<span title="Monthly review">⭐</span>` : ""}</span></div>`
+            + (w.n === p.to ? `<div class="rm-flag">🚩 ${_escHtml(p.milestone || "")}<small>by ${_escHtml(_rmDate(p.ends, true))}</small></div>` : "");
+        }).join("");
+        return `<div class="rm-pg" style="--c:${c};--t:${t}"><div class="rm-pn">${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}</div>${stops}</div>`;
+      }).join("") + `</div>`;
+    }
+    function _rmTiles(d) {
+      const tw = d.this_week || [], today = new Date().toLocaleDateString("en-CA");
+      if (!tw.length) return `<p class="pl-sub">No posting days this week.</p>`;
+      return `<div class="rm-tiles">` + tw.map(x => {
+        const st = /Posted/.test(x.status) ? "posted" : /Waiting/.test(x.status) ? "waiting" : /No post/.test(x.status) ? "missed" : x.date === today ? "today" : "planned";
+        const [c, t] = x.job ? (_RM_JOB[x.job] || _RM_JOB.trust) : ["#6b7280", "#eef1f5"];
+        return `<div class="rm-tile ${st}${x.job ? "" : " extra"}"><div class="rm-td">${_escHtml(x.day)}${x.date === today ? " · today" : ""}</div>
+          <div class="rm-ic" style="background:${t};color:${c}">${_rmIcon(x.job || "extra")}</div><div class="rm-tj">${_escHtml(x.job_label || "")}</div>
+          <div class="rm-tt">${_escHtml(x.type || "")}</div>${x.instagram ? `<div class="rm-tt">Instagram · ${_escHtml(x.instagram)}</div>` : ""}<div class="rm-ts">${_escHtml(x.status)}</div></div>`;
+      }).join("") + `</div>`;
+    }
+    function planPanel(id, key, btn) {
+      const el = document.getElementById(`rmp-${id}-${key}`);
+      if (!el) return;
+      const open = el.hidden;
+      document.querySelectorAll(`#plan-${id} .rm-panel`).forEach(p => { p.hidden = true; });
+      document.querySelectorAll(`#plan-${id} .rm-chip`).forEach(c => c.classList.remove("on"));
+      el.hidden = !open;
+      if (open && btn) btn.classList.add("on");
+      if (open && key === "kit") loadKit(id);
+    }
     function _planCard(id, d) {
       const lenName = { quarter: "13-week plan", month: "1-month plan", starter: "First-week plan" }[d.length] || "Plan";
       const rnd = d.round > 1 ? ` · round ${d.round}` : "";
-      const rail = d.phases.map(ph => `<div class="pl-ph ${ph.state}"><b>${ph.state === "done" ? "✓ " : ""}${_escHtml(ph.label)}</b>Week${ph.weeks.includes("-") ? "s" : ""} ${ph.weeks}${ph.state === "now" ? " · you are here" : ""}</div>`).join("");
-      const rows = (d.this_week || []).map(x => {
-        const cls = /Waiting/.test(x.status) ? "w" : (/Posted/.test(x.status) ? "p" : "");
-        return `<div class="pl-row"><span class="pl-day">${_escHtml(x.day)}</span><span>${x.job_label ? `<span class="pl-chip">${_escHtml(x.job_label)}</span>` : ""}${x.instagram ? `<span class="pl-chip ig">Instagram · ${_escHtml(x.instagram)}</span>` : ""}<br>${_escHtml(x.type || "")}</span><span class="pl-st ${cls}">${_escHtml(x.status)}</span></div>`;
-      }).join("") || `<div class="pl-row">No posting days this week.</div>`;
+      const cur = (d.phases || []).find(p => p.state === "now") || {};
+      const [col] = _RM_COL[d.phase.key] || _RM_COL.setup;
+      const lc = t => t ? t.charAt(0).toLowerCase() + t.slice(1) : "";
       const ticks = _planTicks(id, d.week);
-      const you = (d.text.you || []).map((t, i) => `<label><input type="checkbox" ${ticks[i] ? "checked" : ""} onchange="planTick('${id}', ${d.week}, ${i}, this.checked)"> <span>${_escHtml(t)}</span></label>`).join("");
+      const you = (d.text.you || []).map((t, i) => {
+        const m = t.match(/^(.*?)\s*\(([^)]+)\)\s*$/);
+        return `<label class="rm-task"><input type="checkbox" ${ticks[i] ? "checked" : ""} onchange="planTick('${id}', ${d.week}, ${i}, this.checked)"><span class="rm-ti">${_rmIcon(_rmTaskIcon(t))}</span><span>${_escHtml(m ? m[1] : t)}${m ? `<small>${_escHtml(m[2])}</small>` : ""}</span></label>`;
+      }).join("");
       const cap = d.capture && d.capture.text ? `<div class="pl-cap ${d.capture.status === "answered" ? "ok" : ""}">${_escHtml(d.capture.text)}${d.capture.link && d.capture.status !== "answered" ? ` <a href="${_escHtml(d.capture.link)}" target="_blank" rel="noopener" style="font-weight:700;color:inherit;">Add it now →</a>` : ""}</div>` : "";
       const n = d.numbers || {}, f = n.first || {}, l = n.latest || {};
       const tile = (label, k) => `<div class="pl-tile"><b>${l[k] != null ? Number(l[k]).toLocaleString() : "—"}</b><span>${label}${f[k] != null && n.count > 1 ? ` · started at ${Number(f[k]).toLocaleString()}` : ""}</span></div>`;
@@ -2644,20 +2783,32 @@
         </div>
         <button type="button" class="act-btn primary" style="margin-top:8px;" onclick="saveNumbers('${id}', this)">Save my numbers</button>
         <p class="pl-sub" style="margin-top:6px;">Profile viewers: on LinkedIn, open your profile and tap "profile views".</p></div>` : "";
+      const kitOpen = d.phase.key === "setup";
+      const rvNext = d.review && d.review.next ? _rmDate(d.review.next, true) : "";
+      const o = d.offer || {};
+      const chips = [
+        `<button type="button" class="rm-chip${d.ask_numbers ? " on" : ""}" onclick="planPanel('${id}', 'nums', this)">📊 ${d.ask_numbers ? "Friday numbers: 2 min" : "Your numbers"}</button>`,
+        rvNext ? `<span class="rm-chip info">🗓 Monthly review · ${_escHtml(rvNext)}</span>` : "",
+        `<button type="button" class="rm-chip${kitOpen && !d.ask_numbers ? " on" : ""}" onclick="planPanel('${id}', 'kit', this)">✍️ Profile kit</button>`,
+        o.line ? `<button type="button" class="rm-chip" onclick="editProfile('${id}')" title="${_escHtml(o.line)}">💬 Friday's P.S.${o.on ? "" : ` from week ${o.from_week}`}</button>`
+               : `<button type="button" class="rm-chip amber" onclick="editProfile('${id}')">＋ Add your offer for the Friday P.S.</button>`,
+        d.start && !d.start.band ? `<button type="button" class="rm-chip amber" onclick="editProfile('${id}')">＋ Add where you start</button>` : "",
+        `<button type="button" class="rm-chip" onclick="planPanel('${id}', 'normal', this)">ⓘ What's normal</button>`,
+      ].join("");
       return `<div class="pl-card" id="plan-${id}">
-        <div class="pl-top"><div><p class="pl-eyebrow">Your growth plan · ${_escHtml(d.name)} · ${lenName}${rnd}</p>
-          <p class="pl-h">Week ${d.week} of ${d.of} · ${_escHtml(d.phase.label)}</p>
-          <p class="pl-sub"><b>LinkedIn:</b> ${_escHtml(d.text.linkedin)}${d.instagram ? ` <b>Instagram:</b> ${_escHtml(d.text.instagram)}` : ""}</p></div>
-          <div class="pl-ms"><span>Next milestone</span><b>${_escHtml(d.text.milestone)}</b></div></div>
-        <div class="pl-rail">${rail}</div>
-        <div class="pl-grid">
-          <div class="pl-box"><h3>This week</h3>${rows}</div>
-          <div class="pl-box pl-you"><h3>Your part this week</h3>${you}${cap}</div>
+        <div class="pl-top"><div><p class="pl-eyebrow">Your ${lenName} · ${_escHtml(d.name)}${rnd}</p>
+          <p class="pl-h">Week ${d.week} of ${d.of} · <span style="color:${col}">${_escHtml(d.phase.label)}</span></p>
+          <p class="pl-sub">This phase: ${_escHtml(lc(d.text.linkedin))}${d.instagram ? ` Instagram: ${_escHtml(lc(d.text.instagram))}` : ""}</p></div>
+          <div class="pl-ms"><span>Next milestone${cur.ends ? ` · by ${_escHtml(_rmDate(cur.ends, true))}` : ""}</span><b>${_escHtml(d.text.milestone)}</b></div></div>
+        <div class="rm-wide">${_rmRail(d)}</div><div class="rm-narrow">${_rmPath(d)}</div>
+        <div class="rm-grid">
+          <div class="pl-box"><h3>This week</h3>${_rmTiles(d)}</div>
+          <div class="pl-box"><h3>Your part this week</h3>${you}${cap}</div>
         </div>
-        ${_offerLine(id, d.offer)}
-        <div class="pl-box" style="margin-top:14px;"><h3>How it's going</h3>${tiles}${form}${_reviewLine(d.review)}</div>
-        <details class="pl-box" style="margin-top:14px;" ${d.phase.key === "setup" ? "open" : ""} ontoggle="if (this.open) loadKit('${id}')"><summary style="cursor:pointer;font-size:14px;font-weight:700;color:#16181d;">Your profile kit</summary><div id="pk-${id}" style="margin-top:8px;"><p class="pl-sub">Loading…</p></div></details>
-        <p class="pl-expect"><b>What's normal:</b> ${_escHtml(d.expect)}${d.start && !d.start.band ? ` <a href="#" onclick="event.preventDefault(); editProfile('${id}')" style="color:#24365e;font-weight:600;">Add where you start</a> and the plan fits it.` : ""}</p>
+        <div class="rm-chips">${chips}</div>
+        <div class="rm-panel" id="rmp-${id}-nums" ${d.ask_numbers ? "" : "hidden"}><h3>How it's going</h3>${tiles}${form}${_reviewLine(d.review)}${o.line ? _offerLine(id, o) : ""}</div>
+        <div class="rm-panel" id="rmp-${id}-kit" ${kitOpen && !d.ask_numbers ? "" : "hidden"}><h3>Your profile kit</h3><div id="pk-${id}"><p class="pl-sub">Loading…</p></div></div>
+        <div class="rm-panel" id="rmp-${id}-normal" hidden><p class="pl-expect" style="margin:0;"><b>What's normal:</b> ${_escHtml(d.expect)}</p></div>
       </div>`;
     }
     async function saveNumbers(id, el) {
