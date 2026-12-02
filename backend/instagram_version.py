@@ -349,8 +349,26 @@ def _author(company: dict) -> dict | None:
 
 
 def _deck_slides(content: dict, company: dict, author) -> list:
+    """The deck within MAX_SLIDES, trimmed BEFORE it's drawn: cutting the drawn deck dropped its last slide (the
+    save/send ask) and left every page numbered "n / 11" in a 10-slide post (2 Dec 2026). The pull quote goes first,
+    then the context slide, then middle points; the cover, the cheat sheet and the ask always stay."""
     from carousel import render_carousel_slides
-    return render_carousel_slides(content, company, author=author)[:MAX_SLIDES]
+    content = dict(content or {})
+    slides = render_carousel_slides(content, company, author=author)
+    # the deck design adds slides of its own (a pull quote, an overview, a cheat sheet), so it's drawn, then trimmed
+    # and drawn again until it fits: the pull quote first, then the context slide, then middle points
+    for key in ("pull_quote", "context_slide"):
+        if len(slides) <= MAX_SLIDES:
+            break
+        if content.get(key):
+            content[key] = None
+            slides = render_carousel_slides(content, company, author=author)
+    steps = list(content.get("content_slides") or [])
+    while len(slides) > MAX_SLIDES and len(steps) > 2:
+        steps.pop(len(steps) // 2)
+        content["content_slides"] = steps
+        slides = render_carousel_slides(content, company, author=author)
+    return slides[:MAX_SLIDES]
 
 
 def _card_slide(text: str, company: dict, author):
