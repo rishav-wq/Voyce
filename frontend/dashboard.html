@@ -2554,7 +2554,7 @@
              : "Voyce's own colours for now. Set your colour, font and logo, and see a card in them.",
              btn(looks.length ? "Edit" : "Set your brand look", `openBrandKit('${id}')`, !looks.length), looks.length ? "✓ Set" : "Default"),
         // Picture style (30 Nov 2026): one line every AI picture follows, so pictures look like their own feed
-        tile("Picture style", !!pstyle, `<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
+        tile("Picture style", !!pstyle || !!raw.picture_template, `${raw.picture_template ? `<div style="margin-bottom:6px;color:#1f5c3a;"><b>Your own design is on.</b> Made for you: your daily pictures and "Your design" on Write come out in it.</div>` : ""}<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
              <div id="kn-ps-edit-${id}" hidden style="margin-top:6px;">
                <textarea id="kn-ps-${id}" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:8px;border:1px solid #d5dae3;border-radius:8px;"
                  placeholder="e.g. Warm natural light; plants, soil, gardens and calm spaces; greens and golds; Indian settings">${_escHtml(pstyle)}</textarea>
@@ -2566,7 +2566,7 @@
                   <option value="" ${raw.card_prefer === "words" ? "" : "selected"}>A mix that fits each post</option>
                   <option value="words" ${raw.card_prefer === "words" ? "selected" : ""}>My line and my photo, no grids</option>
                 </select></label>`,
-             pstyle ? "✓ Set" : "Not yet"),
+             raw.picture_template ? "✓ Your design" : pstyle ? "✓ Set" : "Not yet"),
         // Instagram (1 Dec 2026): 3 or 5 Instagram posts a week, each with one job (share, personal, reel), waiting on
         // Today with the steps to post by hand. Connect and posting for them stay hidden until Meta's setup is live
         // (window.IG_LIVE). Not on a partner's seat: the partner runs their posting.

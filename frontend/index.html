@@ -819,6 +819,11 @@
     .photos-grid button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 2px 6px; cursor: pointer; }
     .photos-grid .empty { grid-column: 1 / -1; color: #6b7280; font-size: 13px; }
     .fmt-ai { font-size: 10.5px; font-weight: 700; color: #8a3b12; background: #fdeee2; border-radius: 6px; padding: 2px 6px; }
+    /* a profile's own picture template (2 Dec 2026): "Your design", made for them */
+    .fmt-own { font-size: 10.5px; font-weight: 700; color: #1f5c3a; background: #e3f4ea; border-radius: 6px; padding: 2px 6px; margin-left: auto; }
+    .fmt-own-tile { border-color: #9fd3b4 !important; grid-column: span 2; }   /* wide, like the design itself */
+    .fmt-own-tile .fmt-thumb { aspect-ratio: 16 / 9; }
+    .fmt-thumb img.fmt-own-img { object-fit: cover; background: #FCF4E7; }
     .fmt-ok { display: none; font-size: 10.5px; font-weight: 800; color: #fff; background: #18a07a; border-radius: 6px; padding: 2px 7px; }
     .fmt-thumb { position: relative; aspect-ratio: 4 / 5; margin: 0 10px; border-radius: 8px; overflow: hidden; background: #f5f6f9; }
     .fmt-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1539,7 +1544,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=48"></script>
+  <script src="/static/app.js?v=49"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

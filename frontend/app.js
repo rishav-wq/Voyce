@@ -2237,6 +2237,55 @@ function _syncProfileState() {
   }
   updateProgress();
   _renderTeach();
+  _syncOwnDesign();
+}
+
+// A profile with its own picture template (sketch_banner.py; MB Sam's, 2 Dec 2026): the Idea picture tile becomes
+// "Your design", first after the post, with an example in their design, so they know it was made for them. Every
+// other profile keeps "Idea picture" where it was.
+const _OWN_DESIGNS = { sketch_banner: { img: "/static/write-examples/your-design-sketch-banner.jpg",
+  note: "Your own picture design, made for you: a wide cream picture, your two-line headline and one sketched idea." } };
+let _ownDesignHome = null;
+function _syncOwnDesign() {
+  const tile = document.querySelector('.fmt[data-fmt="concept"]');
+  if (!tile) return;
+  const own = _OWN_DESIGNS[((_activeProfile() || {}).picture_template) || ""];
+  const name = tile.querySelector(".fmt-hd b"), img = tile.querySelector(".fmt-thumb img");
+  const radio = document.querySelector('input[name="img-style"][value="concept"]');
+  const rlabel = radio && radio.parentElement, rtext = rlabel && rlabel.querySelector("span");
+  if (!tile.dataset.home) {   // what the tile looks like for everyone else, and where it sits
+    tile.dataset.home = "1";
+    _ownDesignHome = { next: tile.nextElementSibling, name: name.textContent, img: img.getAttribute("src"),
+                       rtext: rtext ? rtext.textContent : "", rtitle: rlabel ? rlabel.title : "" };
+  }
+  let badge = tile.querySelector(".fmt-own");
+  if (own) {
+    name.textContent = "Your design";
+    if (!badge) {
+      badge = _el("span", "fmt-own", "Made for you");
+      tile.querySelector(".fmt-hd").insertBefore(badge, tile.querySelector(".fmt-ai"));
+    }
+    img.src = own.img;
+    img.classList.add("fmt-own-img");
+    tile.title = own.note;
+    tile.classList.add("fmt-own-tile");
+    const post = document.querySelector('.fmt[data-fmt="post"]');
+    if (post && post.nextElementSibling !== tile) post.after(tile);
+    if (rtext) rtext.textContent = "Your design";
+    if (rlabel) rlabel.title = own.note;
+    _FORMAT_NAMES.concept = "Your design";
+  } else if (tile.classList.contains("fmt-own-tile")) {
+    name.textContent = _ownDesignHome.name;
+    if (badge) badge.remove();
+    img.src = _ownDesignHome.img;
+    img.classList.remove("fmt-own-img");
+    tile.title = "";
+    tile.classList.remove("fmt-own-tile");
+    if (_ownDesignHome.next && _ownDesignHome.next.parentElement) _ownDesignHome.next.before(tile);
+    if (rtext) rtext.textContent = _ownDesignHome.rtext;
+    if (rlabel) rlabel.title = _ownDesignHome.rtitle;
+    _FORMAT_NAMES.concept = "Idea picture";
+  }
 }
 
 const _TEACH_Q = "What advice do you find yourself repeating to clients?";
