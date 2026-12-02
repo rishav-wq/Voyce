@@ -229,6 +229,8 @@ def plan(company: dict, user: dict | None) -> dict:
     return {"length": length, "week": n, "of": total, "round": rnd, "phase": ph, "phases": phases,
             "text": PHASE_TEXT[ph["key"]], "this_week": _this_week(company, today),
             "capture": _capture_state(company, today), "expect": EXPECT, "numbers": nums,
+            "offer": {"line": company.get("offer_line") or "", "link": company.get("offer_link") or "",
+                      "from_week": 3, "on": n >= 3 or rnd > 1},
             "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled"))}
 
 

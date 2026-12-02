@@ -981,6 +981,8 @@ class CompanyRequest(BaseModel):
     li_photo: str = ""      # their photo from "Fill from LinkedIn" (data URL), for previews and image cards
     goal: str = ""          # what they want from posting: leads | authority | network | "" (26 Nov 2026)
     audience: str = Field("", max_length=200)   # who should read the posts, in their words
+    offer_line: str = Field("", max_length=160)   # their free first step (2 Dec 2026): Friday's P.S. from week 3
+    offer_link: str = Field("", max_length=200)   # where it is, typed in the P.S. as written
     timezone: str = ""      # IANA zone from the browser, e.g. "America/New_York"; post_time is local to it
 
 
@@ -2697,6 +2699,11 @@ def edit_company(company_id: str, request: CompanyRequest, x_token: str = Header
         data = _clean_li_photo(request.model_dump())
         if not _is_pro(user):
             data["carousel_enabled"] = False
+        for k in ("offer_line", "offer_link"):   # a form without the offer fields leaves the offer as it is
+            if k not in request.model_fields_set:
+                data.pop(k, None)
+            else:
+                data[k] = " ".join(str(data[k] or "").split())
         updated = update_company(company_id, data)
         vp = _apply_voice_posts(company_id, request.voice_posts)
         if vp and updated:

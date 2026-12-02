@@ -1752,6 +1752,12 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     )
     if company.get("_job") in JOB_BRIEFS:   # the day's job (growth plan, 2 Dec 2026)
         prompt += "\n\n" + JOB_BRIEFS[company["_job"]]
+    offer = ps_offer(company)
+    if offer:   # the one post a week that mentions how to work with them (see PS_FROM_WEEK)
+        prompt += ("\n\nEND WITH ONE SOFT P.S.: after the post, a single last line starting \"P.S.\" that links this "
+                   f"post's point to the author's free first step: \"{offer[0]}\""
+                   + (f", with this link exactly as written: {offer[1]}" if offer[1] else ", with no link") +
+                   ". One plain, warm sentence in their voice. No hype, never \"DM me\", no other link, no other P.S.")
     if not is_personal:
         prompt += "\n" + _COMPANY_QUALITY_RULES
     elif not _knows_their_past(company):
@@ -1816,7 +1822,63 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
                        "note_id": note["id"] if note else ""})
     if note and company.get("id"):
         notes_mod.mark_used(company["id"], note["id"])
-    return drop_author_furniture(chosen, company)
+    return _apply_ps(drop_author_furniture(chosen, company), offer)
+
+
+# ── The soft P.S. (2 Dec 2026, growth plan): the person's free first step, once a week ───────────────────────────
+# Creator study (60 creators, 2,675 posts): a P.S. line earned 1.12x (1.36x for small accounts); global creators sell
+# in a footer to a free first step (a call, a guide, a workshop), never in a standalone promo (0.76x), never "DM me"
+# or "comment KEYWORD" (0.66x). So: Friday's proof post ends with one P.S. about their offer, from week PS_FROM_WEEK of
+# their plan (weeks 1-2 are setup: people don't know them yet). The writer ties it to the post; _apply_ps keeps
+# exactly one P.S. that names the offer and carries no link but theirs, else writes it from their own words.
+PS_FROM_WEEK = 3
+_URL = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|in|co|io|org|net|me|app|ai|page|link|ly)(?:/\S*)?)", re.I)
+_PS_LINE = re.compile(r"^\s*p\.?\s?s(\.|:|\s|$)", re.I)   # "P.S.", "PS:", "P.S" - not "Psychology"
+
+
+def ps_offer(company: dict) -> tuple | None:
+    """(line, link) when today's post should end with the P.S.: a proof day, an offer, week PS_FROM_WEEK or later."""
+    line = " ".join(str(company.get("offer_line") or "").split())
+    if company.get("_job") != "proof" or len(line.split()) < 3:
+        return None
+    try:
+        import growth_plan
+        week = (_local_today(company) - growth_plan.start_for(company)).days // 7 + 1
+    except Exception:
+        return None
+    if week < PS_FROM_WEEK:
+        return None
+    return line, " ".join(str(company.get("offer_link") or "").split())
+
+
+def _norm_link(u: str) -> str:
+    return re.sub(r"^(https?://)?(www\.)?", "", (u or "").strip().lower()).rstrip("/.,)")
+
+
+def _apply_ps(text: str, offer: tuple | None) -> str:
+    """Exactly one P.S., last, about the offer and with no link but theirs; written from their words when the
+    writer's is missing or wrong."""
+    if not offer or not text:
+        return text
+    line, link = offer
+    lines = text.rstrip().splitlines()
+    ps = [i for i, l in enumerate(lines) if _PS_LINE.match(l)]
+    keep = ""
+    if ps:
+        cand = lines[ps[-1]].strip()
+        words = lambda s: set(re.findall(r"[a-z]{4,}", s.lower()))
+        links = [_norm_link(u) for u in _URL.findall(cand)]
+        ok_links = all(link and _norm_link(link) in u for u in links) if links else True
+        if ok_links and len(words(cand) & words(line)) >= 2 and len(cand.split()) <= 45:
+            keep = cand
+            if link and _norm_link(link) not in " ".join(links):
+                keep = keep.rstrip() + f" {link}"
+        lines = [l for i, l in enumerate(lines) if i not in ps]
+    if not keep:
+        first = line[0].upper() + line[1:]
+        keep = "P.S. " + first + ("" if first[-1] in ".!?" else ".") + (f" {link}" if link else "")
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).rstrip()
+    return body + "\n\n" + keep
 
 
 def _knows_their_past(company: dict) -> bool:
@@ -1848,6 +1910,9 @@ def _author_record(company: dict, day_note: dict | None = None) -> str:
         parts.append("Facts they gave:\n" + company["knowledge"].strip()[:KNOWLEDGE_CHARS])
     if (company.get("profile_facts") or "").strip():
         parts.append("Their LinkedIn profile (career):\n" + company["profile_facts"].strip()[:FACTS_CHARS])
+    if (company.get("offer_line") or "").strip():   # their own offer, so a P.S. about it never reads as invented
+        parts.append("What they offer (theirs, real): " + " ".join(str(company["offer_line"]).split())
+                     + (f" {company['offer_link']}" if company.get("offer_link") else ""))
     told = notes_mod.record_block(company, gate=True)
     if told:
         parts.append(told)

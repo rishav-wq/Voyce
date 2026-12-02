@@ -98,6 +98,8 @@ def save_company(profile: dict) -> dict:
         "product_name":     profile.get("product_name", ""),  # optional subject label (e.g. "Voyce")
         "goal":             clean_goal(profile.get("goal", "")),       # what they want from posting (26 Nov 2026)
         "audience":         clean_audience(profile.get("audience", "")),   # who should read the posts
+        "offer_line":       clean_offer_line(profile.get("offer_line", "")),   # their free first step (2 Dec 2026)
+        "offer_link":       clean_offer_link(profile.get("offer_link", "")),
     }
 
     db.companies.replace_one({"id": company_id}, {"_id": company_id, **entry}, upsert=True)
@@ -129,6 +131,17 @@ def clean_audience(value) -> str:
     return " ".join(str(value or "").split())[:200]
 
 
+def clean_offer_line(value) -> str:
+    """Their free first step in their words (Friday's P.S. from week 3)."""
+    return " ".join(str(value or "").split())[:160]
+
+
+def clean_offer_link(value) -> str:
+    """Its link as typed (calendly.com/you, https://...), or "" when it doesn't look like a web address."""
+    v = str(value or "").strip()[:200]
+    return v if re.fullmatch(r"(https?://)?[\w-]+(\.[\w-]+)+(/\S*)?", v) else ""
+
+
 def update_company(company_id: str, data: dict) -> dict | None:
     c = db.companies.find_one({"id": company_id}, _P)
     if not c:
@@ -145,6 +158,10 @@ def update_company(company_id: str, data: dict) -> dict | None:
         c["goal"] = clean_goal(data["goal"])
     if "audience" in data:
         c["audience"] = clean_audience(data["audience"])
+    if "offer_line" in data:   # main.edit_company drops these when the form didn't send them
+        c["offer_line"] = clean_offer_line(data["offer_line"])
+    if "offer_link" in data:
+        c["offer_link"] = clean_offer_link(data["offer_link"])
     # An edit form without a time zone (or with a bad one) keeps the stored one.
     tz = valid_tz(data.get("timezone", ""))
     if tz:

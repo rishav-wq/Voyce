@@ -155,6 +155,12 @@
             <p class="form-hint">You can change both later in your profile.</p>
           </div>
           <div class="form-group">
+            <label for="ob-offer">Is there a free first step people can take with you? <span class="optional-tag">(optional)</span></label>
+            <input id="ob-offer" maxlength="160" placeholder="e.g. A free 20-minute call about your team's first 90 days" autocomplete="off" />
+            <input id="ob-offer-link" maxlength="200" placeholder="Its link, if it has one (e.g. calendly.com/you)" autocomplete="off" style="margin-top:8px;" />
+            <p class="form-hint">From your third week, one post a week ends with a short P.S. about it. Never a sales post.</p>
+          </div>
+          <div class="form-group">
             <label for="ob-advice">What advice do you find yourself repeating to clients? <span class="optional-tag">(optional)</span></label>
             <textarea id="ob-advice" rows="2" maxlength="1200" placeholder="A sentence or two, the way you'd say it to a client." style="min-height:64px;"></textarea>
             <p class="form-hint">Your first post is built around it. Only you know this, so it's what makes a post sound like you.</p>
@@ -394,6 +400,8 @@
         carousel_enabled: false,
         goal:             ((document.querySelector('input[name="ob-goal"]:checked') || {}).value) || "",
         audience:         ((document.getElementById("ob-audience") || {}).value || "").trim().slice(0, 200),
+        offer_line:       ((document.getElementById("ob-offer") || {}).value || "").trim().slice(0, 160),
+        offer_link:       ((document.getElementById("ob-offer-link") || {}).value || "").trim().slice(0, 200),
       };
 
       startObProgress();
