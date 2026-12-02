@@ -821,6 +821,17 @@
     .bk-err{color:#b91c1c;font-size:13px;min-height:1px;margin:0 0 6px;}
     .bk-prev img{width:100%;border-radius:10px;border:1px solid #e4e7ec;background:#f4f5f7;min-height:200px;display:block;}
     @media (max-width:640px){.bk-grid{grid-template-columns:1fr;}}
+
+    /* The photo library (2 Dec 2026) */
+    .pm-album{background:#f6f8fb;border:1px solid #e4e9f0;border-radius:10px;padding:10px 12px;margin:0 0 14px;}
+    .pm-album label{display:block;font-size:13px;color:#3b4350;line-height:1.5;margin-bottom:6px;}
+    .pm-album input{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;padding:7px 9px;border:1px solid #d5dae3;border-radius:8px;}
+    .pm-slot{border-top:1px solid #eef1f6;padding:12px 0 8px;}
+    .pm-slot-h{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:#16181d;}
+    .pm-slot-h span{font-size:12.5px;color:#6b7280;} .pm-slot-h span.ok{color:#15803d;font-weight:600;}
+    .pm-grid figure{width:84px;}
+    .pm-move,.pm-year{display:block;width:84px;box-sizing:border-box;margin-top:4px;font:inherit;font-size:11px;padding:2px 3px;border:1px solid #d5dae3;border-radius:6px;background:#fff;}
+    .pm-cap{display:block;font-size:10.5px;color:#6b7280;line-height:1.3;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
@@ -2799,28 +2810,64 @@
       const p = (currentProfiles || []).find(x => x.id === id) || {};
       const m = _previewModal(); const body = document.getElementById("preview-modal-body"); m.style.display = "flex";
       body.innerHTML = `<div class="nt-head"><h3>Photos of ${_escHtml(String(p.name || "you").trim().split(/\s+/)[0])}</h3>
-          <p>Real photos for picture posts: speaking, working with a client, at an event. Voyce posts them as they are and never changes your face. Up to 40.</p></div>
-        <div class="pm-grid" id="pm-grid"><div class="pm-hint">Loading…</div></div>
-        <label class="act-btn primary" style="display:inline-block;cursor:pointer;">Add photos<input type="file" accept="image/*" multiple hidden onchange="uploadProfilePhotos('${id}', this)"></label>
-        <span class="pm-hint" id="pm-status" style="margin-left:8px;"></span>`;
+          <p>Real photos for picture posts, posted as they are: Voyce never changes your face. About 15, in these slots, works best.</p></div>
+        <div class="pm-album"><label for="pm-caption"><b>Photos from one event or day?</b> Name them, then add them: a post about that event goes out with all of them together.</label>
+          <input id="pm-caption" maxlength="120" placeholder="e.g. Leadership workshop for Infosys, Pune, Oct 2026 (optional)"></div>
+        <div id="pm-slots"><div class="pm-hint">Loading…</div></div>
+        <span class="pm-hint" id="pm-status"></span>`;
       await _renderProfilePhotos(id);
     }
+    async function _photoSlots() {
+      if (window._phSlots) return window._phSlots;
+      try { const r = await fetch("/photo-slots"); window._phSlots = r.ok ? await r.json() : []; } catch (_) { window._phSlots = []; }
+      return window._phSlots;
+    }
     async function _renderProfilePhotos(id) {
-      const grid = document.getElementById("pm-grid"); if (!grid) return;
+      const host = document.getElementById("pm-slots") || document.getElementById("pm-grid"); if (!host) return;
       let list = [];
       try { const r = await fetch(`/profiles/${encodeURIComponent(id)}/photos`, { headers: ah() }); if (r.ok) list = await r.json(); } catch (_) {}
       (window._phCache = window._phCache || {})[id] = list;
       (currentProfiles || []).forEach(p => { if (p.id === id) p.photo_count = list.length; });
-      grid.innerHTML = list.length ? list.map(x => `<figure><img src="data:image/jpeg;base64,${x.thumb || ""}" alt="Your photo">
-          <button type="button" class="del" onclick="deleteProfilePhoto('${id}', '${_escHtml(x.id)}')" aria-label="Remove this photo">Remove</button></figure>`).join("")
-        : `<div class="pm-hint">No photos yet.</div>`;
+      const slots = await _photoSlots(), keys = slots.map(s => s.key);
+      const opts = (cur) => `<option value="">Not sorted</option>` + slots.map(s => `<option value="${s.key}" ${s.key === cur ? "selected" : ""}>${_escHtml(s.label)}</option>`).join("");
+      const fig = (x) => `<figure title="${_escHtml(x.caption || "")}"><img src="data:image/jpeg;base64,${x.thumb || ""}" alt="Your photo">
+          <button type="button" class="del" onclick="deleteProfilePhoto('${id}', '${_escHtml(x.id)}')" aria-label="Remove this photo">Remove</button>
+          <select class="pm-move" aria-label="Move to a slot" onchange="movePhoto('${id}', '${_escHtml(x.id)}', {slot: this.value})">${opts(x.slot || "")}</select>
+          ${x.slot === "then" ? `<input class="pm-year" maxlength="4" inputmode="numeric" placeholder="Year" value="${_escHtml(x.year || "")}" onchange="movePhoto('${id}', '${_escHtml(x.id)}', {year: this.value})">` : ""}
+          ${x.caption ? `<span class="pm-cap">${_escHtml(x.caption)}</span>` : ""}</figure>`;
+      const sec = (s) => {
+        const mine = list.filter(x => x.slot === s.key);
+        return `<div class="pm-slot"><div class="pm-slot-h"><b>${_escHtml(s.label)}</b><span class="${mine.length >= s.aim ? "ok" : ""}">${mine.length} of ${s.aim}</span></div>
+          <p class="pm-hint">${_escHtml(s.hint)}</p>
+          <div class="pm-grid">${mine.map(fig).join("")}</div>
+          <label class="act-btn" style="display:inline-block;cursor:pointer;">Add${s.key === "then" ? " (with its year)" : ""}<input type="file" accept="image/*" ${s.key === "then" ? "" : "multiple"} hidden onchange="uploadProfilePhotos('${id}', this, '${s.key}')"></label></div>`;
+      };
+      const loose = list.filter(x => !keys.includes(x.slot || ""));
+      host.innerHTML = slots.map(sec).join("")
+        + `<div class="pm-slot"><div class="pm-slot-h"><b>Not sorted yet</b><span>${loose.length}</span></div>
+            <p class="pm-hint">${loose.length ? "Pick a slot under each one, so posts use the right photo." : "Photos you add here go in no slot."}</p>
+            <div class="pm-grid">${loose.map(fig).join("")}</div>
+            <label class="act-btn" style="display:inline-block;cursor:pointer;">Add photos<input type="file" accept="image/*" multiple hidden onchange="uploadProfilePhotos('${id}', this, '')"></label></div>`;
     }
-    async function uploadProfilePhotos(id, input) {
+    async function movePhoto(id, pid, patch) {
+      try {
+        const r = await fetch(`/profiles/${encodeURIComponent(id)}/photos/${encodeURIComponent(pid)}`, { method: "PATCH", headers: ah(), body: JSON.stringify(patch) });
+        if (!r.ok) { toast("That didn't save.", "warn"); return; }
+      } catch (_) { toast("That didn't save.", "warn"); return; }
+      await _renderProfilePhotos(id);
+    }
+    async function uploadProfilePhotos(id, input, slot) {
       const files = [...(input.files || [])]; const st = document.getElementById("pm-status");
+      const caption = ((document.getElementById("pm-caption") || {}).value || "").trim();
+      let year = "";
+      if (slot === "then" && files.length) {
+        year = (prompt("Which year is this photo from? (e.g. 2004)") || "").trim();
+      }
       for (const [i, f] of files.entries()) {
         if (st) st.textContent = `Adding ${i + 1} of ${files.length}…`;
         try {
-          const r = await fetch(`/profiles/${encodeURIComponent(id)}/photos`, { method: "POST", headers: ah(), body: JSON.stringify({ image_base64: await _fileB64(f) }) });
+          const r = await fetch(`/profiles/${encodeURIComponent(id)}/photos`, { method: "POST", headers: ah(),
+            body: JSON.stringify({ image_base64: await _fileB64(f), slot: slot || "", caption, year }) });
           const d = await r.json().catch(() => ({}));
           if (!r.ok) { toast(d.detail || "That photo didn't upload.", "warn"); break; }
         } catch (_) { toast("That photo didn't upload.", "warn"); break; }

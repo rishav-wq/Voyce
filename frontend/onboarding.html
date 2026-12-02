@@ -161,6 +161,11 @@
             <p class="form-hint">From your third week, one post a week ends with a short P.S. about it. Never a sales post.</p>
           </div>
           <div class="form-group">
+            <label for="ob-photos">A few photos of you <span class="optional-tag">(optional)</span></label>
+            <input type="file" id="ob-photos" accept="image/*" multiple />
+            <p class="form-hint">Real photos, at work or with people. Picture posts use them as they are; Voyce never changes your face. You can sort them in Settings.</p>
+          </div>
+          <div class="form-group">
             <label for="ob-advice">What advice do you find yourself repeating to clients? <span class="optional-tag">(optional)</span></label>
             <textarea id="ob-advice" rows="2" maxlength="1200" placeholder="A sentence or two, the way you'd say it to a client." style="min-height:64px;"></textarea>
             <p class="form-hint">Your first post is built around it. Only you know this, so it's what makes a post sound like you.</p>
@@ -420,12 +425,14 @@
         _voiceCount = (profile.linkedin_top_posts || []).length; _hasVoice = !!_voiceCount;
         localStorage.setItem("cm_profile_id", _profileId);
         await _saveAdvice();   // before the first post, so the post is built around it
+        const photosDone = _savePhotos();   // their photos upload while the first post is written
         // A How-To uses the advice note; the weekday's type may be news-led, and those skip notes (audit 28 Nov).
         const post = await _writeFirst(_adviceText ? "how_to" : "");
         _builtOnAdvice = !!(post && _adviceText);
         if (!post) {
           // Couldn't write it here: the composer still opens with the topic filled in.
           localStorage.setItem("cm_seed_topic", topic);
+          await photosDone;   // leaving the page would cut an upload off
           stopObProgress();
           setTimeout(() => { window.location.href = "/tool"; }, 400);
           return;
@@ -440,6 +447,36 @@
         err.textContent = ex.message;
         err.style.display = "block";
       }
+    }
+
+    // Photos of them from onboarding (2 Dec 2026): shrunk on the device, then added to the profile one by one,
+    // while the first post is being written. Up to 12; they're sorted into slots later in Settings.
+    function _shrinkPhoto(file) {
+      return new Promise((res, rej) => {
+        const img = new Image(), url = URL.createObjectURL(file);
+        img.onload = () => {
+          const s = Math.min(1, 1600 / Math.max(img.width, img.height));
+          const c = document.createElement("canvas"); c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+          res(c.toDataURL("image/jpeg", 0.85));
+        };
+        img.onerror = () => rej(new Error("not a photo"));
+        img.src = url;
+      });
+    }
+    function _savePhotos() {
+      const inp = document.getElementById("ob-photos");
+      const files = [...((inp && inp.files) || [])].slice(0, 12);
+      if (!files.length || !_profileId) return Promise.resolve();
+      return (async () => {
+        for (const f of files) {
+          try {
+            const data = await _shrinkPhoto(f);
+            await fetch(`/profiles/${encodeURIComponent(_profileId)}/photos`, { method: "POST",
+              headers: { "Content-Type": "application/json", "x-token": getToken() }, body: JSON.stringify({ image_base64: data }) });
+          } catch (_) {}
+        }
+      })();
     }
 
     // Pressed means busy: greyed, a spinner, no second submit.

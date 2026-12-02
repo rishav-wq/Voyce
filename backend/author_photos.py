@@ -5,7 +5,15 @@ a consultant's own photo is the people-first picture without the risk of a made-
 Kept in their own collection (author_photos), not on the profile: /companies sends whole profiles to the app on
 every load, and a few photos there would be megabytes each time. Each photo is resized to at most 1600 px on its
 long side and stored as JPEG; a profile keeps up to MAX_PHOTOS, used in turn so posts don't repeat one.
+
+The library (2 Dec 2026, growth plan): each photo can sit in a named slot (SLOTS: at work, speaking, with people, at
+an event, your face, "then"), carry a caption shared by a batch (an album: "Leadership workshop for Infosys, Pune,
+Oct 2026") and, for "then", a year. Picks prefer the slot that fits the post; a post that names an album's event goes
+out with that album's photos together (album_for), never another event's; a career-journey post gets then / now.
+Research: real photos of the author with others 1.41x, alone 1.30x; group or event photos 1.20x; multi-image posts
+1.37x; before-and-after +76% (MagicPost) (Desktop/voyce-samples/growth-audit-2026-12-01/visual-tools/REPORT.md).
 """
+import re
 import base64
 import os
 import io
@@ -23,6 +31,17 @@ router = APIRouter()
 MAX_PHOTOS = int(os.getenv("MAX_PHOTOS", "40") or 40)   # was 8 (26 Nov 2026: Vimal filled it on day one); a ceiling, not a target
 MAX_BYTES = 12 * 1024 * 1024   # the upload as sent; what's stored is far smaller
 LONG_SIDE = 1600
+# slot: (label, what to send, how many to aim for); about 15 in all, inside the research's 10-20
+SLOTS = {
+    "working": ("At work", "You at your desk, with a client file, at a whiteboard, on a call", 3),
+    "speaking": ("Speaking or training", "On a stage, running a workshop, leading a session", 3),
+    "people": ("With clients or your team", "Real people around you: a client visit, the team, a handshake", 3),
+    "event": ("At an event", "A conference, an award, a meet-up, a group photo", 3),
+    "portrait": ("Your face", "A clear, recent photo of you, looking at the camera", 2),
+    "then": ("Then", "One photo from early in your career, with the year, for then-and-now posts", 1),
+}
+_STOP = set("with from that this your their about into over after before when where what which while were have been "
+            "will they them then than also just only very more most some such each other photo photos".split())
 
 
 def _col():
@@ -57,7 +76,20 @@ def _jpeg(im, q: int = 86) -> bytes:
     return buf.getvalue()
 
 
-def add(company: dict, b64: str) -> dict:
+def _clean_slot(slot: str) -> str:
+    return slot if slot in SLOTS else ""
+
+
+def _clean_caption(text: str) -> str:
+    return " ".join(str(text or "").split())[:120]
+
+
+def _clean_year(year) -> str:
+    y = str(year or "").strip()[:4]
+    return y if re.fullmatch(r"(19[5-9]\d|20[0-4]\d)", y) else ""
+
+
+def add(company: dict, b64: str, slot: str = "", caption: str = "", year: str = "") -> dict:
     """Store one photo for a profile; its public form."""
     if count(company["id"]) >= MAX_PHOTOS:
         raise HTTPException(status_code=400, detail=f"A profile keeps up to {MAX_PHOTOS} photos. Remove one first.")
@@ -69,13 +101,14 @@ def add(company: dict, b64: str) -> dict:
         raise HTTPException(status_code=400, detail=msg)
     doc = {"id": "ph_" + secrets.token_hex(5), "company_id": company["id"], "user_id": company.get("user_id", ""),
            "image": base64.b64encode(_jpeg(im)).decode(), "w": im.width, "h": im.height,
-           "created_at": datetime.now(timezone.utc).isoformat(), "uses": 0, "used_at": ""}
+           "created_at": datetime.now(timezone.utc).isoformat(), "uses": 0, "used_at": "",
+           "slot": _clean_slot(slot), "caption": _clean_caption(caption), "year": _clean_year(year)}
     _col().insert_one(dict(doc))
     return _public(doc)
 
 
 def _public(doc: dict, thumb: bool = True) -> dict:
-    out = {k: doc.get(k) for k in ("id", "w", "h", "created_at", "uses")}
+    out = {k: doc.get(k) for k in ("id", "w", "h", "created_at", "uses", "slot", "caption", "year")}
     if thumb and doc.get("image"):
         try:
             from PIL import Image
@@ -87,35 +120,128 @@ def _public(doc: dict, thumb: bool = True) -> dict:
     return out
 
 
-def pick(company: dict | None):
-    """The photo for the next picture, as a PIL image: the least used, then the longest unused. Marks it used.
-    None when the profile has none."""
+def _order(docs: list) -> list:
+    return sorted(docs, key=lambda x: (int(x.get("uses") or 0), x.get("used_at") or "", x.get("created_at") or ""))
+
+
+def _image(doc: dict):
+    try:
+        from PIL import Image
+        return Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB")
+    except Exception:
+        return None
+
+
+def _mark_used(ids: list) -> None:
+    try:
+        _col().update_many({"id": {"$in": ids}}, {"$inc": {"uses": 1},
+                                                  "$set": {"used_at": datetime.now(timezone.utc).isoformat()}})
+    except Exception:
+        pass
+
+
+def slots_for(content: dict | None) -> tuple:
+    """The slots that fit a post: a story wants people, an opinion wants them speaking or at work."""
+    shape = str((content or {}).get("post_shape") or "").lower()
+    if shape in ("moment", "journey"):
+        return ("people", "event", "working")
+    if shape in ("claim", "argument", "mechanism", "contrast"):
+        return ("speaking", "working", "portrait")
+    return ("working", "speaking", "people", "portrait")
+
+
+def pick(company: dict | None, prefer: tuple | None = None):
+    """The photo for the next picture, as a PIL image: from the preferred slots when the library has them, else any
+    (never the "then" photo, which belongs to then-and-now posts); the least used, then the longest unused. Marks it
+    used. None when the profile has none."""
     cid = (company or {}).get("id")
     if not cid:
         return None
     try:
-        docs = list(_col().find({"company_id": cid}, {"_id": 0}))
+        docs = [d for d in _col().find({"company_id": cid}, {"_id": 0}) if d.get("slot") != "then"]
     except Exception:
         return None
     if not docs:
         return None
-    doc = sorted(docs, key=lambda x: (int(x.get("uses") or 0), x.get("used_at") or "", x.get("created_at") or ""))[0]
-    try:
-        from PIL import Image
-        im = Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB")
-    except Exception:
-        return None
-    try:
-        _col().update_one({"id": doc["id"]}, {"$inc": {"uses": 1},
-                                              "$set": {"used_at": datetime.now(timezone.utc).isoformat()}})
-    except Exception:
-        pass
+    fitting = [d for d in docs if d.get("slot") in (prefer or ())]
+    doc = _order(fitting or docs)[0]
+    im = _image(doc)
+    if im is not None:
+        _mark_used([doc["id"]])
     return im
+
+
+def _words(text: str) -> set:
+    return {w for w in re.findall(r"[a-z][a-z0-9]{3,}", (text or "").lower()) if w not in _STOP}
+
+
+def album_for(company: dict | None, post_text: str, k: int = 4) -> tuple:
+    """(caption, [PIL images]) of the album whose caption the post names (2+ of its words, or its proper name), with
+    2+ photos; ([], "") otherwise. Photos of one event never go out with a post about another."""
+    cid = (company or {}).get("id")
+    if not cid or not post_text:
+        return "", []
+    try:
+        docs = [d for d in _col().find({"company_id": cid, "caption": {"$nin": ["", None]}}, {"_id": 0})
+                if d.get("slot") != "then"]
+    except Exception:
+        return "", []
+    albums: dict = {}
+    for d in docs:
+        albums.setdefault(d["caption"].lower(), []).append(d)
+    text_words = _words(post_text)
+    best, best_score = None, 0
+    for cap, ds in albums.items():
+        if len(ds) < 2:
+            continue
+        cap_words = _words(cap)
+        # proper names: capitalised words after the caption's first word ("Leadership workshop for Infosys" -> infosys)
+        names = {w.lower() for w in re.findall(r"\b[A-Z][A-Za-z0-9&]{3,}\b", ds[0]["caption"].split(" ", 1)[-1])} - _STOP
+        hit = cap_words & text_words
+        # two shared words, one of them a name: "the Infosys workshop" matches; "Pune" or "leadership" alone doesn't
+        if len(hit) >= 2 and hit & names and len(hit) > best_score:
+            best, best_score = ds, len(hit)
+    if not best:
+        return "", []
+    chosen = _order(best)[:k]
+    images = [im for im in (_image(d) for d in chosen) if im is not None]
+    if len(images) < 2:
+        return "", []
+    _mark_used([d["id"] for d in chosen])
+    return chosen[0]["caption"], images
+
+
+def then_now(company: dict | None) -> tuple:
+    """(then image, its year, now image) for a career-journey post, or (None, "", None)."""
+    cid = (company or {}).get("id")
+    if not cid:
+        return None, "", None
+    try:
+        docs = list(_col().find({"company_id": cid}, {"_id": 0}))
+    except Exception:
+        return None, "", None
+    then = [d for d in docs if d.get("slot") == "then"]
+    now = [d for d in docs if d.get("slot") in ("portrait", "working", "speaking")]
+    if not then or not now:
+        return None, "", None
+    t = sorted(then, key=lambda d: d.get("created_at") or "")[-1]
+    rank = {"portrait": 0, "speaking": 1, "working": 2}
+    n = sorted(now, key=lambda d: (rank.get(d.get("slot"), 3), -(len(d.get("created_at") or ""))))[0]
+    return _image(t), t.get("year", ""), _image(n)
 
 
 # ── API ───────────────────────────────────────────────────────────────────────
 class PhotoIn(BaseModel):
     image_base64: str = ""
+    slot: str = ""
+    caption: str = ""
+    year: str = ""
+
+
+class PhotoPatch(BaseModel):
+    slot: str | None = None
+    caption: str | None = None
+    year: str | None = None
 
 
 @router.get("/profiles/{company_id}/photos")
@@ -131,7 +257,30 @@ def add_photo(company_id: str, body: PhotoIn, x_token: str = Header(None)):
     if not ratelimit.allow(f"photos:{user['id']}", 20, 3600):
         notes._too_fast()
     company = notes._owned(company_id, user["id"])
-    return add(company, body.image_base64)
+    return add(company, body.image_base64, body.slot, body.caption, body.year)
+
+
+@router.patch("/profiles/{company_id}/photos/{photo_id}")
+def edit_photo(company_id: str, photo_id: str, body: PhotoPatch, x_token: str = Header(None)):
+    """Move a photo to a slot, or change its caption (its album) or year."""
+    user = notes._user(x_token)
+    notes._owned(company_id, user["id"])
+    upd = {}
+    if body.slot is not None:
+        upd["slot"] = _clean_slot(body.slot)
+    if body.caption is not None:
+        upd["caption"] = _clean_caption(body.caption)
+    if body.year is not None:
+        upd["year"] = _clean_year(body.year)
+    if not upd or not _col().update_one({"company_id": company_id, "id": photo_id}, {"$set": upd}).matched_count:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True, **upd}
+
+
+@router.get("/photo-slots")
+def photo_slots():
+    """The library's slots, for the Settings panel."""
+    return [{"key": k, "label": v[0], "hint": v[1], "aim": v[2]} for k, v in SLOTS.items()]
 
 
 @router.delete("/profiles/{company_id}/photos/{photo_id}")

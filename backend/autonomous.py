@@ -1554,12 +1554,38 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                         "alt": ((wm.get("note") or "") + (f" ({tags})" if tags else "") or first or "post picture")[:200]}
         except Exception as e:
             logger.warning(f"[Autonomous] work picture skipped: {e}")
+        # The post names one of their albums (an event, a team day, from Settings, Photos): those photos together,
+        # as one multi-photo post (2 Dec 2026). Never another event's photos: album_for needs a name the post uses.
+        try:
+            import io
+            cap, album = author_photos.album_for(company, post_text, k=MULTI_IMAGE_MAX)
+            if album:
+                buf = io.BytesIO()
+                C._portrait_crop(album[0]).save(buf, format="PNG")
+                return {"png": buf.getvalue(), "format": "your_photo", "kind": "album", "band": "photo",
+                        "alt": cap[:200], "extra": [_photo_jpeg(p) for p in album[1:]] if MULTI_IMAGE else []}
+        except Exception as e:
+            logger.warning(f"[Autonomous] album skipped: {e}")
         has_photos = author_photos.count(company.get("id", "")) > 0
         last_fmt, last_kind = _last_daily_picture(company.get("id", ""))
         subject = {**company, "last_picture_format": last_fmt or company.get("last_picture_format", ""),
                    "last_picture_kind": last_kind if last_fmt else company.get("last_picture_kind", ""),
                    "recent_bands": _recent_bands(company.get("id", ""))}
         content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos)
+        if content.get("post_shape") == "journey":   # how they got here: then and now, when the library has both
+            try:
+                then_img, year, now_img = author_photos.then_now(company)
+                if then_img is not None and now_img is not None:
+                    import io
+                    import editorial
+                    im = editorial.then_now_card(then_img, year, now_img, company,
+                                                 author=li.author_for_profile(company, company.get("user_id", "")))
+                    buf = io.BytesIO()
+                    im.save(buf, format="PNG")
+                    return {"png": buf.getvalue(), "format": "then_now", "kind": "then_now", "band": "photo",
+                            "alt": f"Then{f' ({year})' if year else ''} and now"}
+            except Exception as e:
+                logger.warning(f"[Autonomous] then/now skipped: {e}")
         story_only = content.get("post_shape") == "moment" and not has_photos
         if story_only:
             if not (DAILY_AI_PICTURES and DAILY_AI_PHOTO

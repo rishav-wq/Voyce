@@ -689,6 +689,26 @@ def _client_layout(content, company, L, author, avatar):
     return img
 
 
+def then_now_card(then_img, year: str, now_img, company: dict | None, author: dict | None = None):
+    """Then and now, side by side, for a career-journey post (2 Dec 2026; MagicPost: before-and-after pictures +76%):
+    the two real photos as they are, each labelled under it (no words on the photos), the author's name below."""
+    L = _looks(company)
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company or {}, author)
+    gap = 18 * S
+    col_w = (W - 2 * M - gap) // 2
+    label_h = 64 * S
+    ph_h = H - 2 * M - label_h - 150 * S
+    f = sans(30, "semi", L["font"])
+    for i, (im, label) in enumerate(((then_img, f"Then · {year}" if year else "Then"), (now_img, "Now"))):
+        x = M + i * (col_w + gap)
+        img.paste(_fit_photo(im, col_w, ph_h, focus_y=0.3), (x, M))
+        d.text((x, M + ph_h + 22 * S), label, font=f, fill=t["ink"] if i else t["muted"])
+    _byline(img, d, t, L, name, title, H - M, avatar=None)
+    return _done(img)
+
+
 def client_card(words: str, who: str, company: dict | None, author: dict | None = None):
     """The client-proof card at 1080x1350, or None when there are no words."""
     if len(" ".join(str(words or "").split()).split()) < 3:
@@ -755,7 +775,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
             return pic, "object"
         layout = "quote"   # too long for every object: the same line on the quote card
     if layout == "photo":
-        photo = photo or author_photos.pick(company)
+        photo = photo or author_photos.pick(company, prefer=author_photos.slots_for(content))   # the slot that fits
         if photo is None:
             layout = "quote"
         elif EDITORIAL_PHOTO_CLEAN:

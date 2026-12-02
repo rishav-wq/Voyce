@@ -492,6 +492,11 @@ Hunt and fix:
     the author's own words. Bracket citations ("(TechTarget, Nov 2026)") become a source named in
     words ("TechTarget reported..."). A practical step opened with "This week," "Here's a move for
     this week" or "Your move:" is reworded to say what to do and when it naturally happens.
+17. ONE ENDING: read the last three paragraphs together. If the last one says again what an earlier
+    one already said about the same thing, even in other words ("Charisma comes last, on purpose."
+    ... "Charisma is simply what the other four look like from the outside."), the post ends twice:
+    keep the stronger of the two where it sits and cut the other. The post ends on one line that
+    lands its point once.
 
 Preserve:
 - The opening line's claim (you may sharpen its wording, not change its idea)
