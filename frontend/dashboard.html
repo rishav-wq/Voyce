@@ -2442,7 +2442,8 @@
     async function loadPlans() {
       const host = document.getElementById("plan-section");
       if (!host) return;
-      const pilots = (currentProfiles || []).filter(p => p.growth_pilot);
+      // the plan card for each profile on the growth plan that posts (2 Dec 2026 rollout); free accounts get the first week
+      const pilots = (currentProfiles || []).filter(p => p.growth_on && p.active);
       if (!pilots.length) { loadStarter(host); return; }
       const cards = [];
       for (const p of pilots) {

@@ -2647,6 +2647,9 @@ def get_companies(x_token: str = Header(None)):
 
     with ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(plan, companies))   # list() so an error in one surfaces here, as it did in the loop
+    import growth_plan
+    for c in companies:   # the plan card on Today, for a person's own profile (2 Dec 2026 rollout)
+        c["growth_on"] = growth_plan.growth_on(c)
     # How many photos each profile has, for "What Voyce knows" in Settings: one query for all of them
     try:
         counts = {r["_id"]: r["n"] for r in db.author_photos.aggregate([
@@ -2765,6 +2768,12 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
         fields = {"approval_mode": approval}
         if not approval:
             fields["auto_post_consent_at"] = datetime.now().isoformat()
+        import growth_plan
+        if growth_plan.growth_on(company) and not company.get("growth_start"):
+            # the growth plan starts the week posting does (2 Dec 2026 rollout), at week 1
+            from autonomous import _local_today
+            day = _local_today(company)
+            fields["growth_start"] = (day - timedelta(days=day.weekday())).isoformat()
         db.companies.update_one({"id": company_id}, {"$set": fields, "$unset": {"paused_reason": "", "paused_at": ""}})
     toggle_company(company_id, request.active)
     analytics.capture(user["id"], "daily_posting_enabled" if request.active else "daily_posting_disabled",
@@ -4661,7 +4670,7 @@ def _my_company(company_id: str, x_token: str) -> tuple[dict, dict]:
 def get_growth_plan(company_id: str, x_token: str = Header(None)):
     import growth_plan
     user, company = _my_company(company_id, x_token)
-    if not company.get("growth_pilot"):
+    if not growth_plan.growth_on(company):
         return {"enabled": False}
     import monthly_review
     out = {"enabled": True, "name": company.get("name", ""), **growth_plan.plan(company, user)}
@@ -4764,8 +4773,11 @@ def get_profile_kit(company_id: str, x_token: str = Header(None)):
 def make_profile_kit(company_id: str, x_token: str = Header(None)):
     import profile_kit
     user, company = _my_company(company_id, x_token)
-    if not company.get("growth_pilot"):
-        raise HTTPException(status_code=403, detail="The profile kit is part of the growth plan.")
+    import growth_plan
+    if not growth_plan.growth_on(company):
+        raise HTTPException(status_code=403, detail="The profile kit is for a person's own profile.")
+    if not growth_plan.owner_paying(company):
+        raise HTTPException(status_code=403, detail="The profile kit comes with Pro.")
     _rate_limit(f"profile-kit:{user['id']}", 5, 86400)   # one Claude call each
     try:
         return profile_kit.make(company)

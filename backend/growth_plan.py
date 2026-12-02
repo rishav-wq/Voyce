@@ -7,9 +7,34 @@ Research: Desktop/voyce-samples/growth-audit-2026-12-01 (funnel-roadmap/REPORT.m
 shape: set up, get found, earn trust, start conversations; weeks 1-4 count habits, views rise in weeks 5-8,
 enquiries usually start in month 2-3; visible progress keeps people going).
 """
+import os
 from datetime import date, datetime, timedelta, timezone
 
 import db
+
+# The rollout (2 Dec 2026): every person's own profile follows the plan, not only the pilots (growth_pilot=True).
+# Never a partner's seat (their emails and look are the partner's) or a company page (the jobs, the Saturday moment and
+# the profile kit are about a person). growth_pilot=False opts one profile out; GROWTH_FOR_ALL=0 goes back to the pilots.
+GROWTH_FOR_ALL = os.getenv("GROWTH_FOR_ALL", "1") != "0"
+ROLLOUT_MONDAY = date(2026, 11, 30)   # a profile older than the rollout starts its plan here, not mid-way through
+
+
+def growth_on(company: dict | None) -> bool:
+    c = company or {}
+    if c.get("partner_id") or (c.get("profile_type") or "personal") != "personal":
+        return False
+    if c.get("growth_pilot") is False:
+        return False
+    return bool(c.get("growth_pilot")) or GROWTH_FOR_ALL
+
+
+def owner_paying(company: dict | None) -> bool:
+    """The profile's owner is on Pro (or the team): the plan's emails go only to people paying for posting."""
+    try:
+        import auth
+        return auth.get_gen_info((company or {}).get("user_id", "")).get("plan") in ("pro", "admin")
+    except Exception:
+        return False
 
 PHASES = {
     "quarter": [("setup", "Set up", 1, 2), ("found", "Get found", 3, 6), ("trust", "Earn trust", 7, 10),
@@ -95,13 +120,18 @@ def length_for(user: dict | None) -> str:
 
 
 def start_for(company: dict) -> date:
-    """The plan's first Monday: growth_start when set, else the profile's creation week."""
-    raw = str(company.get("growth_start") or company.get("created_at") or "")[:10]
+    """The plan's first Monday: growth_start when set (the Monday daily posting was switched on), else the
+    profile's creation week, and never before the rollout."""
+    if company.get("growth_start"):
+        raw = str(company["growth_start"])[:10]
+    else:
+        raw = str(company.get("created_at") or "")[:10]
     try:
         d = date.fromisoformat(raw)
     except ValueError:
         d = date.today()
-    return d - timedelta(days=d.weekday())
+    d = d - timedelta(days=d.weekday())
+    return d if company.get("growth_start") else max(d, ROLLOUT_MONDAY)
 
 
 def week_number(company: dict, length: str, today: date) -> tuple:

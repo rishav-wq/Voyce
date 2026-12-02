@@ -9,7 +9,8 @@ decisions. Voyce can't see LinkedIn's numbers yet, so the review uses what the p
 itself knows (drafts, approvals, jobs, Saturday moments, client words). No AI call.
 
 When: the first weekday after each 4-week cycle that isn't one of their posting days (Tuesday for Mon/Wed/Fri), at
-10:00 their time, so it never lands on the same day as a draft email. Only growth_pilot profiles, never a partner seat.
+10:00 their time, so it never lands on the same day as a draft email. The same profiles as the Saturday capture
+(capture.eligible): a person's own profile posting on a paid plan, never a partner seat.
 """
 import logging
 import secrets
@@ -186,7 +187,7 @@ def sweep() -> int:
     """Hourly: profiles whose local time is 10:00 on their review day get it."""
     import capture
     sent = 0
-    for c in db.companies.find({"growth_pilot": True, "active": True}, {"_id": 0}):
+    for c in db.companies.find({"active": True}, {"_id": 0}):
         try:
             if capture.eligible(c) and _local_now(c).hour == SEND_HOUR and send(c):
                 sent += 1

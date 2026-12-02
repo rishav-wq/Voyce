@@ -10,7 +10,8 @@ How:
 - The button opens /capture/{token}: a line or two about the moment, and photos. Photos are shrunk on the phone and
   sent one at a time (2 MB each at most), so a big upload never sits in the server's memory.
 - The answer is stored as an author note (kind "experience", source "capture") and its photos in moment_photos.
-- Only growth_pilot profiles get it (the pilot first); never a partner's seat.
+- Every person's own profile that posts on a paid plan gets it (growth_plan.growth_on; the 3 pilots first, everyone
+  from 2 Dec 2026); never a partner's seat or a company page.
 - Optionally, something a client said, with the person's word that the client agreed to share it: a "client" note
   that Friday's proof post and its client card are built on (save_client).
 """
@@ -55,7 +56,8 @@ def week_for(local: datetime) -> str:
 
 
 def eligible(company: dict) -> bool:
-    return bool(company.get("growth_pilot") and company.get("active") and not company.get("partner_id"))
+    import growth_plan
+    return bool(company.get("active")) and growth_plan.growth_on(company) and growth_plan.owner_paying(company)
 
 
 def get_or_create(company: dict, week: str) -> dict:
@@ -115,7 +117,7 @@ def ask(company: dict, force: bool = False) -> bool:
 def ask_sweep() -> int:
     """Hourly: profiles whose local time is Saturday 10:00 get this week's ask."""
     sent = 0
-    for c in db.companies.find({"growth_pilot": True, "active": True}, {"_id": 0}):
+    for c in db.companies.find({"active": True}, {"_id": 0}):
         try:
             if eligible(c) and ask(c):
                 sent += 1

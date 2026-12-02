@@ -1154,8 +1154,9 @@ PROOF_NOTE_KINDS = ("client", "achievement", "data", "process")
 
 
 def job_for_day(company: dict, day) -> str:
-    """That posting day's job for a growth_pilot personal profile, or "" (no job: the usual rotation)."""
-    if not company.get("growth_pilot") or company.get("profile_type") != "personal":
+    """That posting day's job for a profile on the growth plan (growth_plan.growth_on), or "" (the usual rotation)."""
+    import growth_plan
+    if not growth_plan.growth_on(company):
         return ""
     days = post_days(company)
     if day.weekday() not in days:
