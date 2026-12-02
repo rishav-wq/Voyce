@@ -782,7 +782,9 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         if photo is None:
             layout = "quote"
         elif EDITORIAL_PHOTO_CLEAN:
-            return C._portrait_crop(photo), "photo"
+            out = C._portrait_crop(photo)
+            out.info["voyce_caption"] = (getattr(photo, "info", None) or {}).get("voyce_caption", "")
+            return out, "photo"
     if layout == "compare" and not (_pairs(content) or (len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)):
         layout = "quote"
     if layout == "list" and len(_items(content)) < 3:

@@ -1803,7 +1803,7 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
             line = editorial._headline(content)   # the words on the card, for editing them on the review page
         return {"line": line, "png": png, "format": meta.get("format") or content.get("format", ""), "kind": meta.get("kind", ""),
                 "band": C.picture_band(meta, content, company),
-                "alt": (content.get("alt_text") or first or "post picture")[:200]}
+                "alt": (meta.get("alt") or content.get("alt_text") or first or "post picture")[:200]}
     except Exception as e:
         logger.warning(f"[Autonomous] daily picture failed, posting text: {e}")
         return None

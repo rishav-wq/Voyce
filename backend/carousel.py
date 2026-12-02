@@ -2984,6 +2984,12 @@ def _ai_photo(content: dict, company: dict, ratio: str = "5:4"):
                           point=content.get("post_text", ""))
 
 
+def _photo_alt(photo, brand: str) -> str:
+    """Alt text for the author's own photo: what it is, never the picture that was planned before it (2 Dec 2026)."""
+    cap = str((getattr(photo, "info", None) or {}).get("voyce_caption", "") or "").strip()
+    return (f"Photo of {brand}" + (f": {cap}" if cap else ""))[:200]
+
+
 def render_ai_image_png(content: dict, company: dict, author: dict | None = None,
                         theme: str = "", meta: dict | None = None, photo=None) -> bytes:
     """The post's image at 4:5: a concept picture, a photo (with or without its line) or one of
@@ -3016,6 +3022,8 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                 meta.update(format="editorial", kind=layout, theme="",
                             band={"photo": "photo", "object": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
                                   "list": "paper", "stat": "dark"}.get(layout, "paper"))
+                if layout == "photo":
+                    meta["alt"] = _photo_alt(img, brand)
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
                 return buf.getvalue()
@@ -3073,7 +3081,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                 logging.exception("[Image] could not read the author's photos")
                 photo = None
         if photo is not None and photo is not False and not (YOUR_PHOTO_LINE and content.get("card_headline")):
-            meta.update(format="your_photo", theme="")
+            meta.update(format="your_photo", theme="", alt=_photo_alt(photo, brand))
             return _png(_portrait_crop(photo))           # the photo as it is: the caption tells the story
         if photo is not None and photo is not False:
             name, avatar_img = _card_author(brand, author)

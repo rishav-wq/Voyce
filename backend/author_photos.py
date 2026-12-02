@@ -168,6 +168,7 @@ def pick(company: dict | None, prefer: tuple | None = None):
     im = _image(doc)
     if im is not None:
         _mark_used([doc["id"]])
+        im.info["voyce_caption"] = str(doc.get("caption") or "").strip()[:160]   # for the picture's alt text
     return im
 
 
