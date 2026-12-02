@@ -3,7 +3,8 @@
 // visit carries a post fresh from onboarding (Edit in Write) — then it waits for the next visit. "How Voyce works" in the
 // menu opens it any time. Never autoplays; sound is the viewer's choice. Off on partner sites (the video says Voyce).
 (function () {
-  const SRC = "/static/video/voyce-walkthrough.mp4?v=2"   // v=2: "posts on the days you choose" (2 Dec 2026), POSTER = "/static/video/voyce-walkthrough.jpg";
+  // video v=2: "posts on the days you choose" (2 Dec 2026)
+  const SRC = "/static/video/voyce-walkthrough.mp4?v=2", POSTER = "/static/video/voyce-walkthrough.jpg";
   const TOUR_SINCE = "2026-11-28";
   const CHAPTERS = [["What it is", 0], ["Teach it", 15.8], ["Write", 36.2], ["Formats", 41.0], ["Your week", 49.2], ["Your morning email", 55.5]];
   // A post handed over from onboarding is read (and cleared) by app.js later; note it now, before that happens.
