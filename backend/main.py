@@ -257,7 +257,12 @@ class _RevalidatingStatic(StaticFiles):
                 return Response(branding.file(path, partner), headers={"Cache-Control": "no-cache"},
                                 media_type="application/javascript" if path.endswith(".js") else "text/css")
         response = await super().get_response(path, scope)
-        if path.endswith((".js", ".css", ".html", ".svg")):
+        if path.endswith((".js", ".css")):
+            # Moving between Queue, Write and Settings re-asked for every script and style, 0.4 s each (2 Dec 2026
+            # UX audit: a warm reload was slower than a cold one). Within 10 minutes the browser uses its copy at
+            # once and checks for a new one in the background, so a deploy still lands on the next load after that.
+            response.headers["Cache-Control"] = "max-age=0, stale-while-revalidate=600"
+        elif path.endswith((".html", ".svg")):
             response.headers["Cache-Control"] = "no-cache"
         return response
 
