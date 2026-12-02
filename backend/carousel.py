@@ -2943,7 +2943,7 @@ def render_ai_image_options(content: dict, company: dict, author: dict | None = 
     elif fmt == "your_photo":   # one of their photos, the same in every colour version
         try:
             import author_photos
-            photo = author_photos.pick(company, prefer=author_photos.slots_for(content))
+            photo = author_photos.pick(company, prefer=author_photos.slots_for(content), post=author_photos.fit_text(content))
         except Exception:
             photo = None
     designed = ((fmt == "list_card" and content.get("card_points"))
@@ -3076,7 +3076,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
         if photo is None:
             try:
                 import author_photos
-                photo = author_photos.pick(company, prefer=author_photos.slots_for(content))
+                photo = author_photos.pick(company, prefer=author_photos.slots_for(content), post=author_photos.fit_text(content))
             except Exception:
                 logging.exception("[Image] could not read the author's photos")
                 photo = None

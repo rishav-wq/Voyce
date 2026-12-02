@@ -756,6 +756,12 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
     layout = layout if layout in LAYOUTS + ("explainer", "object") else choose_layout(
         content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""),
         prefer=str((company or {}).get("card_prefer") or ""))
+    if layout == "photo" and photo is None:
+        photo = author_photos.pick(company, prefer=author_photos.slots_for(content), post=author_photos.fit_text(content))
+        if photo is None:   # none of their photos fits this post (2 Dec 2026): what it would get without photos
+            has_photo = False
+            layout = choose_layout(content, False, last_kind or (company or {}).get("last_picture_kind", ""),
+                                   prefer=str((company or {}).get("card_prefer") or ""))
     if not layout:
         return None, ""
     fw = _framework(content)
@@ -778,7 +784,8 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
             return pic, "object"
         layout = "quote"   # too long for every object: the same line on the quote card
     if layout == "photo":
-        photo = photo or author_photos.pick(company, prefer=author_photos.slots_for(content))   # the slot that fits
+        photo = photo or author_photos.pick(company, prefer=author_photos.slots_for(content),
+                                            post=author_photos.fit_text(content))   # the slot, and the post, that fit
         if photo is None:
             layout = "quote"
         elif EDITORIAL_PHOTO_CLEAN:

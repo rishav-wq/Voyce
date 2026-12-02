@@ -150,10 +150,84 @@ def slots_for(content: dict | None) -> tuple:
     return ("working", "speaking", "people", "portrait")
 
 
-def pick(company: dict | None, prefer: tuple | None = None):
+# The photo has to fit the post (2 Dec 2026). Sujata's post about quiet children whose confidence starts "long before
+# any stage" went out with her holding a microphone in a banquet hall: it was simply her least-used photo. With the
+# post's words, pick() shows Claude up to FIT_MAX of their photos (the preferred slots first, least used first) and
+# takes the one that fits, or none. A failed check keeps the old order. PHOTO_FIT=0 switches it off.
+PHOTO_FIT = os.getenv("PHOTO_FIT", "1") != "0"
+FIT_MAX = 6
+_NONE = object()   # "none of them fits"
+
+_FIT_PROMPT = """A LinkedIn post will go out with one of the author's own photos as its picture. The photos are numbered
+above. Choose the one that fits THIS post, or none.
+
+THE POST:
+<post>
+{post}
+</post>
+{notes}
+A photo fits when someone who sees it beside the post's first lines feels it belongs to what the post says:
+- It must not contradict the post's point. A stage, a microphone or a grand event beside a post about quiet, small or
+  one-on-one beginnings contradicts it; so does a celebration beside a post about a loss or a hard lesson.
+- Its setting and mood should suit the subject: teaching, a client conversation, children, a team, an event, a desk.
+- A plain portrait of the author fits most posts written in their own voice, unless its setting says something the
+  post doesn't.
+If two or more fit about equally well, choose the lowest number. Choose none (0) only when every photo would clash
+with the post or mislead the reader.
+
+Answer in JSON: {{"photo": <the number, or 0 for none>, "why": "<one short sentence>"}}"""
+
+
+def fit_text(content: dict | None) -> str:
+    """What the fit check reads: the post itself when the caller has it, else the picture plan's own words."""
+    c = content or {}
+    t = str(c.get("_post_text") or c.get("post_text") or "").strip()
+    if t:
+        return t
+    return " ".join(str(c.get(k) or "").strip() for k in ("card_headline", "key_line", "image_concept", "dg_title", "nb_title")).strip()
+
+
+def _thumb(im) -> bytes:
+    im = im.convert("RGB").copy()
+    im.thumbnail((512, 640))
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=82)
+    return buf.getvalue()
+
+
+def _fit(post: str, docs: list):
+    """The doc that fits the post, _NONE when none does, None when the check couldn't run."""
+    import llm
+    shown, thumbs = [], []
+    for d in docs:
+        im = _image(d)
+        if im is not None:
+            shown.append(d)
+            thumbs.append(_thumb(im))
+    if not thumbs:
+        return None
+    notes = "".join(f"Photo {i}: {', '.join(x for x in (d.get('caption') or '', d.get('slot') or '', d.get('year') or '') if x)}\n"
+                    for i, d in enumerate(shown, 1) if d.get("caption") or d.get("slot") or d.get("year"))
+    got = llm.look_many_json(_FIT_PROMPT.format(post=post.strip()[:1800], notes=("\nWHAT WE KNOW ABOUT THE PHOTOS:\n" + notes) if notes else ""),
+                             thumbs)
+    try:
+        n = int((got or {}).get("photo"))
+    except (TypeError, ValueError):
+        return None
+    why = str((got or {}).get("why") or "")[:160]
+    if n == 0:
+        print(f"[photos] none of {len(shown)} fits: {why}", flush=True)
+        return _NONE
+    if 1 <= n <= len(shown):
+        print(f"[photos] photo {n} of {len(shown)} fits: {why}", flush=True)
+        return shown[n - 1]
+    return None
+
+
+def pick(company: dict | None, prefer: tuple | None = None, post: str = ""):
     """The photo for the next picture, as a PIL image: from the preferred slots when the library has them, else any
     (never the "then" photo, which belongs to then-and-now posts); the least used, then the longest unused. Marks it
-    used. None when the profile has none."""
+    used. None when the profile has none. With the post's words, the one that fits it, or None when none does."""
     cid = (company or {}).get("id")
     if not cid:
         return None
@@ -165,6 +239,11 @@ def pick(company: dict | None, prefer: tuple | None = None):
         return None
     fitting = [d for d in docs if d.get("slot") in (prefer or ())]
     doc = _order(fitting or docs)[0]
+    if PHOTO_FIT and (post or "").strip():
+        got = _fit(post, (_order(fitting) + _order([d for d in docs if d not in fitting]))[:FIT_MAX])
+        if got is _NONE:
+            return None
+        doc = got or doc
     im = _image(doc)
     if im is not None:
         _mark_used([doc["id"]])

@@ -1781,6 +1781,7 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
         want_ai = content.get("format") if (DAILY_AI_PICTURES and content.get("format") in ("concept", "scene")) else ""
         if want_ai:
             content["forced"] = True
+        content["_post_text"] = post_text   # the photo fit check reads the post itself
         meta: dict = {}
         png = C.render_ai_image_png(content, company, author=author, meta=meta)
         if want_ai and meta.get("format") != want_ai:

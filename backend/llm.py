@@ -125,7 +125,7 @@ def _mime(b: bytes) -> str:
 
 
 def _claude_call(prompt: str, system: str, json_mode: bool, image: bytes = None,
-                 model: str = None, effort: str = None, timeout: float = None) -> str:
+                 model: str = None, effort: str = None, timeout: float = None, images: list = None) -> str:
     """One Claude call; "" when it declined or ran out of room. Opus 5.5 always thinks (effort
     sets how much) and takes no temperature, and max_tokens covers the thinking too, so it is
     headroom, not a target. The pinned SDK predates output_config and fallbacks, so they go in
@@ -138,6 +138,12 @@ def _claude_call(prompt: str, system: str, json_mode: bool, image: bytes = None,
         content = [{"type": "image", "source": {"type": "base64", "media_type": _mime(image),
                                                 "data": base64.b64encode(image).decode()}},
                    {"type": "text", "text": prompt}]
+    elif images:   # several, each after its number ("Photo 1:", "Photo 2:"...), then the prompt
+        content = []
+        for i, b in enumerate(images, 1):
+            content += [{"type": "text", "text": f"Photo {i}:"},
+                        {"type": "image", "source": {"type": "base64", "media_type": _mime(b), "data": base64.b64encode(b).decode()}}]
+        content.append({"type": "text", "text": prompt})
     kw = dict(model=model or CLAUDE_MODEL, max_tokens=16000,
               messages=[{"role": "user", "content": content}],
               extra_body={"output_config": {"effort": effort or CLAUDE_EFFORT}, "fallbacks": "default"},
@@ -364,6 +370,19 @@ def look_json(prompt: str, image: bytes, system: str = None) -> dict | None:
     try:
         return _extract_json(text)
     except (json.JSONDecodeError, ValueError):
+        return None
+
+
+def look_many_json(prompt: str, images: list, system: str = None) -> dict | None:
+    """Claude looks at several images, numbered "Photo 1:", "Photo 2:"..., and answers in JSON (checker model, low
+    effort). Claude only: None when it isn't set up or fails, so the caller keeps what it would have done."""
+    if not _claude or not images:
+        return None
+    try:
+        return _extract_json(_claude_call(prompt, system, True, images=images,
+                                          model=CLAUDE_CHECK_MODEL, effort=CLAUDE_CHECK_EFFORT))
+    except Exception as e:
+        print(f"[claude] look_many: {type(e).__name__}: {e}", flush=True)
         return None
 
 
