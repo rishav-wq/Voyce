@@ -3717,6 +3717,29 @@ def approve_cover(token: str, request: Request):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+class CardRedraw(BaseModel):
+    line: str = ""
+    kind: str = ""
+
+
+@app.post("/pending/{pending_id}/card")
+def redraw_pending_card(pending_id: str, body: CardRedraw, x_token: str = Header(None)):
+    """The words on a waiting draft's card, redrawn from Today (draft_card.py; the approve page has the same)."""
+    import draft_card
+    user = _require_user(x_token)
+    _rate_limit(f"cardredraw:{user['id']}", 30)
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user["id"]}, {"_id": 0})
+    if not pend:
+        raise HTTPException(status_code=404, detail="Not found")
+    if pend.get("status") != "pending" or not draft_card.editable(pend):
+        raise HTTPException(status_code=409, detail="This picture can't be redrawn.")
+    try:
+        upd = draft_card.redraw(pend, get_company(pend.get("company_id", "")) or {}, body.line, body.kind)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"slide_previews": upd["slide_previews"], "card_line": upd["card_line"], "card_kind": upd["card_kind"]}
+
+
 @app.post("/pending/{pending_id}/discard")
 def discard_pending(pending_id: str, x_token: str = Header(None)):
     user = _require_user(x_token)

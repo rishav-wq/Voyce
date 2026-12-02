@@ -833,6 +833,16 @@
     .pm-move,.pm-year{display:block;width:84px;box-sizing:border-box;margin-top:4px;font:inherit;font-size:11px;padding:2px 3px;border:1px solid #d5dae3;border-radius:6px;background:#fff;}
     .pm-cap{display:block;font-size:10.5px;color:#6b7280;line-height:1.3;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .pend-mail { font-size: 12px; color: #6b7280; margin: 0 0 8px; line-height: 1.45; }
+
+    /* The Today card, hands on (2 Dec 2026) */
+    .lip-card{width:100%;max-width:360px;border:1px solid #e0dfdc;border-radius:10px;background:#fff;overflow:hidden;font-family:-apple-system,system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:rgba(0,0,0,.9);margin:4px 0 0;}
+    .lip-head{font-size:12px;color:rgba(0,0,0,.6);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .lip-body{font-size:14px;line-height:20px;white-space:pre-wrap;word-wrap:break-word;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+    .lip-more{position:absolute;right:12px;bottom:10px;border:0;background:#fff;padding:0 0 0 6px;font:inherit;font-size:14px;line-height:20px;color:rgba(0,0,0,.6);cursor:pointer;}
+    .lip-acts{display:flex;justify-content:space-around;border-top:1px solid #e9e5df;padding:8px 0;font-size:12.5px;color:rgba(0,0,0,.6);font-weight:600;}
+    .pend-lip-link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:#24365e;cursor:pointer;margin:0 0 8px;}
+    .pend-card-ed{margin:0 0 10px;font-size:13px;} .pend-card-ed summary{cursor:pointer;font-weight:600;color:#24365e;}
+    .pend-card-ed textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid #d5dae3;border-radius:8px;resize:vertical;}
 </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
@@ -3402,9 +3412,11 @@
           ${held}
           ${p.emailed_at ? `<div class="pend-mail">Emailed at ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Not in your inbox? Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</div>` : ""}
           <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
+          ${isDiy ? "" : _cardEditorApp(p)}
           <div id="diy-caption-${p.id}" class="pend-text" contenteditable="true" spellcheck="true"
                oninput="markPendingEdited('${p.id}')">${_escHtml(p.post_text)}</div>
           <div id="edit-hint-${p.id}" style="font-size:11.5px;color:#98a0ae;margin-bottom:10px;">Click the text to edit it. Your version is what gets posted.</div>
+          ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button><div id="pend-lip-${p.id}" hidden></div>`}
           ${srcLine}
           ${igLine}
           ${diyBlock}
@@ -3478,7 +3490,83 @@
       } catch (e) { toast("Couldn't copy — select the text manually.", "warn"); }
     }
 
+    // ── The Today card, hands on (2 Dec 2026): the post as it looks on LinkedIn, and the words on its card ──────
+    function _liPreviewHtml(p) {
+      const prof = (currentProfiles || []).find(x => x.id === p.company_id) || {};
+      const name = prof.name || p.company_name || "";
+      const head = String(prof.designation || "").slice(0, 90);
+      const el = document.getElementById(`diy-caption-${p.id}`);
+      const text = el ? el.innerText : (p.post_text || "");
+      const av = prof.li_photo
+        ? `<img src="${String(prof.li_photo).startsWith("data:") ? prof.li_photo : "data:image/jpeg;base64," + prof.li_photo}" alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;flex:none;">`
+        : `<div style="width:48px;height:48px;border-radius:50%;flex:none;background:#dce6f1;color:#24365e;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px;">${_escHtml((name || "?").trim().charAt(0).toUpperCase())}</div>`;
+      const imgs = p.slide_previews || [];
+      const im = (b, i, extra) => `<img src="data:image/jpeg;base64,${b}" alt="Picture ${i}" style="display:block;width:100%;object-fit:cover;${extra || ""}">`;
+      let media = "";
+      if (imgs.length && p.format === "carousel") {
+        media = `<div style="position:relative;">${im(imgs[0], 1)}<span style="position:absolute;left:10px;top:10px;background:rgba(0,0,0,.7);color:#fff;font-size:12px;font-weight:600;padding:3px 8px;border-radius:4px;">${imgs.length} pages</span></div>`;
+      } else if (imgs.length === 1) {
+        media = im(imgs[0], 1);
+      } else if (imgs.length === 2) {
+        media = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:2px;">${imgs.map((b, i) => im(b, i + 1, "aspect-ratio:1/1;")).join("")}</div>`;
+      } else if (imgs.length > 2) {
+        const rest = imgs.slice(1, 4);
+        media = im(imgs[0], 1, "aspect-ratio:4/3;") + `<div style="display:grid;grid-template-columns:repeat(${rest.length},1fr);gap:2px;margin-top:2px;">${rest.map((b, i) => im(b, i + 2, "aspect-ratio:1/1;")).join("")}</div>`;
+      }
+      return `<div class="lip-card">
+          <div style="display:flex;gap:8px;padding:12px 12px 0;">${av}<div style="min-width:0;"><div style="font-size:14px;font-weight:600;line-height:1.3;">${_escHtml(name)}</div>${head ? `<div class="lip-head">${_escHtml(head)}</div>` : ""}<div class="lip-head">Now · 🌐</div></div></div>
+          <div style="position:relative;padding:8px 12px 10px;"><div class="lip-body" id="lip-body-${p.id}">${_escHtml(text)}</div>
+            <button type="button" class="lip-more" id="lip-more-${p.id}" onclick="lipOpen('${p.id}')">…more</button></div>
+          ${media}
+          <div class="lip-acts"><span>👍 Like</span><span>💬 Comment</span><span>🔁 Repost</span><span>➤ Send</span></div>
+        </div><p class="pend-mail" style="margin-top:6px;">Most people read only these first lines; everything after them sits behind "…more".</p>`;
+    }
+    function _lipFit(id) {
+      const b = document.getElementById(`lip-body-${id}`), m = document.getElementById(`lip-more-${id}`);
+      if (b && m) m.style.display = (b.dataset.open || b.scrollHeight <= b.clientHeight + 2) ? "none" : "";
+    }
+    function lipOpen(id) {
+      const b = document.getElementById(`lip-body-${id}`);
+      if (b) { b.dataset.open = "1"; b.style.webkitLineClamp = "unset"; b.style.display = "block"; }
+      _lipFit(id);
+    }
+    function togglePendPreview(id, btn) {
+      const box = document.getElementById(`pend-lip-${id}`), p = (window._pendingById || {})[id];
+      if (!box || !p) return;
+      box.hidden = !box.hidden;
+      if (!box.hidden) { box.innerHTML = _liPreviewHtml(p); _lipFit(id); }
+      if (btn) btn.textContent = box.hidden ? "See it as on LinkedIn" : "Hide the LinkedIn preview";
+    }
+    function _cardEditorApp(p) {
+      if (p.format !== "tweet_card" || !["quote", "object", "client"].includes(p.card_kind) || !p.card_line || (p.extra_b64 || []).length) return "";
+      const k = p.card_kind;
+      const variants = k === "object" ? `<button type="button" class="act-btn" onclick="redrawPendCard('${p.id}', 'object', this)">Try another object</button><button type="button" class="act-btn" onclick="redrawPendCard('${p.id}', 'quote', this)">As a quote card</button>`
+        : k === "quote" ? `<button type="button" class="act-btn" onclick="redrawPendCard('${p.id}', 'object', this)">On a real object</button>` : "";
+      return `<details class="pend-card-ed"><summary>${k === "client" ? "The client's words on the picture" : "The words on the picture"}</summary>
+          <textarea id="pend-cardline-${p.id}" maxlength="240" rows="2">${_escHtml(p.card_line)}</textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;"><button type="button" class="act-btn primary" onclick="redrawPendCard('${p.id}', '${k}', this)">Redraw with these words</button>${variants}</div>
+          <p class="pend-mail" style="margin-top:6px;">Voyce sets the words itself, so the spelling is exact. No AI picture is used.</p></details>`;
+    }
+    async function redrawPendCard(id, kind, btn) {
+      const ta = document.getElementById(`pend-cardline-${id}`);
+      btn.disabled = true;
+      try {
+        const r = await fetch(`/pending/${id}/card`, { method: "POST", headers: ah(), body: JSON.stringify({ line: ta ? ta.value : "", kind }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "It couldn't be redrawn.", "warn"); return; }
+        const p = (window._pendingById || {})[id];
+        if (p) Object.assign(p, { slide_previews: d.slide_previews, card_line: d.card_line, card_kind: d.card_kind });
+        const pics = document.getElementById(`pend-pics-${id}`); if (pics && p) pics.innerHTML = _slidesStrip(p);
+        const box = document.getElementById(`pend-lip-${id}`); if (box && !box.hidden && p) { box.innerHTML = _liPreviewHtml(p); _lipFit(id); }
+        const ed = btn.closest(".pend-card-ed");   // the editor follows the new kind (its buttons and its Redraw)
+        if (ed && p) { const wrap = document.createElement("div"); wrap.innerHTML = _cardEditorApp(p); const fresh = wrap.firstElementChild; if (fresh) { fresh.open = true; ed.replaceWith(fresh); } }
+        toast("Redrawn.", "success");
+      } catch (_) { toast("It couldn't be redrawn.", "warn"); }
+      finally { btn.disabled = false; }
+    }
     function markPendingEdited(id) {
+      const box = document.getElementById(`pend-lip-${id}`), p = (window._pendingById || {})[id];
+      if (box && !box.hidden && p) { box.innerHTML = _liPreviewHtml(p); _lipFit(id); }   // the preview follows the text
       const hint = document.getElementById(`edit-hint-${id}`);
       if (hint && !hint.dataset.touched) {
         hint.dataset.touched = "1";
