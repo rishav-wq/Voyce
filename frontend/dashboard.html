@@ -400,6 +400,7 @@
     #upcoming-list .up-day { display: grid; grid-template-columns: 215px minmax(0, 1fr); margin: 0; border-top: 1px solid #eef0f4; }
     #upcoming-list .up-day:first-child { border-top: none; }
     #upcoming-list .up-day-h { margin: 0; padding: 14px 16px; align-self: center; }
+    #upcoming-list .up-rows { min-width: 0; }
     #upcoming-list .up-row { border: none; border-radius: 0; margin: 0; padding: 9px 16px 9px 0; background: none; }
     #upcoming-list .up-row + .up-row { border-top: 1px dashed #eef0f4; }
     #upcoming-list .up-day:has(.up-row.past) { background: #fafbfc; }
@@ -449,6 +450,24 @@
     .acct-card { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 18px 20px; margin: 18px 0 0; }
     .acct-card h3 { font-size: 15px; margin: 0 0 6px; }
     .acct-card p { font-size: 14px; color: #5b6270; margin: 0 0 12px; line-height: 1.55; }
+    /* Accounts you tag (2 Dec 2026) */
+    .tag-list { list-style: none; margin: 0 0 12px; padding: 0; border-top: 1px solid #eef0f3; }
+    .tag-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #eef0f3; font-size: 14px; flex-wrap: wrap; }
+    .tag-list li b { color: #0a66c2; font-weight: 650; }
+    .tag-list li span { color: #5b6270; font-size: 13px; flex: 1; min-width: 160px; }
+    .tag-list li span a { color: inherit; }
+    .tag-list li .act-btn { font-size: 12px; padding: 4px 10px; }
+    .tag-sub { font-size: 12.5px !important; font-weight: 600; color: #6b7280 !important; margin: 4px 0 4px !important; }
+    .tag-empty { font-size: 13.5px !important; }
+    .tag-add { border: 1px solid #e4e7ec; border-radius: 10px; padding: 10px 14px; margin: 8px 0 0; }
+    .tag-add summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+    .tag-add label { display: block; font-size: 13px; font-weight: 600; color: #3f4554; margin: 12px 0 0; }
+    .tag-add label small { font-weight: 400; color: #8a909c; }
+    .tag-add input, .tag-add select { display: block; width: 100%; margin-top: 5px; padding: 9px 11px; border: 1.5px solid #d3d8e0;
+      border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; background: #fff; color: inherit; }
+    .tag-add select { appearance: auto; -webkit-appearance: menulist; }
+    .tag-add .tag-help { font-size: 12.5px !important; color: #6b7280 !important; margin: 10px 0 12px !important; }
+    .tag-add .act-btn { margin-top: 12px; }
     /* Profile card: voice first */
     .voice-cta { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; background: #f4f6fb; border: 1px dashed #b9c4dc; border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; font-size: 12.5px; color: #24365e; line-height: 1.45; }
     /* History tabs */
@@ -1159,6 +1178,11 @@
         <button class="act-btn primary" id="acct-plan-btn" style="display:none;" onclick="openUpgradeModal()">⚡ Upgrade to Pro</button>
         <div id="acct-autopay"></div>
       </div>
+      <div class="acct-card" id="acct-tags">
+        <h3>Accounts you tag</h3>
+        <p>The companies and people your posts tag on LinkedIn. When a post names one, Voyce writes it as @ (like @AWS), and it goes out as a real tag.</p>
+        <div id="tags-body"><p class="tag-empty">Loading…</p></div>
+      </div>
     </div>
 
     <!-- Profile cards -->
@@ -1589,6 +1613,7 @@
       document.querySelectorAll(".side-nav .side-item").forEach((b) => b.classList.remove("active"));
       // Profiles, Results and Account are all Settings in the sidebar.
       document.getElementById(name === "today" ? "nav-today" : name === "plan" ? "nav-plan" : "nav-profiles")?.classList.add("active");
+      if (name === "account") loadTags();
       // Sections hidden by their own loaders (empty analytics, no calendar yet) stay
       // hidden — showView only controls which view is on screen.
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3641,6 +3666,74 @@
         c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
+    // ── Accounts you tag (tags.py, 2 Dec 2026: "@AWS" as a real tag, and a saved list of who they tag) ──────────
+    let _tagData = null;
+    async function loadTags() {
+      const box = document.getElementById("tags-body");
+      if (!box) return;
+      try {
+        const res = await fetch("/tags", { headers: { "x-token": getToken() } });
+        if (!res.ok) throw new Error();
+        _tagData = await res.json();
+        renderTags();
+      } catch (_) { box.innerHTML = `<p class="tag-empty">Couldn't load your list. Reload the page to try again.</p>`; }
+    }
+    function _tagRow(t, removable) {
+      const link = t.url ? ` · <a href="${_escHtml(t.url)}" target="_blank" rel="noopener">LinkedIn ↗</a>` : "";
+      return `<li><b>@${_escHtml(t.handle)}</b><span>${t.name !== t.handle ? _escHtml(t.name) + " · " : ""}${t.kind === "person" ? "person" : "company"}${link}</span>`
+        + (removable ? `<button class="act-btn quiet" onclick="removeTag('${_escHtml(t.id)}')">Remove</button>` : "") + `</li>`;
+    }
+    function renderTags() {
+      const d = _tagData || { mine: [], team: [], people: [] };
+      const box = document.getElementById("tags-body");
+      const mine = d.mine.length ? `<ul class="tag-list">${d.mine.map((t) => _tagRow(t, true)).join("")}</ul>`
+        : `<p class="tag-empty">Nothing yet. Add the companies and people you tag most.</p>`;
+      const team = d.team.length ? `<p class="tag-sub">From ${_escHtml(d.team_name || "your team")}, who keep this part of the list</p>`
+        + `<ul class="tag-list">${d.team.map((t) => _tagRow(t, false)).join("")}</ul>` : "";
+      const taken = new Set([...d.mine, ...d.team].map((t) => t.urn));
+      const people = (d.people || []).filter((p) => !taken.has(p.urn));
+      box.innerHTML = mine + team + `
+        <details class="tag-add"><summary>Add a company</summary>
+          <label>Its name, exactly as on its LinkedIn page<input id="tag-co-name" maxlength="100" placeholder="e.g. Amazon Web Services (AWS)"></label>
+          <label>Short name in posts <small>(optional)</small><input id="tag-co-handle" maxlength="40" placeholder="e.g. AWS"></label>
+          <label>Its LinkedIn number, or a link that has it<input id="tag-co-ref" maxlength="400" placeholder="e.g. 2382910"></label>
+          <p class="tag-help">Where to find it: open the company's LinkedIn page and click its employee count ("See all … employees"). Copy the address from your browser; the number after <i>currentCompany</i> is the one.</p>
+          <button class="act-btn primary" onclick="addCompanyTag()">Add company</button>
+        </details>
+        <details class="tag-add"><summary>Add a person</summary>` + (people.length ? `
+          <label>Person<select id="tag-person">${people.map((p) => `<option value="${_escHtml(p.urn)}">${_escHtml(p.name)}</option>`).join("")}</select></label>
+          <label>Short name in posts <small>(optional)</small><input id="tag-person-handle" maxlength="40" placeholder="e.g. their first name"></label>
+          <button class="act-btn primary" onclick="addPersonTag()">Add person</button>`
+          : `<p class="tag-help">LinkedIn lets Voyce tag a person only once they have connected their LinkedIn here. Anyone else, tag on LinkedIn after the post goes out.</p>`) + `
+        </details>`;
+    }
+    async function _saveTags(items) {
+      const res = await fetch("/tags", { method: "PUT", headers: { "x-token": getToken(), "Content-Type": "application/json" },
+                                          body: JSON.stringify({ items }) });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Couldn't save the list.");
+      _tagData.mine = data.mine;
+      renderTags();
+    }
+    async function addCompanyTag() {
+      const v = (id) => (document.getElementById(id).value || "").trim();
+      try {
+        await _saveTags([..._tagData.mine, { kind: "company", name: v("tag-co-name"), handle: v("tag-co-handle"), ref: v("tag-co-ref") }]);
+        toast("Added. A post that names it now tags it.", "success");
+      } catch (e) { toast(e.message, "error"); }
+    }
+    async function addPersonTag() {
+      const urn = document.getElementById("tag-person").value;
+      const handle = (document.getElementById("tag-person-handle").value || "").trim();
+      try {
+        await _saveTags([..._tagData.mine, { kind: "person", urn, handle }]);
+        toast("Added. A post that names them now tags them.", "success");
+      } catch (e) { toast(e.message, "error"); }
+    }
+    async function removeTag(id) {
+      try { await _saveTags(_tagData.mine.filter((t) => t.id !== id)); } catch (e) { toast(e.message, "error"); }
+    }
+
     async function loadPending() {
       const section = document.getElementById("pending-section");
       const box = document.getElementById("pending-container");
@@ -4164,7 +4257,9 @@
         for (const sp of (sched || [])) {
           if (sp.status === "scheduled" && _localISO(new Date(sp.scheduled_at)) === iso) rows.push(_upSchedRow(sp));
         }
-        if (rows.length) html += `<div class="up-day"><div class="up-day-h${i === 0 ? " today" : ""}">${_dayLabel(d, i)}</div>${rows.join("")}</div>`;
+        // the rows in one box: a day is a two-column grid (label | posts), and a second profile's row used to wrap
+        // into the 215px label column, one letter per line (2 Dec 2026)
+        if (rows.length) html += `<div class="up-day"><div class="up-day-h${i === 0 ? " today" : ""}">${_dayLabel(d, i)}</div><div class="up-rows">${rows.join("")}</div></div>`;
       }
       list.innerHTML = html || `<div class="empty-state"><p>Nothing planned yet.</p></div>`;
     }

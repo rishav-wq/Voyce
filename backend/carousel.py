@@ -1801,6 +1801,7 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # the picture through. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
 JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 8}   # explainer raised 6->7 (30 Nov 2026 visual audit)
+IMAGE_RELEVANCE_MIN = int(os.getenv("IMAGE_RELEVANCE_MIN", "6"))   # 1-10, its own floor for every AI picture (_craft_score)
 # photo 7 -> 8 (1 Dec 2026): a 7 let through a coaching chat outside a boardroom whose link to the post needed explaining
 # AI pictures are drawn at 2K and set down to post size (30 Nov 2026: side by side, the same model at 2K gave a sharper,
 # richer photo than at 1K, which was stretched from 928 px; about half as much again per picture). AI_IMAGE_SIZE=1K
@@ -1845,6 +1846,11 @@ def _craft_score(im, point: str = "") -> int | None:
             return None
         if point and isinstance(rel, (int, float)):
             logging.info(f"[Image] judge: craft {int(s)}, relevance {int(rel)} ({r.get('why', '')})")
+            # Relevance has its own floor for every AI picture (2 Dec 2026): through the lower-of-the-two, a format
+            # with a low craft floor (notebook, 5) let a picture "on the topic, not the point" through
+            if int(rel) < IMAGE_RELEVANCE_MIN:
+                logging.info(f"[Image] relevance {int(rel)} < {IMAGE_RELEVANCE_MIN}: readers wouldn't tie it to the post")
+                return 0
             return min(int(s), int(rel))
         return int(s)
     except Exception:

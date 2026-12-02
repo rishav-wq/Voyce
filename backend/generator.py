@@ -43,10 +43,16 @@ SAMENESS_RULES = """TEMPLATE TELLS (readers spot these as AI within a week of fo
 
 
 def author_rules(company: dict | None) -> str:
-    """The profile's facts and writing rules, whole, then their partner's house rules."""
+    """The profile's facts and writing rules, whole, then their partner's house rules, then the accounts they tag."""
     if not company:
         return ""
-    return partners.with_house_rules((company.get("knowledge") or "").strip()[:KNOWLEDGE_CHARS], company)
+    rules = partners.with_house_rules((company.get("knowledge") or "").strip()[:KNOWLEDGE_CHARS], company)
+    try:   # the accounts they tag (tags.py, 2 Dec 2026): the writer puts "@AWS" in, publishing makes it a real tag
+        import tags
+        block = tags.writer_block(company)
+    except Exception:
+        block = ""
+    return (rules.rstrip() + "\n\n" + block) if (rules.strip() and block) else (rules or block)
 
 
 def past_post_gist(post, part: int = 350) -> str:
@@ -227,12 +233,21 @@ def _strip_markdown(text: str) -> str:
     text = re.sub(r"\*(.+?)\*", r"\1", text)
     # Inline code backticks render as literal junk on LinkedIn
     text = text.replace("`", "")
+    # A line made only of dashes is the author's own section divider ("———" between the list and "What I'm still
+    # working out:" in MB Sam's posts, 2 Dec 2026): it used to become a lone "," line. Kept whole, set aside here.
+    dividers: list[str] = []
+    def _set_aside(m):
+        dividers.append(m.group(0).strip())
+        return f"\x00{len(dividers) - 1}\x00"
+    text = re.sub(r"(?m)^[ \t]*[—–]{2,}[ \t]*$", _set_aside, text)
     # Em/en-dashes are the #1 AI tell. Keep them ONLY inside number ranges (e.g. 85-90%);
     # everywhere else convert to a comma so the post reads like a human typed it.
     text = re.sub(r"(?<=\d)[ \t]*[—–][ \t]*(?=\d)", "-", text)   # 85–90% -> 85-90%
     text = re.sub(r"[ \t]*[—–][ \t]*", ", ", text)               # word — word -> word, word
     text = re.sub(r"[ \t]+,", ",", text)                          # tidy stray " ,"
     text = re.sub(r",[ \t]*,", ", ", text)                        # collapse ",,"
+    for i, d in enumerate(dividers):
+        text = text.replace(f"\x00{i}\x00", d)
     return text
 
 
@@ -438,6 +453,7 @@ NEVER USE (instant AI tells):
   like a human instead.
 - Em-dashes (—) or en-dashes (–): the SINGLE biggest AI tell. Use commas, periods, or
   parentheses instead. A plain hyphen is fine only inside a number range (e.g. 85-90%).
+  A line made only of dashes ("———"), a divider the author's own rules ask for, stays.
 
 """ + SAMENESS_RULES
 
@@ -448,6 +464,7 @@ trace of AI writing from this LinkedIn post while keeping its substance and voic
 Hunt and fix:
 1. EM-DASHES and en-dashes (— –): the biggest AI tell of all. Replace EVERY one with a comma,
    a period, or parentheses. A plain hyphen is fine only inside a number range like 85-90%.
+   One exception: a line made only of dashes ("———"), a section divider the author uses, stays.
 2. "It's not X. It's Y." constructions: rewrite as a direct statement.
 3. Relentless staccato (every sentence under 10 words): merge some into natural longer sentences.
 4. Rule-of-three tics (triads in every paragraph): break the pattern.

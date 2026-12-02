@@ -329,7 +329,73 @@ def _escape_little_text(text: str) -> str:
     return "".join(out)
 
 
-def upload_and_post_carousel(user_id: str, pdf_bytes: bytes, post_text: str, title: str = "Carousel") -> dict:
+def _mention_pattern(mentions: list | None):
+    """(regex, {lowercased short name or full name: item}) for the accounts this post can tag, or (None, {})."""
+    alts = {}
+    for m in mentions or []:
+        if not (m.get("urn") and m.get("name")):
+            continue
+        for a in (m.get("handle") or "", m["name"]):
+            a = " ".join(a.split())
+            if a:
+                alts.setdefault(a.lower(), m)
+    if not alts:
+        return None, {}
+    pat = re.compile(r"@(" + "|".join(re.escape(a) for a in sorted(alts, key=len, reverse=True)) + r")(?![\w])", re.I)
+    return pat, alts
+
+
+def has_mentions(text: str, mentions: list | None) -> bool:
+    pat, _ = _mention_pattern(mentions)
+    return bool(pat and pat.search(text or ""))
+
+
+def little_text(text: str, mentions: list | None = None) -> str:
+    """The post as Posts-API 'little text': everything escaped, and the first "@AWS" (or "@Amazon Web Services")
+    of each account on the profile's tag list (tags.for_company) turned into a real tag,
+    @[Amazon Web Services (AWS)](urn:li:organization:2382910). A later "@AWS" in the same post becomes the plain
+    name, and an @ before anyone not on the list stays plain text (2 Dec 2026, CUSP)."""
+    pat, alts = _mention_pattern(mentions)
+    if not pat or "@" not in (text or ""):
+        return _escape_little_text(text)
+    out, pos, used = [], 0, set()
+    for mt in pat.finditer(text):
+        m = alts[" ".join(mt.group(1).split()).lower()]
+        out.append(_escape_little_text(text[pos:mt.start()]))
+        if m["urn"] in used:
+            out.append(_escape_little_text(mt.group(1)))
+        else:
+            used.add(m["urn"])
+            out.append(f"@[{_escape_little_text(m['name'])}]({m['urn']})")
+        pos = mt.end()
+    out.append(_escape_little_text(text[pos:]))
+    return "".join(out)
+
+
+def _post_text_rest(user_id: str, post_text: str, mentions: list | None) -> dict:
+    """A text post through /rest/posts, the API that takes tags (the older ugcPosts takes plain text only)."""
+    access_token = get_token(user_id)
+    if not access_token:
+        raise ValueError("LinkedIn not connected")
+    person_id = _get_person_id(user_id)
+    payload = {
+        "author": f"urn:li:person:{person_id}",
+        "commentary": little_text(post_text, mentions),
+        "visibility": "PUBLIC",
+        "distribution": {"feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": []},
+        "lifecycleState": "PUBLISHED",
+        "isReshareDisabledByAuthor": False,
+    }
+    res = requests.post("https://api.linkedin.com/rest/posts", json=payload, timeout=15,
+                        headers={"Authorization": f"Bearer {access_token}", "LinkedIn-Version": API_VERSION,
+                                 "X-Restli-Protocol-Version": "2.0.0", "Content-Type": "application/json"})
+    if not res.ok:
+        raise ValueError(describe_api_failure(res.status_code, res.text))
+    return {"status": "posted", "id": res.headers.get("x-restli-id", "")}
+
+
+def upload_and_post_carousel(user_id: str, pdf_bytes: bytes, post_text: str, title: str = "Carousel",
+                             mentions: list | None = None) -> dict:
     access_token = get_token(user_id)
     if not access_token:
         raise ValueError("LinkedIn not connected")
@@ -362,7 +428,7 @@ def upload_and_post_carousel(user_id: str, pdf_bytes: bytes, post_text: str, tit
     # Step 3: Create document post
     payload = {
         "author": f"urn:li:person:{person_id}",
-        "commentary": _escape_little_text(post_text),
+        "commentary": little_text(post_text, mentions),
         "visibility": "PUBLIC",
         "distribution": {
             "feedDistribution": "MAIN_FEED",
@@ -385,7 +451,8 @@ def upload_and_post_carousel(user_id: str, pdf_bytes: bytes, post_text: str, tit
     return {"status": "posted", "type": "carousel", "id": post_res.headers.get("x-restli-id", "")}
 
 
-def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_text: str = "") -> dict:
+def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_text: str = "",
+                          mentions: list | None = None) -> dict:
     access_token = get_token(user_id)
     if not access_token:
         raise ValueError("LinkedIn not connected")
@@ -417,7 +484,7 @@ def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_
     # Step 3: Create image post
     payload = {
         "author": f"urn:li:person:{person_id}",
-        "commentary": _escape_little_text(post_text),
+        "commentary": little_text(post_text, mentions),
         "visibility": "PUBLIC",
         "distribution": {
             "feedDistribution": "MAIN_FEED",
@@ -439,7 +506,8 @@ def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_
     return {"status": "posted", "type": "image", "id": post_res.headers.get("x-restli-id", "")}
 
 
-def upload_and_post_images(user_id: str, images: list, post_text: str, alt_texts: list | None = None) -> dict:
+def upload_and_post_images(user_id: str, images: list, post_text: str, alt_texts: list | None = None,
+                           mentions: list | None = None) -> dict:
     """2-20 images as one post (LinkedIn's multiImage content, same w_member_social scope as one image; 2 Dec 2026).
     Each image is uploaded as for a single image post, then one post carries them all, in order."""
     if not 2 <= len(images) <= 20:
@@ -471,7 +539,7 @@ def upload_and_post_images(user_id: str, images: list, post_text: str, alt_texts
         entries.append({"id": val["image"], "altText": alt[:300]})
     payload = {
         "author": f"urn:li:person:{person_id}",
-        "commentary": _escape_little_text(post_text),
+        "commentary": little_text(post_text, mentions),
         "visibility": "PUBLIC",
         "distribution": {
             "feedDistribution": "MAIN_FEED",
@@ -518,7 +586,11 @@ def get_post_engagement(user_id: str, post_urn: str) -> dict:
     }
 
 
-def post_to_linkedin(user_id: str, text: str) -> dict:
+def post_to_linkedin(user_id: str, text: str, mentions: list | None = None) -> dict:
+    """A text post. With a tag in it (an @ for an account on the profile's tag list) it goes through /rest/posts,
+    which takes tags; otherwise through ugcPosts, as every text post did before tags."""
+    if has_mentions(text, mentions):
+        return _post_text_rest(user_id, text, mentions)
     access_token = get_token(user_id)
     if not access_token:
         raise ValueError("LinkedIn not connected")

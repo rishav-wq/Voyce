@@ -371,6 +371,37 @@ def activity(x_token: str = Header(None)):
     return list(db.partner_activity.find({"partner_id": partner["id"]}, {"_id": 0}).sort("at", -1).limit(60))
 
 
+# ── the team's tag list (tags.py, 2 Dec 2026: CUSP asked for "@AWS" and a list of the people they tag) ──────────
+def _team_people(partner: dict) -> list:
+    """Who the team can tag: everyone on its address (team and seats) who has connected their LinkedIn here."""
+    uids = [u["id"] for u in db.users.find({"partner_id": partner["id"], "seat": {"$ne": "removed"}}, {"_id": 0, "id": 1})]
+    import tags
+    return tags.people_options(uids)
+
+
+class TeamTags(BaseModel):
+    items: list = []
+
+
+@router.get("/partner/api/tags")
+def team_tags(x_token: str = Header(None)):
+    _, partner = _team(x_token)
+    import tags
+    return {"items": tags.get_list(f"partner:{partner['id']}"), "people": _team_people(partner), "max": tags.MAX_ITEMS}
+
+
+@router.put("/partner/api/tags")
+def save_team_tags(req: TeamTags, x_token: str = Header(None)):
+    user, partner = _team(x_token)
+    import tags
+    try:
+        items = tags.validate(req.items, _team_people(partner))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    tags.save_list(f"partner:{partner['id']}", items, by=user.get("email", ""))
+    return {"items": items}
+
+
 class SeatRequest(BaseModel):
     seats: int = 1
     note: str = ""

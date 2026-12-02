@@ -496,6 +496,15 @@ def _conn_for(user: dict, profile_id: str = "") -> str:
     return user["id"]
 
 
+def _tags_for(user: dict, profile_id: str = "") -> list:
+    """The accounts a manual post can tag (tags.py): the chosen profile's, else the account's own list."""
+    import tags
+    company = get_company(profile_id) if profile_id else None
+    if company and company.get("user_id") == user["id"]:
+        return tags.for_company(company)
+    return tags.for_company({"user_id": user["id"], "partner_id": user.get("partner_id", "")})
+
+
 def _is_pro(user: dict) -> bool:
     # By plan, not by "unlimited generations": an India pass is Pro with a
     # generation allowance, and must still unlock daily posting.
@@ -2202,6 +2211,12 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 raise HTTPException(status_code=400, detail="NO_PHOTOS:Add a photo or two of yourself first, then make it again.")
             content = generate_ai_image_post(context_text, company=profile, force_format=force)
             caption = _polished(content)
+            # The author's own picture template (sketch_banner.py, 2 Dec 2026: MB Sam's standard image) for Auto and
+            # Idea picture while the plan has AI pictures; when it can't be made, the usual picture below
+            import sketch_banner
+            own = (sketch_banner.make(request.post_text or raw_text, profile, tries=2)   # someone is waiting on Write
+                   if request.style in ("illustration", "concept") and ai_left and sketch_banner.template_of(profile)
+                   else None)
             # With the plan's AI pictures used up, Auto makes the card its writer would
             # otherwise have drawn (asking for a drawing by name was refused above)
             if content["format"] in _AI_PICTURE_FORMATS and not ai_left:
@@ -2222,8 +2237,12 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             # author's name and photo
             author = li.author_for_profile(profile, user["id"]) or None
             fallback_name = (profile or {}).get("name") or user.get("name") or "Voyce"
-            opts = render_ai_image_options(content, profile or {"name": fallback_name}, author=author,
-                                           theme=request.theme, n=request.options)
+            if own:
+                opts = [{"png": own["png"], "format": "concept", "kind": "sketch_banner"}]
+                content["alt_text"] = own.get("alt", "") or content.get("alt_text", "")
+            else:
+                opts = render_ai_image_options(content, profile or {"name": fallback_name}, author=author,
+                                               theme=request.theme, n=request.options)
             png_bytes = opts[0]["png"]
             headline = content.get("alt_text", "")
             if opts[0].get("format") in _AI_PICTURE_FORMATS:   # a drawing that fell back to a card isn't one
@@ -2403,7 +2422,7 @@ def post_linkedin(request: PostRequest, x_token: str = Header(None)):
         print(f"\n[DRY RUN] Would post to LinkedIn:\n{text}\n")
         return {"status": "dry_run", "preview": text}
     try:
-        result = li.post_to_linkedin(conn, text)
+        result = li.post_to_linkedin(conn, text, mentions=_tags_for(user, request.profile_id))
         analytics.capture(user["id"], "post_published", {"via": "write", "chars": len(text)})
         partner_panel.log(user, "posted", text[:140])
         return result
@@ -2978,12 +2997,99 @@ def unhold_pending(pending_id: str, x_token: str = Header(None)):
     """A draft kept for a later day, back to waiting: "Post it now instead" approves it straight after."""
     user = _require_user(x_token)
     r = db.pending_posts.update_one({"id": pending_id, "user_id": user["id"], "status": "held"},
-                                    {"$set": {"status": "pending"}, "$unset": {"publish_on": "", "held_at": ""}})
+                                    {"$set": {"status": "pending", "kept": True}, "$unset": {"publish_on": "", "held_at": ""}})
     if not r.modified_count:
         raise HTTPException(status_code=404, detail="That post is not on hold.")
     db.post_log.update_many({"pending_id": pending_id, "status": "held"},
                             {"$set": {"status": "pending_approval"}, "$unset": {"publish_on": ""}})
     return {"status": "pending"}
+
+
+# ── Keep a post made on Write for a later posting day (2 Dec 2026, CUSP) ─────────────────────────────────────
+def _own_profile(user: dict, profile_id: str) -> dict:
+    company = get_company(profile_id) if profile_id else None
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Profile not found")
+    return company
+
+
+@app.get("/hold-days")
+def keep_days(profile_id: str = "", x_token: str = Header(None)):
+    """The days a post can be kept for: the profile's posting days in the next four weeks, one post a day."""
+    user = _require_user(x_token)
+    from autonomous import hold_days
+    company = _own_profile(user, profile_id or ((_resolve_profile(user["id"]) or {}).get("id", "")))
+    return {"days": hold_days(company), "post_time": company.get("post_time", "09:00"),
+            "profile_id": company["id"]}
+
+
+@app.post("/pending/keep")
+async def keep_for_later(text: str = Form(...), publish_on: str = Form(...), profile_id: str = Form(""),
+                         kind: str = Form("text"), alt_text: str = Form(""), file: UploadFile | None = File(None),
+                         slides: list[UploadFile] = File(default=[]), x_token: str = Header(None)):
+    """A post made on Write, kept for one of the profile's next posting days: it goes out at the profile's post
+    time that day, and shows in Today until then (Post it now instead, or Skip)."""
+    user = _require_user(x_token)
+    _rate_limit(f"keep:{user['id']}", 30)
+    company = _own_profile(user, profile_id or ((_resolve_profile(user["id"]) or {}).get("id", "")))
+    text = "\n".join(line.strip() for line in (text or "").splitlines()).strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Write the post first.")
+    if len(text) > 3000:
+        raise HTTPException(status_code=400, detail="LinkedIn posts can be up to 3,000 characters.")
+    kind = kind if kind in ("text", "image", "carousel") else "text"
+    asset_b64, slides_b64 = "", []
+    if kind != "text":
+        if not file:
+            raise HTTPException(status_code=400, detail="The picture didn't come through. Try again.")
+        raw = await file.read()
+        if len(raw) > (20 if kind == "carousel" else 8) * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="That file is too large to keep.")
+        asset_b64 = base64.b64encode(raw).decode()
+        for f in slides[:20]:
+            b = await f.read()
+            if 0 < len(b) <= 3 * 1024 * 1024:
+                slides_b64.append(base64.b64encode(b).decode())
+    from autonomous import keep_written_post
+    result = keep_written_post(company, publish_on[:10], text, fmt=kind, asset_b64=asset_b64,
+                               slides_b64=slides_b64, alt_text=alt_text)
+    if result.get("error") == "bad_day":
+        raise HTTPException(status_code=400, detail="Pick one of the posting days in the list. That day may already have a post.")
+    if result.get("error"):
+        raise HTTPException(status_code=400, detail="Write the post first.")
+    analytics.capture(user["id"], "post_kept", {"via": "write", "kind": kind})
+    partner_panel.log(user, "kept", f"For {result['label']}: " + text[:120])
+    return {**result, "post_time": company.get("post_time", "09:00")}
+
+
+# ── The accounts a post can tag on LinkedIn (tags.py, 2 Dec 2026) ───────────────────────────────────────────
+class TagListRequest(BaseModel):
+    items: list = []
+
+
+@app.get("/tags")
+def get_tags(x_token: str = Header(None)):
+    """The account's own list (editable), its partner team's (read-only here), and the people it can add."""
+    import tags
+    user = _require_user(x_token)
+    pid = user.get("partner_id", "")
+    return {"mine": tags.get_list(f"user:{user['id']}"),
+            "team": tags.get_list(f"partner:{pid}") if pid else [],
+            "team_name": (partners.get(pid) or {}).get("company_short", "") if pid else "",
+            "people": tags.people_options([user["id"]]), "max": tags.MAX_ITEMS}
+
+
+@app.put("/tags")
+def put_tags(req: TagListRequest, x_token: str = Header(None)):
+    import tags
+    user = _require_user(x_token)
+    _rate_limit(f"tags:{user['id']}", 30)
+    try:
+        items = tags.validate(req.items, tags.people_options([user["id"]]))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    tags.save_list(f"user:{user['id']}", items, by=user["id"])
+    return {"mine": items}
 
 
 _APPROVE_DONE = {
@@ -3061,7 +3167,7 @@ def approve_page(token: str, request: Request):
                               'Your queue in Voyce has everything waiting for you.</p>'
                               f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup", primary=True)}</p>')
     status = pend.get("status")
-    if status == "pending" and is_expired(pend) and not pend.get("publish_on"):
+    if status == "pending" and is_expired(pend) and not pend.get("publish_on") and not pend.get("kept"):
         status = "expired"
     if status == "held":
         return _approve_shell("Kept for later ✓", f'<p style="color:#444;line-height:1.6;">It goes out on '
@@ -5005,7 +5111,7 @@ async def post_linkedin_carousel(
         print(f"\n[DRY RUN] Would post carousel to LinkedIn:\n{text}\n")
         return {"status": "dry_run", "preview": text}
     try:
-        result = li.upload_and_post_carousel(conn, pdf_bytes, text)
+        result = li.upload_and_post_carousel(conn, pdf_bytes, text, mentions=_tags_for(user, profile_id))
         partner_panel.log(user, "posted", "Carousel: " + text[:120])
         return result
     except Exception:
@@ -5030,7 +5136,7 @@ async def post_linkedin_image(
         print(f"\n[DRY RUN] Would post image to LinkedIn:\n{text}\n")
         return {"status": "dry_run", "preview": text}
     try:
-        result = li.upload_and_post_image(conn, image_bytes, text)
+        result = li.upload_and_post_image(conn, image_bytes, text, mentions=_tags_for(user, profile_id))
         partner_panel.log(user, "posted", "Image post: " + text[:120])
         return result
     except Exception:

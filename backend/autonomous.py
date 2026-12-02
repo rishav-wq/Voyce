@@ -467,7 +467,8 @@ NEVER USE (instant AI tells — automatic fail):
   impactful, groundbreaking, revolutionize, revolutionary, unleash, supercharge, 10x,
   "this will change everything", "went viral" as a boast.
 - Em-dashes (—) or en-dashes (–): the single biggest AI tell. Use commas, periods, or
-  parentheses. A plain hyphen is fine only inside a number range (e.g. 85-90%).
+  parentheses. A plain hyphen is fine only inside a number range (e.g. 85-90%). A line made
+  only of dashes ("———"), a section divider the author's own rules ask for, stays.
 
 THE BAR (what readers reward — aim every post at it):
 - One real datapoint: a specific fact from TODAY'S NEWS or the provided context, never invented.
@@ -1302,7 +1303,25 @@ def job_for_day(company: dict, day) -> str:
     if day.weekday() not in days:
         return ""
     order = JOB_ORDER.get(len(days)) or (JOB_ORDER[3] + ("authority",) * (len(days) - 3))
-    return order[days.index(day.weekday())]
+    job = order[days.index(day.weekday())]
+    # The author's own week wins (2 Dec 2026): a type pinned for the day that doesn't do the day's job takes the job it
+    # does, so the writer never gets one type and another job's brief (Sujata's week, set before the jobs existed, had
+    # an expert insight on a "build trust" Monday).
+    t = week_slot(company, day).get("type") or ""
+    if t and t not in JOB_TYPES.get(job, ()):
+        job = job_of_type(t) or job
+    return job
+
+
+_TYPE_JOB_EXTRA = {"origin_story": "trust", "stat_reaction": "authority", "open_question": "authority"}
+
+
+def job_of_type(post_type: str) -> str:
+    """The job a post type does (the first job whose types include it), or "" for a type outside the jobs."""
+    for j in ("trust", "authority", "proof"):
+        if post_type in JOB_TYPES[j]:
+            return j
+    return _TYPE_JOB_EXTRA.get(post_type, "")
 
 
 def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> str:
@@ -1345,9 +1364,29 @@ def _job_type(company: dict, day, rotation: dict) -> str:
     return type_for_job(company, job, day, rotation) if job else ""
 
 
-def _proof_note(company: dict) -> dict | None:
+def proof_pick(company: dict, day) -> tuple:
+    """(type, note) for a "prove it works" day: the type the author pinned for the day when it does that job, with a
+    note that suits it (their method: a process note first), else the job's own pick; (None, None) without a work
+    note. Before 2 Dec 2026 the job's pick replaced a pinned type (Sujata's "her method" Friday)."""
+    slot_t = week_slot(company, day).get("type") or ""
+    prefer = ("process",) if slot_t == "method" else (("client", "achievement", "data") if slot_t == "client_result" else ())
+    pn = _proof_note(company, prefer)
+    if not pn:
+        return None, None
+    t = slot_t if slot_t in JOB_TYPES["proof"] else (type_for_job(company, "proof", day) or "lesson_learned")
+    return t, pn
+
+
+def _proof_note(company: dict, prefer: tuple = ()) -> dict | None:
     """The least-used work note (a result, a number, how they do it) for a proof day, or None. (notes.pick falls
-    back to any note when none of the kinds exist; an opinion is no proof, 2 Dec 2026.)"""
+    back to any note when none of the kinds exist; an opinion is no proof, 2 Dec 2026.) prefer: kinds to try first."""
+    if prefer:
+        try:
+            n = notes_mod.pick({k: v for k, v in company.items() if k != "_force_note_id"}, kinds=prefer)
+            if n and n.get("kind") in prefer:
+                return n
+        except Exception:
+            pass
     # a client's words not yet used come first (2 Dec 2026, client-proof cards): the strongest proof there is
     fresh = [n for n in company.get("author_notes") or []
              if n.get("kind") == "client" and n.get("client_ok") and n.get("client_words") and not int(n.get("uses") or 0)]
@@ -1730,6 +1769,17 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                         "alt": cap[:200], "extra": [_photo_jpeg(p) for p in album[1:]] if MULTI_IMAGE else []}
         except Exception as e:
             logger.warning(f"[Autonomous] album skipped: {e}")
+        # The author's own picture template (sketch_banner.py, 2 Dec 2026: MB Sam's standard image), after their real
+        # photos and before anything generic; when it can't be made, the usual picture below
+        try:
+            import sketch_banner
+            if sketch_banner.template_of(company):
+                own = sketch_banner.make(post_text, company)
+                if own:
+                    return own
+                logger.info(f"[Autonomous] {company.get('id')}: own template not made, usual picture instead")
+        except Exception as e:
+            logger.warning(f"[Autonomous] own template skipped: {e}")
         has_photos = author_photos.count(company.get("id", "")) > 0
         last_fmt, last_kind = _last_daily_picture(company.get("id", ""))
         subject = {**company, "last_picture_format": last_fmt or company.get("last_picture_format", ""),
@@ -2570,10 +2620,10 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 subject = {**subject, "_force_note_id": mo["note_id"], "_moment_id": mo["id"]}
                 post_type = "personal_story"
         elif job == "proof":
-            pn = _proof_note(company)
+            proof_type, pn = proof_pick(company, local_today)
             if pn:
                 subject = {**subject, "_force_note_id": pn["id"]}
-                post_type = type_for_job(company, "proof", local_today) or "lesson_learned"
+                post_type = proof_type
                 if pn.get("kind") == "client" and pn.get("client_ok"):
                     subject["_client_note_id"] = pn["id"]   # its picture: the client's words on the client card
         if job:   # (was "if job / elif proof", so the proof note was never forced; fixed 2 Dec 2026)
@@ -2759,7 +2809,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             analytics.capture(user_id, "post_queued_for_approval", {"post_type": post_type, "format": payload.get("format", "text"),
                                                                   "emailed": bool(notify_user), "held": bool(held_reason)})
         else:
-            result = _publish_payload(conn, payload)
+            import tags as _tags
+            result = _publish_payload(conn, payload, mentions=_tags.for_company(company))
             log_entry["post_urn"] = result.get("id", "")
             log_entry["status"] = "posted"
             import instagram_version   # approval off: its Instagram version is made, and posted when that's on too
@@ -2807,41 +2858,42 @@ def _text_fallback(payload: dict) -> str:
     return text if len(text.split()) >= 25 else ""
 
 
-def _publish_payload(user_id: str, payload: dict) -> dict:
+def _publish_payload(user_id: str, payload: dict, mentions: list | None = None) -> dict:
     """Publish a generated payload to LinkedIn — the single publish path shared by
     immediate posting and later approval.
 
     Image and carousel posts go through LinkedIn's versioned /rest APIs, text
     through the older ugcPosts endpoint. If the media path fails, the day's post
-    still goes out as text rather than not at all; the result says so."""
+    still goes out as text rather than not at all; the result says so. mentions: the profile's tag list
+    (tags.for_company), so "@AWS" goes out as a real tag."""
     import base64 as _b64
     # no blank first line: on LinkedIn it pushes the hook down (2 Dec 2026, a carousel caption began with one)
     payload = {**payload, "publish_text": str(payload.get("publish_text") or "").strip()}
     fmt = payload.get("format", "text")
     if fmt not in ("carousel", "tweet_card"):
-        return li.post_to_linkedin(user_id, payload.get("publish_text", ""))
+        return li.post_to_linkedin(user_id, payload.get("publish_text", ""), mentions=mentions)
     try:
         if fmt == "carousel":
             pdf = _b64.b64decode(payload.get("asset_b64", ""))
             return li.upload_and_post_carousel(user_id, pdf, payload.get("publish_text", ""),
-                                               title=payload.get("title", ""))
+                                               title=payload.get("title", ""), mentions=mentions)
         png = _b64.b64decode(payload.get("asset_b64", ""))
         extra = [_b64.b64decode(b) for b in payload.get("extra_b64") or [] if b]
         if extra:
             try:
                 return li.upload_and_post_images(user_id, [png] + extra, payload.get("publish_text", ""),
-                                                 alt_texts=[payload.get("alt_text", "photo")])
+                                                 alt_texts=[payload.get("alt_text", "photo")], mentions=mentions)
             except Exception as multi_err:   # the first photo alone, before falling back to text
                 logger.warning(f"[Publish] multi-image failed ({multi_err}); posting the first photo alone")
         return li.upload_and_post_image(user_id, png, payload.get("publish_text", ""),
-                                        alt_text=payload.get("alt_text", "post card"))
+                                        alt_text=payload.get("alt_text", "post card"), mentions=mentions)
     except Exception as media_err:
         text = _text_fallback(payload)
         if not text:
             raise
         logger.warning(f"[Publish] {fmt} failed ({media_err}); posting it as text instead")
         try:
-            result = li.post_to_linkedin(user_id, text)
+            result = li.post_to_linkedin(user_id, text, mentions=mentions)
         except Exception as text_err:
             raise ValueError(f"{media_err} The text-only retry failed too: {text_err}") from text_err
         return {**result, "fallback_from": fmt, "fallback_text": text,
@@ -2901,7 +2953,12 @@ def is_expired(pend: dict) -> bool:
 # ── A draft kept for a later day (28 Nov 2026, Vimal: a Saturday draft that belonged on Monday) ────────────
 # status "held" + publish_on (the profile-local date): it goes out at the profile's post time on that day,
 # that day's scheduled run writes nothing, and the next day's draft does not replace it.
-def hold_days(company: dict, days: int = 7) -> list[dict]:
+# 2 Dec 2026 (CUSP: "how many posts can I create and keep... posted with gaps or after a few days"): any of the
+# next four weeks' posting days, and posts written on Write can be kept the same way (keep_written_post).
+HOLD_WINDOW_DAYS = 28
+
+
+def hold_days(company: dict, days: int = HOLD_WINDOW_DAYS) -> list[dict]:
     """The days a draft can be kept for: the profile's next posting days after today, without one already held."""
     today = _local_today(company)
     taken = {p.get("publish_on") for p in db.pending_posts.find(
@@ -2935,6 +2992,48 @@ def hold_pending_post(pending_id: str, user_id: str, publish_on: str, edited_tex
                             {"$set": {"status": "held", "publish_on": publish_on}})
     logger.info(f"[Held] {pending_id} kept for {publish_on}")
     return {"status": "held", "publish_on": publish_on, "label": day["label"]}
+
+
+WRITTEN_POST_TYPE = "Your post"
+
+
+def keep_written_post(company: dict, publish_on: str, text: str, fmt: str = "text", asset_b64: str = "",
+                      slides_b64: list | None = None, alt_text: str = "") -> dict:
+    """A post made on Write, kept for one of the profile's next posting days instead of posted now (2 Dec 2026).
+    It is held exactly like a morning draft kept for later: it goes out at the profile's post time that day,
+    that day's draft isn't written, one post a day. fmt: "text", "image" (asset_b64 = the picture) or
+    "carousel" (asset_b64 = the PDF, slides_b64 = the slides as pictures, for the queue)."""
+    import uuid
+    import secrets
+    import base64 as _b64
+    text = (text or "").strip()
+    if not text:
+        return {"error": "empty"}
+    day = next((d for d in hold_days(company) if d["date"] == publish_on), None)
+    if not day:
+        return {"error": "bad_day"}
+    pend = {
+        "id": uuid.uuid4().hex[:12], "approve_token": secrets.token_urlsafe(24),
+        "user_id": company.get("user_id", ""), "company_id": company["id"], "company_name": company.get("name", ""),
+        "post_type": WRITTEN_POST_TYPE, "source": "write", "kept": True,
+        "status": "held", "publish_on": publish_on, "held_at": datetime.now().isoformat(),
+        "created_at": datetime.now().isoformat(),
+        "format": "text", "post_text": text, "publish_text": text, "alt_text": (alt_text or "")[:300],
+    }
+    if fmt in ("image", "carousel") and asset_b64:
+        pend.update({"format": "tweet_card" if fmt == "image" else "carousel", "asset_b64": asset_b64,
+                     "title": company.get("name", "")})
+        try:
+            from carousel import slide_previews
+            from PIL import Image
+            import io as _io
+            pics = [asset_b64] if fmt == "image" else list(slides_b64 or [])[:20]
+            pend["slide_previews"] = slide_previews([Image.open(_io.BytesIO(_b64.b64decode(b))) for b in pics])
+        except Exception:
+            logger.exception("[Held] previews of a kept post failed")
+    db.pending_posts.insert_one(dict(pend))
+    logger.info(f"[Held] a post written on Write kept for {publish_on} ({company['id']}, {pend['format']})")
+    return {"status": "held", "id": pend["id"], "publish_on": publish_on, "label": day["label"]}
 
 
 def held_by_day(company: dict) -> dict:
@@ -3006,7 +3105,8 @@ def list_pending_posts(user_id: str) -> list:
     Lazily expires stale items first."""
     cutoff = (datetime.now() - timedelta(hours=PENDING_TTL_HOURS)).isoformat()
     stale = [p["id"] for p in db.pending_posts.find(
-        {"user_id": user_id, "status": "pending", "created_at": {"$lt": cutoff}, "publish_on": {"$exists": False}}, {"id": 1})]
+        {"user_id": user_id, "status": "pending", "created_at": {"$lt": cutoff}, "publish_on": {"$exists": False},
+         "kept": {"$ne": True}}, {"id": 1})]
     if stale:
         db.pending_posts.update_many({"id": {"$in": stale}}, {"$set": {"status": "expired"}})
         db.post_log.update_many({"pending_id": {"$in": stale}, "status": "pending_approval"},
@@ -3048,7 +3148,7 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
     pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id}, {"_id": 0})
     if not pend or pend.get("status") != "pending":
         return {"error": "not_found"}
-    if is_expired(pend) and not pend.get("publish_on"):
+    if is_expired(pend) and not pend.get("publish_on") and not pend.get("kept"):
         # Stale news must not ship — an email link opened days later included. A draft kept for a later day
         # was approved on time; it publishes when that day comes.
         db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": {"status": "expired"}})
@@ -3093,7 +3193,8 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         return {"error": "not_found"}
     conn = li.connection_for(company, user_id)
     try:
-        result = _publish_payload(conn, pend)
+        import tags as _tags
+        result = _publish_payload(conn, pend, mentions=_tags.for_company(company))
     except Exception:
         # Publishing failed: back in the queue, so the user can retry.
         db.pending_posts.update_one({"id": pending_id, "status": "publishing"}, {"$set": {"status": "pending"}})

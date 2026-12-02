@@ -720,12 +720,13 @@
     }
     .modal-box h3 { font-size: 17px; font-weight: 700; margin-bottom: 18px; }
     .modal-box label { font-size: 13px; font-weight: 600; color: #444; display: block; margin-bottom: 6px; }
-    .modal-box input[type=datetime-local] {
-      width: 100%; padding: 10px 13px; border: 1.5px solid #d3d8e0;
+    .modal-box input[type=datetime-local], .modal-box select {
+      width: 100%; padding: 10px 13px; border: 1.5px solid #d3d8e0; background: #fff; color: inherit;
       border-radius: 8px; font-size: 14px; font-family: inherit; outline: none;
     }
-    .modal-box input:focus { border-color: #24365e; }
+    .modal-box input:focus, .modal-box select:focus { border-color: #24365e; }
     .modal-hint { font-size: 12px; color: #aaa; margin-top: 6px; margin-bottom: 20px; }
+    #keep-note { color: #6b7280; font-size: 12.5px; line-height: 1.5; }
     .modal-footer { display: flex; gap: 10px; justify-content: flex-end; }
     .modal-cancel { background: none; border: 1.5px solid #d3d8e0; border-radius: 8px; padding: 9px 18px; font-size: 13px; font-weight: 600; cursor: pointer; color: #555; }
     .modal-confirm { background: #24365e; color: #fff; border: none; border-radius: 8px; padding: 9px 18px; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -1144,6 +1145,7 @@
         .card-body.li-clamp::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1.7em;background:linear-gradient(to bottom, rgba(255,253,248,0), #ffffff);pointer-events:none;}
         .li-see-more{background:none;border:none;color:#6d7482;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;padding:2px 20px 0;text-align:left;align-self:flex-start;}
         .li-see-more:hover{color:#24365e;}
+        .tag-hint{font-size:12.5px;color:#0a66c2;padding:6px 20px 0;line-height:1.45;}
         /* The pencil carries it on its own — the sentence that used to sit here
            explained an affordance the cursor and tooltip already show. */
         .li-edit-hint{font-size:12.5px;color:#8a919e;padding:6px 20px 0;cursor:default;line-height:1.5;}
@@ -1361,7 +1363,7 @@
             <div class="card-actions">
               <button class="action-btn" onclick="copyContent('linkedin-content', this)">Copy</button>
               <button class="action-btn wa-btn" id="wa-btn" onclick="shareWhatsApp(this)" title="Send this post on WhatsApp">WhatsApp</button>
-              <button class="action-btn" onclick="openSchedule()">Schedule</button>
+              <button class="action-btn" onclick="openKeep('post')" title="Keep it for one of your next posting days">Save for later</button>
               <button class="action-btn primary" id="post-now-btn" onclick="postToLinkedIn()">Post now</button>
             </div>
           </div>
@@ -1375,6 +1377,7 @@
           </div>
           <div class="card-body" id="linkedin-content" contenteditable="true" spellcheck="true" title="Click to edit the post text directly"></div>
           <button type="button" class="li-see-more" id="li-see-more" style="display:none;" onclick="toggleFold()" title="Only these first lines show in the feed before someone taps">…see more</button>
+          <div class="tag-hint" id="tag-hint" hidden></div>
           <!-- After the fold control, not before it: sitting between the clamped text
                and "see more" put an unindented grey line inside the fade, which read
                as a rendering fault. Shares the card's 20px gutter now. -->
@@ -1458,6 +1461,7 @@
             <button class="action-btn" onclick="viewCarouselSlides()" title="Open the rendered slides">◫ View slides</button>
             <button class="action-btn" onclick="downloadCarousel()">⬇ Download PDF</button>
             <button class="action-btn wa-btn" id="wa-btn-carousel" onclick="shareCarouselWhatsApp(this)" title="Send this carousel on WhatsApp">WhatsApp</button>
+            <button class="action-btn" onclick="openKeep('carousel')" title="Keep it for one of your next posting days">Save for later</button>
             <button class="action-btn primary" id="post-carousel-btn" onclick="postCarousel()">Post to LinkedIn</button>
           </div>
         </div>
@@ -1521,21 +1525,21 @@
     </div>
   </div>
 
-  <!-- Schedule modal -->
+  <!-- Save for later (2 Dec 2026): keep a post for one of the profile's next posting days -->
   <div class="modal-backdrop" id="schedule-modal" style="display:none;" onclick="closeScheduleIfBg(event)">
     <div class="modal-box">
-      <h3>Schedule LinkedIn Post</h3>
-      <label>Post at:</label>
-      <input type="datetime-local" id="schedule-time" />
-      <p class="modal-hint">Pick a time at least 1 minute from now.</p>
+      <h3>Save it for a later day</h3>
+      <label for="keep-day">Post it on</label>
+      <select id="keep-day"></select>
+      <p class="modal-hint" id="keep-note">Your posting days in the next four weeks, one post a day.</p>
       <div class="modal-footer">
         <button class="modal-cancel" onclick="closeSchedule()">Cancel</button>
-        <button class="modal-confirm" id="confirm-schedule-btn" onclick="confirmSchedule()">Confirm</button>
+        <button class="modal-confirm" id="confirm-keep-btn" onclick="confirmKeep()">Keep it</button>
       </div>
     </div>
   </div>
 
-  <script src="/static/app.js?v=47"></script>
+  <script src="/static/app.js?v=48"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

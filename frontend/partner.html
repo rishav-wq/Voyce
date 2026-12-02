@@ -81,6 +81,16 @@
     .x { border: none; background: none; font-size: 22px; line-height: 1; cursor: pointer; color: var(--soft); padding: 4px 8px; border-radius: 8px; }
     label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 5px; }
     input, textarea { width: 100%; border: 1px solid #d3d8e0; border-radius: 10px; padding: 10px 12px; font: 14px Inter, sans-serif; color: var(--ink); }
+    /* the team's tag list (2 Dec 2026) */
+    .tags { list-style: none; margin: 0; padding: 0; }
+    .tags li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #eef0f3; flex-wrap: wrap; font-size: 14px; }
+    .tags li b { color: #0a66c2; }
+    .tags li span { flex: 1; min-width: 150px; color: var(--faint, #6b7280); font-size: 13px; }
+    .tags li span a { color: inherit; }
+    .tag-add { border: 1px solid #e4e7ec; border-radius: 10px; padding: 10px 14px; margin-top: 10px; }
+    .tag-add summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+    .tag-add select { appearance: auto; width: 100%; border: 1px solid #d3d8e0; border-radius: 10px; padding: 10px 12px; font: 14px Inter, sans-serif; background: #fff; }
+    .tag-help { font-size: 12.5px; color: var(--faint, #6b7280); margin: 10px 0; line-height: 1.5; }
     textarea { min-height: 130px; resize: vertical; }
     .hint { color: var(--soft); font-size: 12.5px; margin: 4px 0 0; }
     .hint.count { text-align: right; }
@@ -283,16 +293,62 @@
                      : `<div class="empty">No clients yet. Invite your first client to give them a seat.</div>`}
             </div>
             ${invites ? `<div class="card"><h2>Invites not used yet <small>${openInvites} open</small></h2>${invites}</div>` : ""}
+            <div class="card" id="team-tags"><h2>Accounts your clients tag</h2>
+              <div style="padding:12px 18px 16px;"><p class="note" style="margin:0 0 10px;">Every client's posts can tag these. When a post names one, it is written as @ (like @AWS) and goes out as a real LinkedIn tag.</p>
+              <div id="tags-body"><div class="empty">Loading…</div></div></div></div>
           </div>
           <div class="card"><h2>Activity</h2><ul class="feed" id="feed"><li class="empty">Loading…</li></ul></div>
         </div>`;
       loadFeed();
+      loadTeamTags();
+    }
+    // ── the team's tag list (tags.py, 2 Dec 2026) ──
+    let _tags = null;
+    async function loadTeamTags() {
+      try { _tags = await api("/partner/api/tags"); renderTeamTags(); }
+      catch (e) { $("tags-body").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
+    function renderTeamTags() {
+      const d = _tags, taken = new Set(d.items.map(t => t.urn)), people = d.people.filter(p => !taken.has(p.urn));
+      const rows = d.items.map(t => `<li><b>@${esc(t.handle)}</b><span>${t.name !== t.handle ? esc(t.name) + " · " : ""}${t.kind === "person" ? "person" : "company"}${t.url ? ` · <a href="${esc(t.url)}" target="_blank" rel="noopener">LinkedIn ↗</a>` : ""}</span><button class="btn small" onclick="removeTeamTag('${esc(t.id)}')">Remove</button></li>`).join("");
+      $("tags-body").innerHTML = (rows ? `<ul class="tags">${rows}</ul>` : `<div class="empty">Nothing yet. Add the companies and people your clients tag most, such as AWS or your own team.</div>`) + `
+        <details class="tag-add"><summary>Add a company</summary>
+          <label for="tc-name">Its name, exactly as on its LinkedIn page</label><input id="tc-name" maxlength="100" placeholder="Amazon Web Services (AWS)">
+          <label for="tc-handle">Short name in posts (optional)</label><input id="tc-handle" maxlength="40" placeholder="AWS">
+          <label for="tc-ref">Its LinkedIn number, or a link that has it</label><input id="tc-ref" maxlength="400" placeholder="2382910">
+          <p class="tag-help">Where to find it: open the company's LinkedIn page and click its employee count ("See all … employees"). Copy the address from your browser; the number after <i>currentCompany</i> is the one.</p>
+          <button class="btn primary small" onclick="addTeamCompany()">Add company</button>
+        </details>
+        <details class="tag-add"><summary>Add a person</summary>${people.length ? `
+          <label for="tp-who">Person</label><select id="tp-who">${people.map(p => `<option value="${esc(p.urn)}">${esc(p.name)}</option>`).join("")}</select>
+          <label for="tp-handle">Short name in posts (optional)</label><input id="tp-handle" maxlength="40" placeholder="their first name">
+          <p class="tag-help">Only people who have connected their LinkedIn here are listed: LinkedIn shares a person's id only then.</p>
+          <button class="btn primary small" onclick="addTeamPerson()">Add person</button>`
+          : `<p class="tag-help">LinkedIn lets us tag a person only once they have connected their LinkedIn here. No one has yet.</p>`}
+        </details>`;
+    }
+    async function _saveTeamTags(items) {
+      const d = await api("/partner/api/tags", { method: "PUT", body: JSON.stringify({ items }) });
+      _tags.items = d.items; renderTeamTags();
+    }
+    async function addTeamCompany() {
+      const v = id => ($(id).value || "").trim();
+      try { await _saveTeamTags([..._tags.items, { kind: "company", name: v("tc-name"), handle: v("tc-handle"), ref: v("tc-ref") }]); toast("Added. Your clients' posts can tag it now."); }
+      catch (e) { toast(e.message); }
+    }
+    async function addTeamPerson() {
+      try { await _saveTeamTags([..._tags.items, { kind: "person", urn: $("tp-who").value, handle: ($("tp-handle").value || "").trim() }]); toast("Added. Your clients' posts can tag them now."); }
+      catch (e) { toast(e.message); }
+    }
+    async function removeTeamTag(id) {
+      try { await _saveTeamTags(_tags.items.filter(t => t.id !== id)); } catch (e) { toast(e.message); }
     }
     const KIND = { posted: "posted", approved: "approved a draft", skipped: "skipped a draft", joined: "joined",
-                   removed: "was removed", reminded: "was reminded", setup_edited: "had their setup changed", invited: "was invited" };
+                   removed: "was removed", reminded: "was reminded", setup_edited: "had their setup changed", invited: "was invited",
+                   kept: "kept a post for later" };
     function feedItem(a, withName) {
       const who = a.kind === "invited" ? a.detail : (a.name || "A client");
-      const quote = a.kind === "posted" && a.detail ? `: <span class="quote">${esc(a.detail.slice(0, 90))}${a.detail.length > 90 ? "…" : ""}</span>` : "";
+      const quote = (a.kind === "posted" || a.kind === "kept") && a.detail ? `: <span class="quote">${esc(a.detail.slice(0, 90))}${a.detail.length > 90 ? "…" : ""}</span>` : "";
       const by = a.by ? ` <small style="color:var(--faint)">by ${esc(a.by)}</small>` : "";
       return `<li><time>${when(a.at)}</time><span>${withName ? `<b>${esc(who)}</b> ` : ""}${esc(KIND[a.kind] || a.kind)}${quote}${by}</span></li>`;
     }

@@ -206,6 +206,7 @@ async function startApp() {
   }
   checkLinkedInStatus();
   loadQueue();
+  _loadTagList();
   _everGenerated = (((user || {}).gen_info || {}).used || 0) > 0;
   updateProgress();
   loadWaiting();
@@ -773,8 +774,35 @@ function _resetPostButton() {
   if (btn) { btn.disabled = false; btn.textContent = "Post now"; }
 }
 
+// The accounts this account tags (tags.py, 2 Dec 2026): under the preview, which "@…" will go out as real tags.
+let _tagList = null;
+async function _loadTagList() {
+  try {
+    const r = await fetch("/tags", { headers: { "x-token": getToken() } });
+    if (!r.ok) return;
+    const d = await r.json();
+    _tagList = [...(d.mine || []), ...(d.team || [])];
+    _showTagHint();
+  } catch (_) {}
+}
+function _showTagHint() {
+  const el = document.getElementById("tag-hint");
+  if (!el) return;
+  const text = _postText() || "", found = [], seen = new Set();
+  for (const t of _tagList || []) {
+    for (const a of [t.handle, t.name]) {
+      if (!a || seen.has(t.urn)) continue;
+      const re = new RegExp("@" + a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])", "i");
+      if (re.test(text)) { seen.add(t.urn); found.push(t.name); }
+    }
+  }
+  el.hidden = !found.length;
+  el.textContent = found.length ? "Tagged on LinkedIn: " + found.join(", ") : "";
+}
+
 function saveDraft() {
   _syncDraft();
+  _showTagHint();
   const post = _postText();
   if (!post) { localStorage.removeItem(_DRAFT_KEY); return; }
   try {
@@ -1374,13 +1402,77 @@ async function postToLinkedIn() {
   }
 }
 
-// ── Schedule ──────────────────────────────────────────────────────────────────
-function openSchedule() {
-  if (!_ensurePostingConnected(openSchedule)) return;
-  if (!document.getElementById("linkedin-content").textContent) { toast("Generate content first.", "warn"); return; }
-  const d = new Date(Date.now() + 5 * 60 * 1000);
-  document.getElementById("schedule-time").value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+// ── Save for later (2 Dec 2026): keep the post for one of the profile's next posting days ──────────────────
+// It waits in Today with "Post it now instead" and Skip, and goes out at the profile's usual time that day.
+// (Replaced "Schedule": an exact time, text only, which nobody had used.)
+let _keepKind = "post";
+function _keepText() {
+  return _keepKind === "carousel" ? (document.getElementById("carousel-post-text").textContent || "").trim() : _postText();
+}
+function _keepProfileId() {
+  return _keepKind === "carousel" ? (_carouselProfileId || getActiveProfileId()) : getActiveProfileId();
+}
+async function openKeep(kind) {
+  _keepKind = kind === "carousel" ? "carousel" : "post";
+  if (!_ensurePostingConnected(() => openKeep(kind))) return;
+  if (!_keepText()) { toast("Write the post first.", "warn"); return; }
+  if (_keepKind === "carousel" && !_carouselPdfBase64) { toast("Make the carousel first.", "warn"); return; }
+  await _refreshToken();
+  const sel = document.getElementById("keep-day"), btn = document.getElementById("confirm-keep-btn");
+  const note = document.getElementById("keep-note");
+  sel.replaceChildren(_el("option", "", "Loading your posting days…"));
+  sel.disabled = true; btn.disabled = true;
+  note.textContent = "Your posting days in the next four weeks, one post a day.";
   document.getElementById("schedule-modal").style.display = "flex";
+  try {
+    const res = await fetch(`/hold-days?profile_id=${encodeURIComponent(_keepProfileId() || "")}`, { headers: { "x-token": getToken() } });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Couldn't load your posting days.");
+    sel.replaceChildren();
+    (data.days || []).forEach(d => { const o = _el("option", "", d.label); o.value = d.date; sel.appendChild(o); });
+    if (!sel.options.length) {
+      sel.appendChild(_el("option", "", "No free posting day"));
+      note.textContent = "Every posting day in the next four weeks already has a post. Post this one now, or skip one in Today.";
+      return;
+    }
+    sel.disabled = false; btn.disabled = false;
+    note.textContent = `It posts on that day at your usual time, ${data.post_time}. Until then it waits in Today, where you can post it sooner or skip it.`;
+  } catch (err) {
+    closeSchedule();
+    toast(err.message, "error");
+  }
+}
+
+async function confirmKeep() {
+  const day = document.getElementById("keep-day").value;
+  const btn = document.getElementById("confirm-keep-btn");
+  if (!day) return;
+  btn.disabled = true; btn.textContent = "Keeping…";
+  try {
+    const fd = new FormData();
+    fd.append("publish_on", day);
+    fd.append("text", _keepText());
+    fd.append("profile_id", _keepProfileId() || "");
+    if (_keepKind === "carousel") {
+      fd.append("kind", "carousel");
+      const pdf = Uint8Array.from(atob(_carouselPdfBase64), c => c.charCodeAt(0));
+      fd.append("file", new Blob([pdf], { type: "application/pdf" }), "carousel.pdf");
+      try { (await _carouselSlides()).slice(0, 20).forEach((b, i) => fd.append("slides", b, `slide-${i + 1}.jpg`)); } catch (_) {}
+    } else if (_attachB64) {
+      fd.append("kind", "image");
+      const bytes = Uint8Array.from(atob(_attachB64), c => c.charCodeAt(0));
+      fd.append("file", new Blob([bytes], { type: _attachMime }), "post-image." + _attachExt());
+    }
+    const res = await fetch("/pending/keep", { method: "POST", headers: { "x-token": getToken() }, body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Couldn't keep it. Try again.");
+    closeSchedule();
+    toast(`Kept for ${data.label}. It posts that day at ${data.post_time}, and waits in Today until then.`, "success");
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Keep it";
+  }
 }
 
 function closeSchedule() {
@@ -1389,37 +1481,6 @@ function closeSchedule() {
 
 function closeScheduleIfBg(e) {
   if (e.target === document.getElementById("schedule-modal")) closeSchedule();
-}
-
-async function confirmSchedule() {
-  const val = document.getElementById("schedule-time").value;
-  if (!val) { toast("Pick a time first.", "warn"); return; }
-  await _refreshToken();
-
-  const btn = document.getElementById("confirm-schedule-btn");
-  btn.disabled = true; btn.textContent = "Scheduling…";
-
-  try {
-    const res = await fetch("/schedule/linkedin", {
-      method: "POST",
-      headers: authHeaders(),
-      body: JSON.stringify({
-        text: _postText(),
-        schedule_time: new Date(val).toISOString(),
-        profile_id: getActiveProfileId()
-      })
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Failed to schedule.");
-    closeSchedule();
-    await loadQueue();
-    document.getElementById("queue-section").scrollIntoView({ behavior: "smooth" });
-    toast("Post scheduled!", "success");
-  } catch (err) {
-    toast(err.message, "error");
-  } finally {
-    btn.disabled = false; btn.textContent = "Confirm";
-  }
 }
 
 // ── Queue ─────────────────────────────────────────────────────────────────────
