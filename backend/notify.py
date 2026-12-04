@@ -55,6 +55,23 @@ def _user_email(user_id: str) -> str:
         return ""
 
 
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def also_emails(company: dict | None) -> list[str]:
+    """The profile's extra addresses for its draft emails (also_email, set by hand; 4 Dec 2026: Sujata's drafts go
+    to her and to Rajat, who approves for her). Cleaned, at most three, never the account's own address."""
+    raw = (company or {}).get("also_email") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    out = []
+    for a in raw if isinstance(raw, list) else []:
+        a = str(a).strip().lower()
+        if _EMAIL.match(a) and a not in out:
+            out.append(a)
+    return out[:3]
+
+
 def _layout(heading: str, paragraphs: list[str], button: tuple[str, str] | None = None,
             quote: str = "", footer: str = "", partner: dict | None = None,
             image: tuple[str, str, str] | None = None, after: list[str] | None = None) -> str:
@@ -124,9 +141,10 @@ def app_url(partner: dict | None = None) -> str:
 
 def send(user_id: str, key: str, kind: str, subject: str, text: str, html_body: str,
          to: str = "", partner: dict | None = None, reply_to: str = "", sender: str = "",
-         headers: dict | None = None) -> bool:
+         headers: dict | None = None, cc: list[str] | None = None) -> bool:
     """Send once per key. Returns True only when an email actually went out. A partner's client gets it from
-    the partner (its sender and reply-to); to sends to an address that has no account yet (an invite)."""
+    the partner (its sender and reply-to); to sends to an address that has no account yet (an invite); cc sends
+    the same email to more addresses (a profile's also_email), each as a recipient."""
     try:
         api_key = os.getenv("RESEND_API_KEY", "").strip()
         if not api_key:
@@ -135,12 +153,13 @@ def send(user_id: str, key: str, kind: str, subject: str, text: str, html_body: 
         to = to or _user_email(user_id)
         if not to or _already_sent(key):
             return False
+        recipients = [to] + [a for a in (cc or []) if a and a.lower() != to.lower()]
         partner = partner or (_partner_of(user_id) if user_id else None)
         if partner:
             subject, text, html_body = _in_partner_name(partner, subject, text, html_body)
         sender = partners.sender(partner) if partner else (sender or _FROM)
         reply_to = reply_to or (partner["support_email"] if partner else _REPLY_TO)
-        email = {"from": sender, "to": [to], "reply_to": reply_to, "subject": subject, "text": text, "html": html_body}
+        email = {"from": sender, "to": recipients, "reply_to": reply_to, "subject": subject, "text": text, "html": html_body}
         if headers:
             email["headers"] = headers
         r = requests.post(_API_URL, timeout=15, headers={"Authorization": f"Bearer {api_key}"}, json=email)
@@ -296,7 +315,8 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     body = _layout("Ready for your OK" if not held_reason else "Held for your review",
                    paras, button=("Open today's draft" if in_partner else "Review and approve", url),
                    quote=preview, footer=expiry, partner=partner, image=image, after=after)
-    return send(company.get("user_id", ""), f"ready:{pending_id}", "post_ready", subject, text, body)
+    return send(company.get("user_id", ""), f"ready:{pending_id}", "post_ready", subject, text, body,
+                cc=also_emails(company))
 
 
 REMIND_AFTER_HOURS = (10, 22)   # one nudge in this window, before tomorrow's post replaces it at about 24
@@ -319,7 +339,8 @@ def approval_reminders() -> int:
         return 0
     for p in items:
         name = p.get("company_name") or "your profile"
-        daily = bool((db.companies.find_one({"id": p.get("company_id", "")}, {"_id": 0, "active": 1}) or {}).get("active"))
+        co = db.companies.find_one({"id": p.get("company_id", "")}, {"_id": 0, "active": 1, "also_email": 1}) or {}
+        daily = bool(co.get("active"))
         left = timedelta(hours=24 if daily else PENDING_TTL_HOURS) - (now - datetime.fromisoformat(p["created_at"]))
         hours = max(1, int(left.total_seconds() // 3600))
         preview = (p.get("post_text") or "").strip()
@@ -347,7 +368,7 @@ def approval_reminders() -> int:
         body = _layout("Still waiting for your OK", [intro],
                        button=("Open today's draft" if partner else "Review and approve", url), quote=preview,
                        footer="This is the only reminder for this post.", partner=partner)
-        if send(p.get("user_id", ""), f"remind:{p['id']}", "approval_reminder", subject, text, body):
+        if send(p.get("user_id", ""), f"remind:{p['id']}", "approval_reminder", subject, text, body, cc=also_emails(co)):
             sent += 1
     return sent
 
