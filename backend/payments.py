@@ -18,6 +18,12 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
 PRO_PRICE_AMOUNT   = int(os.getenv("PRO_PRICE_AMOUNT", "469900"))
 PRO_PRICE_CURRENCY = os.getenv("PRO_PRICE_CURRENCY", "INR")
 PRO_DURATION_DAYS  = int(os.getenv("PRO_DURATION_DAYS", "31"))
+# The yearly plan (5 Dec 2026, GTM audit): ten months' price for twelve, paid once. Not autopay: UPI Autopay and
+# card mandates run silently only up to ₹15,000 a payment (RBI e-mandate framework), so a year is a one-time
+# Razorpay order that activates Pro for ANNUAL_DURATION_DAYS, with the usual reminder before it ends.
+PRO_ANNUAL_AMOUNT     = int(os.getenv("PRO_ANNUAL_AMOUNT", "4699000"))      # ₹46,990 ≈ $490
+PRO_ANNUAL_AMOUNT_IN  = int(os.getenv("PRO_ANNUAL_AMOUNT_IN", "2999000"))   # ₹29,990
+ANNUAL_DURATION_DAYS  = int(os.getenv("ANNUAL_DURATION_DAYS", "365"))
 
 # Location-based pricing. ₹4,699 is right for the $49 international buyer and
 # too much for India, so visitors in India pay a founding India price. Their pass
@@ -26,6 +32,7 @@ PRO_DURATION_DAYS  = int(os.getenv("PRO_DURATION_DAYS", "31"))
 PRO_PRICE_AMOUNT_IN      = int(os.getenv("PRO_PRICE_AMOUNT_IN", "299900"))   # ₹2,999 (was ₹1,999 until 16 Nov 2026)
 REGION_IN, REGION_INTL   = "IN", "INTL"
 INDIA_AUTOPILOT_PROFILES = 1
+PRO_AUTOPILOT_PROFILES   = 1   # every Pro since 5 Dec 2026: one profile on morning drafts, three in all for writing
 # Each India pass also includes a fixed number of generations (daily posting
 # uses ~30 of them); the international pass is unlimited.
 INDIA_PASS_GENERATIONS   = int(os.getenv("INDIA_PASS_GENERATIONS", "60"))
@@ -66,11 +73,17 @@ def price_for(region: str, user: dict | None = None) -> int:
     return PRO_PRICE_AMOUNT_IN if region == REGION_IN else PRO_PRICE_AMOUNT
 
 
+def annual_price_for(region: str) -> int:
+    return PRO_ANNUAL_AMOUNT_IN if region == REGION_IN else PRO_ANNUAL_AMOUNT
+
+
 def get_config(region: str = REGION_INTL, user: dict | None = None) -> dict:
     return {
         "configured": is_configured(),
         "key_id": RAZORPAY_KEY_ID,
         "amount": price_for(region, user),
+        "annual_amount": annual_price_for(region),
+        "annual_days": ANNUAL_DURATION_DAYS,
         "currency": PRO_PRICE_CURRENCY,
         "region": region,
         "autopilot_profiles": INDIA_AUTOPILOT_PROFILES if region == REGION_IN else None,
@@ -81,19 +94,23 @@ def get_config(region: str = REGION_INTL, user: dict | None = None) -> dict:
     }
 
 
-def create_order(user_id: str, email: str, region: str = REGION_INTL) -> dict:
+def create_order(user_id: str, email: str, region: str = REGION_INTL, term: str = "monthly") -> dict:
     """Create a Razorpay order and record it so /payments/verify can
     confirm the order belongs to the paying user. The amount is set here, from
-    the region the server worked out — never taken from the browser."""
+    the region the server worked out — never taken from the browser. term: "monthly" (one month, the old pass) or
+    "annual" (a year, one payment)."""
+    term = "annual" if term == "annual" else "monthly"
     user = db.users.find_one({"id": user_id}, {"_id": 0, "price_in": 1})
+    amount = annual_price_for(region) if term == "annual" else price_for(region, user)
     resp = httpx.post(
         f"{_API_BASE}/orders",
         auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET),
         json={
-            "amount": price_for(region, user),
+            "amount": amount,
             "currency": PRO_PRICE_CURRENCY,
             "receipt": f"voyce_pro_{user_id[:24]}",
-            "notes": {"user_id": user_id, "email": email, "product": "voyce_pro", "region": region},
+            "notes": {"user_id": user_id, "email": email, "product": "voyce_pro_annual" if term == "annual" else "voyce_pro",
+                      "region": region, "term": term},
         },
         timeout=15,
     )
@@ -106,6 +123,7 @@ def create_order(user_id: str, email: str, region: str = REGION_INTL) -> dict:
         "amount":     order["amount"],
         "currency":   order["currency"],
         "region":     region,
+        "term":       term,
         "status":     "created",
         "created_at": datetime.now().isoformat(),
     })
@@ -179,7 +197,8 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
             start = max(start, datetime.fromisoformat(user["plan_expires_at"]))
         except (TypeError, ValueError):
             pass
-    expires_at = (start + timedelta(days=PRO_DURATION_DAYS)).isoformat()
+    term = (record or {}).get("term") or "monthly"
+    expires_at = (start + timedelta(days=ANNUAL_DURATION_DAYS if term == "annual" else PRO_DURATION_DAYS)).isoformat()
     db.payments.update_one(
         {"order_id": order_id},
         {"$set": {
@@ -192,7 +211,8 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
     # The plan follows the latest purchase: an India pass includes one profile on
     # daily posting. Orders from before regional pricing count as international.
     region = (record or {}).get("region", REGION_INTL)
-    fields = {"plan": "pro", "plan_expires_at": expires_at, "plan_region": region}
+    fields = {"plan": "pro", "plan_expires_at": expires_at, "plan_region": region, "pass_term": term,
+              "pass_started_at": start.isoformat()}
     # A month bought by hand carries over what the last one hadn't used, like the days do. An autopay
     # renewal starts the month fresh instead: carried forever, allowances would pile up month on month.
     carry_ok = still_active and source != "autopay"

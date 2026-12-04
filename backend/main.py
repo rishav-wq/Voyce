@@ -1583,14 +1583,20 @@ def payments_config(request: Request, x_token: str = Header(None)):
     return payments.get_config(_pricing_region(request), user)
 
 
+class OrderRequest(BaseModel):
+    term: str = "monthly"   # "annual": a year of Pro in one payment (5 Dec 2026)
+
+
 @app.post("/payments/create-order")
-def payments_create_order(request: Request, x_token: str = Header(None)):
+def payments_create_order(request: Request, body: OrderRequest | None = None, x_token: str = Header(None)):
     user = _require_user(x_token)
     if not payments.is_configured():
         raise HTTPException(status_code=503, detail="Payments are not configured")
+    term = (body.term if body else "monthly")
     try:
-        order = payments.create_order(user["id"], user.get("email", ""), _pricing_region(request))
-        analytics.capture(user["id"], "checkout_started", {"region": order.get("region") or _pricing_region(request)})
+        order = payments.create_order(user["id"], user.get("email", ""), _pricing_region(request), term=term)
+        analytics.capture(user["id"], "checkout_started", {"region": order.get("region") or _pricing_region(request),
+                                                           "term": term})
         meta_ads.checkout(user["id"], order)
     except Exception:
         logging.exception("Razorpay order creation failed")
@@ -2950,14 +2956,15 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
                     f"PLAN_LIMIT:The free plan sends morning drafts for one profile. Turn them off on "
                     f"\"{others[0].get('name', 'your other profile')}\" first, or see Pro for up to 3."))
             free_drafts = True
-        # The India pass covers one profile on daily posting (see payments.py).
-        if info.get("plan_region") == payments.REGION_IN:
+        # Every Pro covers one profile on morning drafts (5 Dec 2026; India since 16 Nov): AI cost grows with
+        # daily profiles. Writing by hand works with every profile. Admins and partner seats are not capped here.
+        if info.get("plan") == "pro":
             others = [c for c in list_companies(user["id"]) if c.get("active") and c.get("id") != company_id]
-            if len(others) >= payments.INDIA_AUTOPILOT_PROFILES:
+            if len(others) >= payments.PRO_AUTOPILOT_PROFILES:
                 raise HTTPException(status_code=403, detail=(
-                    f"PLAN_LIMIT:Your India plan includes {payments.INDIA_AUTOPILOT_PROFILES} profile on daily "
-                    f"posting. Turn off daily posting on \"{others[0].get('name', 'your other profile')}\" first — "
-                    "you can still write with every profile manually."))
+                    f"PLAN_LIMIT:Pro includes {payments.PRO_AUTOPILOT_PROFILES} profile on morning drafts. Turn them "
+                    f"off on \"{others[0].get('name', 'your other profile')}\" first; you can still write with every "
+                    "profile by hand. Need drafts for more profiles? Email hello@voyce.co.in."))
         # Arming chooses the review mode in the same step. Without an explicit
         # choice it asks before every post; publishing unreviewed needs consent.
         approval = True if request.approval_mode is None else request.approval_mode

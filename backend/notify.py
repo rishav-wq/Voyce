@@ -594,9 +594,9 @@ def sweep_expiries():
                         when = "tomorrow" if tag == "1" else f"on {pexp.strftime('%b')} {pexp.day}"
                         intro = (f"Your Voyce Pro ends {when}. Autopay is off, so autopilot stops then unless "
                                  "you restart Pro. Restarting early adds to the days you have left." if ap else
-                                 f"Your Voyce Pro pass ends {when}. Passes never auto-charge, so autopilot "
+                                 f"Your Voyce Pro ends {when}. It doesn't renew by itself, so autopilot "
                                  "stops then unless you renew. Renewing early adds to the days you have left.")
-                        what, act = ("Pro", "Restart Pro") if ap else ("Pro pass", "Renew Pro")
+                        what, act = ("Pro", "Restart Pro") if ap else ("Pro", "Renew Pro")
                         send(uid, f"pro_exp{tag}:{uid}:{pexp.date().isoformat()}", f"pro_expiring_{tag}",
                              f"Your Voyce {what} ends {when}",
                              f"{intro}\n\n{act}: {_QUEUE_URL}",

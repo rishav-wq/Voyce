@@ -193,6 +193,25 @@ def get_gen_info(user_id: str) -> dict:
     used  = user.get("gens_used", 0)
     limit = 5 if plan == "free" else -1
     region = user.get("plan_region", "INTL")
+    if plan == "pro" and region == "IN" and user.get("pass_term") == "annual":
+        # a yearly India plan is twelve monthly allowances, not one big one (5 Dec 2026): at the first read in each
+        # month of the plan, the counters restart from the account's totals, the way a partner seat refills
+        from payments import INDIA_PASS_GENERATIONS, INDIA_PASS_AI_PICTURES
+        try:
+            began = datetime.fromisoformat(user.get("pass_started_at") or "")
+            months = (datetime.now().year - began.year) * 12 + datetime.now().month - began.month
+            if datetime.now().day < began.day:
+                months -= 1
+            period = f"{user.get('pass_started_at', '')[:10]}+{max(0, months)}"
+        except ValueError:
+            period = ""
+        if period and user.get("pass_period") != period:
+            pics_now = int(user.get("ai_pics_used", 0) or 0)
+            db.users.update_one({"id": user_id, "pass_period": {"$ne": period}},
+                                {"$set": {"pass_period": period, "pass_gens_start": used, "pass_ai_start": pics_now,
+                                          "pass_gens_allowance": INDIA_PASS_GENERATIONS, "pass_ai_allowance": INDIA_PASS_AI_PICTURES}})
+            user = {**user, "pass_period": period, "pass_gens_start": used, "pass_ai_start": pics_now,
+                    "pass_gens_allowance": INDIA_PASS_GENERATIONS, "pass_ai_allowance": INDIA_PASS_AI_PICTURES}
     if plan == "pro" and region == "IN":
         # An India pass includes a fixed number of generations, counted from the
         # moment it was bought (see payments.activate_pro).

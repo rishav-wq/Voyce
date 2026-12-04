@@ -12,7 +12,7 @@
 - **Post ideas each morning**: up to three ideas based on this week's news and your own career, ready when you open Voyce.
 - **Formats**: text posts, carousels (swipeable PDF slides), AI pictures that illustrate a post's idea, your own work photos when a post names that work, and quote, list and statement image cards.
 - **Write from anything**: an idea or rough notes, a link to an article, or a YouTube video.
-- **Several profiles**: up to 3 profiles per account, each with its own voice and schedule, each able to post to its own LinkedIn account (for example a client who connects their LinkedIn through an invite link).
+- **Several profiles**: up to 3 profiles per account, each with its own voice and schedule, each able to post to its own LinkedIn account (for example a client who connects their LinkedIn through an invite link). On Pro, one profile at a time gets the morning drafts; every profile can be written with by hand.
 
 ## What Voyce does not do
 
@@ -25,7 +25,8 @@
 
 - **Free**: 5 tries, no credit card, and they don't expire: your first post, then three morning drafts emailed to you on the days you choose, plus one spare. Each post, carousel, image card, preview or list of ideas uses one; one of them can be an AI picture. Approve each draft by email and post it yourself, or connect LinkedIn and it posts in a tap.
 - **Pro (India)**: ₹2,999 a month by UPI Autopay or card. It renews monthly until you cancel; turn autopay off in Settings any time and you won't be charged again. 60 posts, carousels or images a month (three posts a week use about 13), 10 of which can be AI pictures, a post on your days to approve, and 3 profiles with one on daily posting.
-- **Pro (elsewhere)**: $49 a month, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel. Unlimited posts, carousels and image cards within a fair-use daily limit, 40 AI pictures a month, a post on your days to approve, and 3 profiles each on its own LinkedIn.
+- **Pro (elsewhere)**: $49 a month, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel. Unlimited posts, carousels and image cards within a fair-use daily limit, 40 AI pictures a month, a post on your days to approve, and 3 profiles each on its own LinkedIn (one on morning drafts).
+- **Yearly**: ₹29,990 a year in India, $490 a year elsewhere (charged in rupees): ten months' price for twelve, one payment rather than autopay, with a reminder before it ends. In India the monthly allowances refill each month of the year.
 
 ## Who it is for
 
