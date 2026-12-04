@@ -98,6 +98,11 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))
     if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
         raise HTTPException(status_code=409, detail="This post isn't waiting for approval any more.")
+    # Its log entry says which picture goes with it (4 Dec 2026: Maddiee swapped a work picture for his own photo and
+    # the log kept "work"); the picture variety and the weekly AI-picture count read it. The new picture's kind is
+    # unknown, so it's cleared rather than left describing the old one.
+    db.post_log.update_many({"pending_id": pend["id"]},
+                            {"$set": {"picture_format": upd.get("picture_format", ""), "picture_kind": ""}})
     return {"format": upd["format"], "slide_previews": upd.get("slide_previews", []), "post_text": text,
             "picture_format": upd.get("picture_format", "")}
 

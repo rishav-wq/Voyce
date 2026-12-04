@@ -764,6 +764,15 @@ def startup():
         id="tavily_watch",
         replace_existing=True,
     )
+    # The same catch-up every half hour (4 Dec 2026): a run killed mid-way (a redeploy, a crash) is retried once its
+    # claim is SWEEP_STALE_MINUTES old, and a saved draft whose email never went gets it, not only when the server
+    # next boots. Off the :00/:30 slots, at :25 and :55 UTC.
+    scheduler.add_job(
+        _sweep_missed_posts,
+        trigger=CronTrigger(minute="25,55", timezone="UTC"),
+        id="catchup_sweep",
+        replace_existing=True,
+    )
     # Profiles switched on by hand (a setup script for a paying customer, a repair) used to wait for the next
     # restart before their daily job existed (29 Nov 2026, Maddiee). Re-sync every half hour, off the hour and
     # half-hour so a refresh never removes a job in the minute it fires.
@@ -870,50 +879,95 @@ def _restore_scheduled_jobs():
         )
 
 
-# ── Startup catch-up for missed daily posts ────────────────────────────────────
-# Tunables: how late a missed post may still fire (no 3am posts), and how recent
-# a successful post counts as "today already covered".
-CATCHUP_MAX_LATE_HOURS = 6
-CATCHUP_RECENT_POST_HOURS = 18
+# ── Catch-up for missed daily posts: at startup and every half hour ────────────
+# 4 Dec 2026: the server went down twice in a morning and three paying customers' runs died part-way. Two had saved
+# their draft but never sent its email; the third wasn't retried at all, because the startup sweep (then the only
+# one) took the day before's unanswered draft for today's. Now the sweep runs every half hour, looks only at what
+# happened since today's slot, and finishes a saved draft instead of writing a second one.
+CATCHUP_MAX_LATE_HOURS = 6          # how late a missed post may still be written (no 3am drafts)
+CATCHUP_COVERED = ("posted", "dry_run_fired", "pending_approval", "skipped")   # since the slot: nothing to catch up
+SWEEP_STALE_MINUTES = 60            # the half-hourly sweep calls a run dead only after this long (runs take 1-3 minutes;
+                                    # at 20, a slow run still working got a second one beside it: two drafts, two emails)
 
 
-def _posted_within(log: list, company_id: str, now_naive: datetime, hours: int) -> bool:
-    """True if this company has a successful/dry-run post logged within `hours`.
-    Compares naive-to-naive against the server clock (post_log timestamps are
-    written with datetime.now()), so it's timezone-agnostic (a duration)."""
-    cutoff = now_naive - timedelta(hours=hours)
-    for e in log:
-        if e.get("company_id") != company_id:
-            continue
-        # pending_approval counts as covered: the post was generated and is waiting on
-        # the user — a redeploy/catch-up must not regenerate and supersede it.
-        if e.get("status") not in ("posted", "dry_run_fired", "pending_approval"):
-            continue
+def _covered_since(company_id: str, since_naive: datetime) -> bool:
+    """A post, a waiting draft or a deliberate skip logged at or after since_naive, on the server's clock (post_log
+    timestamps are written with datetime.now()). Unknown counts as covered: never risk a second post."""
+    try:
+        return bool(db.post_log.find_one({"company_id": company_id, "status": {"$in": list(CATCHUP_COVERED)},
+                                          "timestamp": {"$gte": since_naive.isoformat()}}, {"_id": 1}))
+    except Exception:
+        logging.exception(f"[Catch-up] could not read {company_id}'s log")
+        return True
+
+
+def _finish_saved_draft(company: dict, since_naive: datetime) -> bool:
+    """A run that saved today's draft and died before its email and its log entry (a run writes its log entry last,
+    so a waiting draft from since_naive with no entry can only be an interrupted run's; "Write now" drafts have
+    theirs): send the approval email, then write the entry and close the day's claim, as the run would have. The
+    claim stays open while the email can't be confirmed, so a later sweep tries again. True when such a draft
+    exists (so no second draft is written), False when there is none."""
+    from autonomous import claim_scheduled_run, finish_scheduled_run, _append_log, phase_for_run, _local_today
+    import notify
+    cid = company["id"]
+    pend = None
+    for p in db.pending_posts.find({"company_id": cid, "status": "pending", "created_at": {"$gte": since_naive.isoformat()}},
+                                   {"_id": 0, "asset_b64": 0, "slide_previews": 0, "extra_b64": 0}).sort("created_at", -1):
+        if not db.post_log.find_one({"pending_id": p["id"]}, {"_id": 1}):
+            pend = p
+            break
+    if not pend:
+        return False
+    key = claim_scheduled_run(company)
+    if not key:
+        return True   # another server is finishing it
+    done = False
+    try:
         try:
-            ts = datetime.fromisoformat(e.get("timestamp", ""))
+            sent = notify.post_ready(company, pend["id"], pend.get("post_type", ""), pend.get("post_text", ""),
+                                     sources=pend.get("sources") or [], held_reason=pend.get("held_reason", ""))
         except Exception:
-            continue
-        if ts.tzinfo:
-            ts = ts.astimezone().replace(tzinfo=None)
-        if ts >= cutoff:
-            return True
-    return False
+            logging.exception(f"[Catch-up] approval email for {cid}'s saved draft failed")
+            sent = False
+        done = bool(sent) or notify._already_sent(f"ready:{pend['id']}")
+        if done:
+            _append_log({"company_id": cid, "company_name": company.get("name", ""), "product_name": company.get("product_name", ""),
+                         "post_type": pend.get("post_type", ""), "status": "pending_approval", "error": "",
+                         "post_format": "carousel" if pend.get("format") == "carousel" else "text",
+                         "timestamp": pend.get("created_at") or datetime.now().isoformat(), "pending_id": pend["id"],
+                         "post_text": pend.get("post_text", ""), "job": pend.get("job", ""),
+                         "phase": phase_for_run(company, _local_today(company)), "sources": str(pend.get("sources") or []),
+                         "picture_format": pend.get("picture_format", "")})
+            logging.info(f"[Catch-up] {company.get('name')}: today's draft was saved but its run died; email sent")
+        else:
+            logging.warning(f"[Catch-up] {company.get('name')}: saved draft's email not confirmed; will try again")
+    finally:
+        if done:
+            finish_scheduled_run(key)
+    return True
 
 
-def _catch_up_missed_posts():
-    """Fire any active profile's daily post whose scheduled time passed today but
-    didn't go out. Guards: only within CATCHUP_MAX_LATE_HOURS of the slot (avoids
-    off-hours posting), and skipped if a post already went out in the last
-    CATCHUP_RECENT_POST_HOURS (avoids double-posting). run_for_company itself
-    still enforces gen limits and LinkedIn-connected, so this can't post for a
-    user who isn't set up."""
+def _sweep_missed_posts():
+    """The half-hourly catch-up (scheduler job catchup_sweep)."""
+    _catch_up_missed_posts(sweep=True)
+
+
+def _catch_up_missed_posts(sweep: bool = False):
+    """Write any active profile's daily post whose slot passed today but whose run never happened (the server was down
+    at the slot) or died part-way (killed mid-run). Runs at startup (sweep=False) and every half hour (sweep=True).
+    Guards: only on the profile's posting days and within CATCHUP_MAX_LATE_HOURS of the slot; never when today's run
+    finished (a run that failed with an error logged it and isn't retried) or is still under way; never when a post,
+    a draft or a skip was logged since the slot. The half-hourly sweep only rescues a run that started and died, after
+    SWEEP_STALE_MINUTES: a run that never started is the startup sweep's (the server was down at the slot, so it boots
+    after it), and an author who moves today's time earlier doesn't get a draft within the half hour.
+    run_for_company itself still enforces gen limits and LinkedIn-connected."""
     # post_time is a wall-clock time in each profile's own zone, matching its cron.
     from zoneinfo import ZoneInfo
-    now_naive = datetime.now()
-    log = get_post_log()
+    from autonomous import posts_on, held_by_day, CLAIM_STALE_MINUTES
     for company in list_companies():
         if not company.get("active"):
             continue
+        cid = company.get("id", "")
         try:
             hh, mm = (int(x) for x in company.get("post_time", "").split(":"))
         except Exception:
@@ -921,15 +975,30 @@ def _catch_up_missed_posts():
         try:
             now_sched = datetime.now(ZoneInfo(valid_tz(company.get("timezone", "")) or DEFAULT_TZ))
         except Exception:
-            now_sched = datetime.now()  # fallback: treat the server clock as the schedule clock
+            now_sched = datetime.now().astimezone()  # fallback: treat the server clock as the schedule clock
         scheduled = now_sched.replace(hour=hh, minute=mm, second=0, microsecond=0)
         if now_sched < scheduled:
             continue  # today's slot hasn't arrived — the normal cron will fire it
         if (now_sched - scheduled) > timedelta(hours=CATCHUP_MAX_LATE_HOURS):
             continue  # too late to post today without looking odd — leave it for tomorrow
-        if _posted_within(log, company.get("id"), now_naive, CATCHUP_RECENT_POST_HOURS):
-            continue  # already covered today
+        today = scheduled.date()
         try:
+            if not posts_on(company, today) or today.isoformat() in held_by_day(company):
+                continue
+            claim = db.run_claims.find_one({"_id": f"{cid}:{today.isoformat()}"}) or {}
+            if claim.get("finished"):
+                continue  # today's run ended
+            if sweep and not claim:
+                continue  # never started: the startup sweep's case, not the half-hourly one's
+            stale_after = SWEEP_STALE_MINUTES if sweep else CLAIM_STALE_MINUTES
+            fresh = (datetime.now() - timedelta(minutes=stale_after)).isoformat()
+            if claim and str(claim.get("started_at", "")) >= fresh:
+                continue  # under way
+            since = scheduled.astimezone().replace(tzinfo=None)   # the slot, on the server's own clock
+            if _finish_saved_draft(company, since):
+                continue  # before the log check: a saved draft whose email failed is retried
+            if _covered_since(cid, since):
+                continue
             logging.info(f"[Catch-up] Missed daily post for {company.get('name')} — firing now")
             _scheduled_run(company)
         except Exception:

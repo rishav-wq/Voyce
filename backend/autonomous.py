@@ -3215,6 +3215,12 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         "error":        (f"Posted as text: the {fell_back} failed ({result.get('media_error', '')})"
                          if fell_back else ""),
     }
+    # The picture that went out (4 Dec 2026): none when it fell back to text, else the draft's own, which a change
+    # before approval may have replaced. A draft without the field (a carousel, an old draft) leaves the log's as it is.
+    if fell_back:
+        published.update(picture_format="", picture_kind="")
+    elif "picture_format" in pend:
+        published["picture_format"] = pend.get("picture_format") or ""
     # One row per post: the "Waiting for approval" row becomes the posted one.
     # Appending a second row left the first saying "waiting" forever.
     if not db.post_log.update_one({"pending_id": pending_id},

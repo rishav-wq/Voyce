@@ -87,16 +87,44 @@ def _norm(s: str) -> str:
     return re.sub(r"[^a-z0-9 ]", "", (s or "").lower().replace("’", "'").replace("'", ""))
 
 
+# Words that name nobody: a tag word like these never matches on its own (4 Dec 2026: "Marketing Mind Millennial
+# Achievers" matched a playbook post through "influencer marketing", and a photo of a colleague holding Maddiee's award
+# went out with it; "agency", "luxury", "lifestyle" and "today" did the same in his other tags).
+_COMMON = frozenset("""award awards india indian brand brands media group marketing agency agencies luxury lifestyle today
+world global united colors colours forum maker makers festival shopping campaign campaigns digital creative excellence
+leader leaders under achievers business growth people summit annual national international communicate influencer
+influencers fashion beauty""".split())
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9'’]*")
+
+
+def _as_name(word: str, text: str, at_start_ok: bool) -> bool:
+    """Whether the post writes this (normalised) word as a name: capitalised, and, when at_start_ok is False, not
+    just because it opens a sentence or a line."""
+    for m in _TOKEN.finditer(text or ""):
+        tok = m.group(0)
+        bare = re.sub(r"['’]s$", "", tok)   # "Reporter's" names the Reporter; "Domino's" stays "dominos" too
+        if not tok[0].isupper() or word not in (_norm(tok), _norm(bare)):
+            continue
+        before = (text[:m.start()]).rstrip(" \t\"'“‘(")
+        if at_start_ok or (before and before[-1] not in ".!?:\n"):
+            return True
+    return False
+
+
 def _named(tag: str, text: str) -> bool:
-    """Whether the post names this brand or award ("Domino's" matches "Dominos"; a two-word tag matches on its
-    distinctive first word only when that word is long, so "ET Brand Disruption Awards" matches "Brand Disruption")."""
-    t, body = _norm(tag), " " + _norm(text) + " "
-    if not t:
+    """Whether the post names this brand or award: the whole tag ("ET Brand Disruption Awards"), or one distinctive
+    word of it written as a name ("Brand Disruption", "Benetton"; "Domino's" matches "Dominos"). Common words never
+    match on their own, and lowercase prose doesn't name anyone ("influencer marketing" isn't Marketing Mind)."""
+    t = _norm(tag)
+    parts = t.split()
+    if not parts:
         return False
-    if f" {t} " in body:
+    if len(parts) == 1:   # a one-word tag: written as a name; a common word only mid-sentence
+        return _as_name(t, text, at_start_ok=t not in _COMMON)
+    if f" {t} " in " " + _norm(text) + " ":
         return True
-    words = [w for w in t.split() if len(w) >= 5 and w not in ("awards", "award", "india", "brand", "media", "group")]
-    return any(f" {w} " in body for w in words)
+    words = [w for w in parts if len(w) >= 5 and w not in _COMMON]
+    return any(_as_name(w, text, at_start_ok=True) for w in words)
 
 
 def match(company: dict | None, post_text: str) -> dict | None:
