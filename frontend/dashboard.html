@@ -2217,13 +2217,8 @@
 
     async function toggleProfile(id, active) {
       let choice = null;
-      if (active && _isFreePlan()) {
-        // Say it's Pro before they set it up, not after.
-        toast("Daily posting is a Pro feature.", "warn");
-        openUpgradeModal();
-        loadProfiles();   // the switch goes back to off
-        return;
-      }
+      // Free accounts can switch on morning drafts for one profile within their tries (5 Dec 2026); the server says
+      // when they can't (PLAN_LIMIT), and that message is shown below.
       if (active && _approvalOnly()) {
         choice = "ask";   // nothing to choose: every draft waits for Approve
       } else if (active) {

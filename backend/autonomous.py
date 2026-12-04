@@ -2668,7 +2668,10 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         partner_lock = not (partners.for_company(company) or {}).get("auto_posting", True)
         # So a partner's draft is written without LinkedIn too: the client connects when they approve it, or
         # copies it and posts it themselves (4 Nov 2026 launch audit: unconnected clients got nothing)
-        if not li.is_connected(conn) and not partner_lock:
+        # and so is anyone's draft that waits for their Approve (5 Dec 2026: free accounts get morning drafts before
+        # connecting LinkedIn; the approve page offers Copy, or connecting to post from there)
+        waits_for_approval = bool(company.get("approval_mode")) and respect_approval
+        if not li.is_connected(conn) and not partner_lock and not waits_for_approval:
             raise ValueError("LinkedIn not connected for this profile")
 
         NEWS_HEAVY  = ("trend_commentary", "industry_stat", "trend_reaction", "stat_reaction")
@@ -3136,6 +3139,22 @@ def list_pending_posts(user_id: str) -> list:
         except Exception:
             p["emailed_at"] = None
     return items
+
+
+def mark_posted_by_hand(pending_id: str, user_id: str) -> dict:
+    """The person copied the draft and posted it on LinkedIn themselves (5 Dec 2026: accounts that haven't connected
+    LinkedIn, free ones first). Counts as posted for the one-a-day guard, the streak and the week; no URN."""
+    pend = db.pending_posts.find_one_and_update(
+        {"id": pending_id, "user_id": user_id, "status": "pending"},
+        {"$set": {"status": "approved", "approved_at": datetime.now().isoformat(), "posted_by_hand": True},
+         "$unset": {"asset_b64": "", "extra_b64": ""}})
+    if not pend:
+        return {"error": "not_found"}
+    db.post_log.update_many({"pending_id": pending_id, "status": {"$in": ["pending_approval", "held"]}},
+                            {"$set": {"status": "posted", "timestamp": datetime.now().isoformat(), "post_urn": "",
+                                      "posted_by_hand": True, "post_text": pend.get("post_text", "")}})
+    logger.info(f"[Approval] {pending_id} posted by hand")
+    return {"status": "posted_manually"}
 
 
 def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -> dict:

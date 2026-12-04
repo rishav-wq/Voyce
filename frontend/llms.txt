@@ -23,7 +23,7 @@
 
 ## Pricing (as of December 2026)
 
-- **Free**: 5 tries, no credit card, and they don't expire. Each post, carousel, image card, preview or list of ideas uses one; one of them can be an AI picture. You post to LinkedIn yourself.
+- **Free**: 5 tries, no credit card, and they don't expire: your first post, then three morning drafts emailed to you on the days you choose, plus one spare. Each post, carousel, image card, preview or list of ideas uses one; one of them can be an AI picture. Approve each draft by email and post it yourself, or connect LinkedIn and it posts in a tap.
 - **Pro (India)**: ₹2,999 a month by UPI Autopay or card. It renews monthly until you cancel; turn autopay off in Settings any time and you won't be charged again. 60 posts, carousels or images a month (three posts a week use about 13), 10 of which can be AI pictures, a post on your days to approve, and 3 profiles with one on daily posting.
 - **Pro (elsewhere)**: $49 a month, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel. Unlimited posts, carousels and image cards within a fair-use daily limit, 40 AI pictures a month, a post on your days to approve, and 3 profiles each on its own LinkedIn.
 

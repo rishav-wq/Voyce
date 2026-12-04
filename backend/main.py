@@ -623,6 +623,16 @@ def _scheduled_run(company: dict):
     if not posts_on(company, today):
         logging.info(f"[Cron] {cid} does not post today — skipping")
         return
+    # A free account's profile made today isn't drafted today (5 Dec 2026): its first morning draft comes on the
+    # next posting day, never within minutes of signing up. A paying customer set up today gets today's.
+    try:
+        made = datetime.fromisoformat(str(company.get("created_at", ""))[:19]).date()
+        if (made == today and not company.get("partner_id")
+                and auth_module.get_gen_info(company.get("user_id", "")).get("plan") == "free"):
+            logging.info(f"[Cron] {cid} was created today — its first draft comes on its next posting day")
+            return
+    except ValueError:
+        pass
     if today.isoformat() in held_by_day(company):
         logging.info(f"[Cron] {cid}: a held draft covers today — skipping")
         return
@@ -2923,9 +2933,24 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
     if not company or company.get("user_id") != user["id"]:
         raise HTTPException(status_code=404, detail="Not found")
     if request.active:
-        _require_pro(user, "automation")
-        # The India pass covers one profile on daily posting (see payments.py).
         info = auth_module.get_gen_info(user["id"])
+        free_drafts = False
+        if not _is_pro(user):
+            # Free morning drafts (5 Dec 2026, GTM audit: free sign-ups never saw the product). A free account turns on
+            # drafts for ONE profile, within its tries, always with approval; a partner seat stays the partner's rule.
+            if partners.for_user(user):
+                _require_pro(user, "automation")
+            if info.get("limit", -1) != -1 and info.get("used", 0) >= info["limit"]:
+                raise HTTPException(status_code=403, detail=(
+                    "PLAN_LIMIT:Your free tries are used up. Pro continues the morning drafts: ₹2,999 a month in India, "
+                    "$49 elsewhere."))
+            others = [c for c in list_companies(user["id"]) if c.get("active") and c.get("id") != company_id]
+            if others:
+                raise HTTPException(status_code=403, detail=(
+                    f"PLAN_LIMIT:The free plan sends morning drafts for one profile. Turn them off on "
+                    f"\"{others[0].get('name', 'your other profile')}\" first, or see Pro for up to 3."))
+            free_drafts = True
+        # The India pass covers one profile on daily posting (see payments.py).
         if info.get("plan_region") == payments.REGION_IN:
             others = [c for c in list_companies(user["id"]) if c.get("active") and c.get("id") != company_id]
             if len(others) >= payments.INDIA_AUTOPILOT_PROFILES:
@@ -2938,6 +2963,8 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
         approval = True if request.approval_mode is None else request.approval_mode
         if partners.for_user(user) and not partners.for_user(user)["auto_posting"]:
             approval = True   # a partner seat's daily post always waits for the client's Approve
+        if free_drafts:
+            approval = True   # free drafts are always approved by the person; automatic posting is Pro
         if not approval and not request.auto_consent:
             raise HTTPException(status_code=400, detail=_CONSENT_DETAIL)
         fields = {"approval_mode": approval}
@@ -3317,6 +3344,7 @@ def approve_page(token: str, request: Request):
                 'border:1.5px solid #d3d8e0;border-radius:8px;background:#fff;"><option value="">now</option>'
                 + "".join(f'<option value="{html_escape(d["date"])}">on {html_escape(d["label"])}</option>' for d in days)
                 + '</select> <span style="color:#6b7280;">at your usual time</span></p>')
+    by_hand = not partners.current() and not li.is_connected(li.connection_for(company, pend.get("user_id", "")))
     inner = (f'<p style="font-size:13.5px;color:#6b7280;margin:0;">{html_escape(pend.get("company_name") or "")} · '
              f'{html_escape(pend.get("post_type") or "")} · {fmt} · <b style="color:#b45309;">{when}</b></p>'
              + preview
@@ -3326,8 +3354,9 @@ def approve_page(token: str, request: Request):
                 if partners.current() else _edit_box(pend))
              + _style_box(pend, token)
              + ("" if partners.current() else _picture_box(pend, token))
-             + day_pick
+             + ("" if by_hand else day_pick)
              + (_partner_approve_actions() if partners.current() else
+                _by_hand_actions(pend, token) if by_hand else
                 f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 0;">'
                 f'{_btn("Approve & post to LinkedIn", primary=True, form_action=f"/approve/{token}", form_id="approve-form")}'
                 f'{_btn("Open in Voyce", "/setup#today")}</div>'
@@ -3456,6 +3485,37 @@ def _style_box(pend: dict, token: str) -> str:
         f'<div style="display:flex;gap:8px;flex-wrap:wrap;">{chips}</div>{ask}{back}'
         '<span class="st-busy" style="display:none;font-size:13px;color:#6b7280;margin-top:10px;">Rewriting… about 20 seconds</span>'
         '</form></details>')
+
+
+@app.post("/approve/{token}/posted-by-hand")
+def posted_by_hand_from_link(token: str, request: Request):
+    """The person copied the draft and posted it themselves (no LinkedIn connected on the profile)."""
+    from autonomous import mark_posted_by_hand
+    pend = _pending_by_token(token)
+    if not pend:
+        return _approve_shell("Link not found", "<p>This link has already been used or has expired.</p>")
+    result = mark_posted_by_hand(pend["id"], pend["user_id"])
+    if result.get("error"):
+        return _approve_shell("Already handled", "<p>This post was already approved, skipped or replaced.</p>")
+    note = _free_tries_note(pend.get("user_id", ""))
+    return _approve_shell("Posted ✓", '<p style="color:#444;line-height:1.6;">Marked as posted. Connect LinkedIn in '
+                          '<a href="/setup#profiles" style="color:#24365e;font-weight:600;">Settings</a> and the next one '
+                          'posts from the email in one tap.</p>' + note + _another_box(pend, token))
+
+
+def _free_tries_note(user_id: str) -> str:
+    """On a free account, how many tries are left and what Pro adds (5 Dec 2026)."""
+    try:
+        info = auth_module.get_gen_info(user_id)
+    except Exception:
+        return ""
+    if info.get("plan") != "free" or info.get("limit", -1) == -1:
+        return ""
+    left = max(0, int(info["limit"]) - int(info.get("used", 0)))
+    what = (f"{left} free {'try' if left == 1 else 'tries'} left." if left else "That was your last free try.")
+    return (f'<p style="font-size:13.5px;color:#3f4554;margin:14px 0 0;line-height:1.6;">{what} Pro keeps the morning '
+            'drafts coming: ₹2,999 a month in India, $49 elsewhere. <a href="/setup#upgrade" style="color:#24365e;'
+            'font-weight:600;">See Pro</a></p>')
 
 
 @app.post("/approve/{token}/style")
@@ -3603,6 +3663,32 @@ async def picture_from_link(token: str, request: Request):
         return failed(str(e.detail))
     analytics.capture(pend.get("user_id", ""), "draft_picture_changed", {"via": "email", "mode": mode})
     return RedirectResponse(f"/approve/{token}", status_code=303)
+
+
+def _by_hand_actions(pend: dict, token: str) -> str:
+    """No LinkedIn connected on this profile (5 Dec 2026: free accounts get morning drafts before connecting): copy
+    the post, download its picture, say it's posted, or connect LinkedIn to post from here next time."""
+    t = html_escape(token)
+    pic = ""
+    if pend.get("format") == "tweet_card":
+        pic = f'<a href="/approve/{t}/cover.jpg" download="voyce-post.jpg" style="color:#24365e;font-weight:600;">Download the picture</a> · '
+    elif pend.get("format") == "carousel":
+        pic = f'<a href="/approve/{t}/slides.pdf" download="voyce-carousel.pdf" style="color:#24365e;font-weight:600;">Download the slides (PDF)</a> · '
+    return (f'<div style="display:flex;gap:10px;flex-wrap:wrap;margin:20px 0 0;">'
+            f'<button type="button" onclick="vCopyPost(this)" style="font:inherit;font-weight:600;font-size:15px;color:#fff;'
+            'background:#24365e;border:0;border-radius:10px;padding:13px 20px;cursor:pointer;">Copy the post</button>'
+            f'{_btn("I posted it on LinkedIn", form_action=f"/approve/{token}/posted-by-hand", form_id="byhand-form")}</div>'
+            f'<form id="byhand-form" method="post" action="/approve/{t}/posted-by-hand"></form>'
+            f'<p style="font-size:13.5px;color:#3f4554;margin:16px 0 0;line-height:1.6;">{pic}'
+            '<a href="/setup#profiles" style="color:#24365e;font-weight:600;">Connect LinkedIn</a> and the next draft posts '
+            'from this page in one tap.</p>'
+            f'<div style="margin:14px 0 0;">{_btn("Skip this post", form_action=f"/approve/{token}/skip", form_id="skip-form")}</div>'
+            '<p style="font-size:12.5px;color:#6b7280;margin:18px 0 0;line-height:1.5;">This link is just for you: please '
+            'don\'t forward the email.</p>'
+            '<script>function vCopyPost(b){var ta=document.querySelector("textarea[name=text]");var t=ta?ta.value:'
+            '(document.querySelector(".v-post-text")||{}).textContent||"";navigator.clipboard.writeText(t).then(function(){'
+            'b.textContent="Copied ✓ Paste it into a LinkedIn post";},function(){if(ta){ta.select();document.execCommand("copy");'
+            'b.textContent="Copied ✓";}});}</script>')
 
 
 def _partner_approve_actions() -> str:
@@ -3860,7 +3946,8 @@ def approve_from_link(token: str, request: Request, text: str = Form(""), publis
     live = _btn("View it on LinkedIn", _li_post_url(result.get("post_urn", "")), primary=True) if result.get("post_urn") else ""
     note = (f'<p style="color:#b45309;line-height:1.6;">It went out as text: the {html_escape(result.get("posted_as", ""))} '
             'version failed.</p>' if result.get("posted_as") else "")
-    return _approve_shell("Posted ✓", f'<p style="color:#444;line-height:1.6;">It\'s live on LinkedIn.</p>{note}'
+    free = _free_tries_note(pend.get("user_id", ""))
+    return _approve_shell("Posted ✓", f'<p style="color:#444;line-height:1.6;">It\'s live on LinkedIn.</p>{note}{free}'
                           f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{live}{_btn("Open Voyce", "/setup")}</p>'
                           + _question_box(pend, token))
 

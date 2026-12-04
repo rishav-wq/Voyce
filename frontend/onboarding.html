@@ -615,11 +615,11 @@
           method: "POST", headers: { "Content-Type": "application/json", "x-token": getToken() },
           body: JSON.stringify({ active: true, approval_mode: true }),
         });
-        if (r.status === 402 || r.status === 403) { _armNeedsPro(a, note); return; }
+        if (r.status === 402 || r.status === 403) { let d = ""; try { d = (await r.json()).detail || ""; } catch (_) {} _armNeedsPro(a, note, d); return; }
         if (!r.ok) throw new Error("toggle failed");
         if (window.vTrack) vTrack("daily_posting_armed_onboarding");
         if (a) a.textContent = "On ✓ — your first draft comes on the next Mon, Wed or Fri";
-        if (note) note.textContent = "On Monday, Wednesday and Friday Voyce emails you one draft. Approve it, change it, or skip it. The days and the time are in Settings.";
+        if (note) note.textContent = "On Monday, Wednesday and Friday Voyce emails you one draft with the news it's based on. Approve it, change it, or skip it. Your free tries cover the first ones; the days and the time are in Settings.";
       } catch (_) {
         if (a) { a.textContent = "Email me drafts Mon, Wed and Fri"; a.style.pointerEvents = ""; }
         window.location.href = "/setup#profiles";
@@ -628,10 +628,11 @@
 
     // Free plan (audit 28 Nov): the switch is Pro, so the link becomes the way to Pro and the note says what it gets them.
     // It used to send them to Settings with no message, at the moment they were most ready.
-    function _armNeedsPro(a, note) {
+    function _armNeedsPro(a, note, detail) {
       if (window.vTrack) vTrack("daily_posting_needs_pro_onboarding");
       if (a) { a.textContent = "See Pro →"; a.href = "/setup#upgrade"; a.onclick = null; a.style.pointerEvents = ""; }
-      if (note) note.textContent = "Morning drafts come with Pro. Each day Voyce emails you one draft to approve, change or skip. The post you just made stays yours either way.";
+      const why = String(detail || "").startsWith("PLAN_LIMIT:") ? detail.slice("PLAN_LIMIT:".length) : "";
+      if (note) note.textContent = why || "Morning drafts for this profile come with Pro. Each day Voyce emails you one draft to approve, change or skip. The post you just made stays yours either way.";
     }
 
     // Skip sticks: Write and Queue would otherwise send a profile-less account back here.

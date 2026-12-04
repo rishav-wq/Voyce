@@ -195,6 +195,25 @@ def _approve_url(pending_id: str) -> str:
     return f"{APP_URL}/approve/{tok}" if tok else _QUEUE_URL
 
 
+def free_tries_line(user_id: str) -> str:
+    """For a free account: how many tries are left after this draft, with Pro named on the last two. Empty otherwise."""
+    try:
+        import auth
+        info = auth.get_gen_info(user_id)
+    except Exception:
+        return ""
+    if info.get("plan") != "free" or info.get("limit", -1) == -1:
+        return ""
+    left = max(0, int(info["limit"]) - int(info.get("used", 0)))
+    if left >= 2:
+        return f"This is one of your free drafts: {left} free tries left after it."
+    if left == 1:
+        return ("One free try left after this one. Pro keeps the morning drafts coming: ₹2,999 a month in India, "
+                "$49 elsewhere, cancel any time. See Pro")
+    return ("That was your last free try. Pro keeps the morning drafts coming: ₹2,999 a month in India, $49 elsewhere, "
+            "cancel any time. See Pro")
+
+
 def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
                sources: list | None = None, held_reason: str = "") -> bool:
     """A post is waiting for the user's OK — either because they asked to approve
@@ -309,9 +328,13 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     # With daily posting on, tomorrow's post replaces this one (_save_pending), well before the 48 hours.
     expiry = ("If you don't approve it, it never goes out, and your next post replaces it, so stale news never goes out."
               if company.get("active") else "Posts you don't approve expire after 48 hours, so stale news never goes out.")
+    free_note = free_tries_line(company.get("user_id", "")) if not in_partner else ""
+    if free_note:   # a free account: tries left, and Pro on the last two (5 Dec 2026)
+        after.append(html.escape(free_note).replace("See Pro", f'<a href="{APP_URL}/setup#upgrade">See Pro</a>'))
     text = (f"{html.unescape(intro)}\n\n" + (f"{photo_ask}\n\n" if photo_ask else "") + f"{preview}\n\n"
             + (f"{src_text}\n\n" if src_text else "")
-            + f"Review and approve{'' if in_partner else ' (no login needed)'}: {url}\n\n" + ask + inbox_tip + expiry)
+            + f"Review and approve{'' if in_partner else ' (no login needed)'}: {url}\n\n" + ask + inbox_tip + expiry
+            + (f"\n\n{free_note} {APP_URL}/setup#upgrade" if free_note else ""))
     body = _layout("Ready for your OK" if not held_reason else "Held for your review",
                    paras, button=("Open today's draft" if in_partner else "Review and approve", url),
                    quote=preview, footer=expiry, partner=partner, image=image, after=after)
@@ -472,10 +495,19 @@ def autopilot_paused(company: dict, reason: str = "") -> bool:
                     "autopilot_paused", f"Voyce paused the daily posts for {name}", f"{intro}\n\n{nxt}\n\n{url}",
                     _layout("Daily posts paused", [intro, nxt], button=("Turn them back on", url), partner=p))
     try:
-        u = db.users.find_one({"id": uid}, {"plan_expires_at": 1}) or {}
+        u = db.users.find_one({"id": uid}, {"plan_expires_at": 1, "plan": 1}) or {}
     except Exception:
         u = {}
     marker = (u.get("plan_expires_at") or "free")[:10]
+    if not p and reason != "unanswered" and (u.get("plan") or "free") == "free" and not u.get("plan_expires_at"):
+        # a free account's tries are used (5 Dec 2026: free morning drafts); it never had Pro, so nothing "ended"
+        intro = ("You've used your 5 free tries, so Voyce has stopped writing your morning drafts. Your profile, "
+                 "voice and days are all saved.")
+        nxt = ("Pro keeps the drafts coming on the days you choose: ₹2,999 a month in India (UPI Autopay or card), "
+               "$49 elsewhere, cancel any time.")
+        return send(uid, f"paused:free:{uid}", "autopilot_paused", "Your free tries are used; here's what Pro adds",
+                    f"{intro}\n\n{nxt}\n\n{APP_URL}/setup#upgrade",
+                    _layout("Your free tries are used", [intro, nxt], button=("See Pro", f"{APP_URL}/setup#upgrade")))
     if p:
         refill = partners.next_month_start()
         when = f"{refill.day} {refill.strftime('%b')}"
@@ -671,6 +703,18 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
                  f"{payments.INDIA_PASS_GENERATIONS} posts, carousels or images a month (three posts a week use about 13).")
     else:
         price = f"Pro is $49 a month, charged in rupees (about ₹{payments.PRO_PRICE_AMOUNT // 100:,})."
+    try:
+        armed = db.companies.count_documents({"user_id": user.get("id", ""), "active": True}) > 0
+    except Exception:
+        armed = False
+    if armed:   # already on morning drafts (free since 5 Dec 2026): what Pro adds beyond the free ones
+        return ("Your morning drafts, and what comes after them", "After your free drafts",
+                [f"{hi} your morning drafts are on their way on the days you chose. Each one comes with the news it's "
+                 "based on; tap Approve, change it, or skip it.",
+                 "The free plan covers your first few. " + price + " It renews monthly; turn autopay off in Settings any "
+                 "time and you won't be charged again.",
+                 "If the drafts aren't right, a one-line reply telling me what's off would help me a lot."],
+                ("See Pro", f"{APP_URL}/setup#upgrade"))
     return ("A post in your inbox on your days", "What Pro adds",
             [f"{hi} so far you've used Voyce by hand. Pro turns it into a habit you don't have to remember.",
              "On the days you choose (three mornings a week by default), at the time you pick, Voyce writes that "
