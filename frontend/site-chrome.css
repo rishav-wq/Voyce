@@ -1,0 +1,26 @@
+/* One header and footer for every public page (5 Dec 2026: six public pages had five headers and three footers).
+   Mirrors the landing's nav and footer; the landing keeps its own copy of these rules inline. */
+:root { --paper: #ffffff; --mist: #f4f5f8; --ink: #12141a; --body: #3d4250; --muted: #6b7180; --line: #e3e6ec; --navy: #22335c; --navy-deep: #141f3b;
+        --display: "Space Grotesk", system-ui, sans-serif; --serif: "Fraunces", Georgia, serif; --text: "Inter", system-ui, sans-serif; }
+.site-nav { position: sticky; top: 0; z-index: 10; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.site-nav .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; height: 72px; gap: 32px; }
+.site-nav .logo { display: inline-flex; align-items: baseline; gap: 0; line-height: 1.35; font: 700 21px var(--display); letter-spacing: -.02em; text-decoration: none; color: var(--ink); }
+.site-nav .logo .logo-mark { font-family: var(--serif); font-style: italic; font-weight: 500; font-size: 1.85em; line-height: .85; letter-spacing: -.07em; margin: 0 -.02em 0 0; }
+.site-nav .links { display: flex; gap: 28px; margin-left: auto; font-size: 15px; color: var(--body); }
+.site-nav .links a { text-decoration: none; color: inherit; }
+.site-nav .links a:hover { text-decoration: underline; }
+.site-nav .nav-cta { display: flex; gap: 18px; align-items: center; font-size: 15px; }
+.site-nav .nav-login { text-decoration: none; color: var(--body); }
+.site-nav .btn { display: inline-flex; align-items: center; background: var(--navy); color: #fff; text-decoration: none; font: 600 15px/1 var(--text); padding: 13px 18px; border-radius: 10px; }
+.site-nav .btn:hover { background: var(--navy-deep); }
+.site-footer { border-top: 1px solid var(--line); padding: 40px 0; font-size: 14px; color: var(--muted); }
+.site-footer .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 14px 28px; justify-content: space-between; align-items: center; }
+.site-footer .flinks { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.site-footer a { color: var(--body); text-decoration: none; }
+.site-footer a:hover { text-decoration: underline; }
+.site-footer .legal { display: inline-flex; gap: 18px; margin-left: 10px; padding-left: 18px; border-left: 1px solid var(--line); opacity: .7; }
+@media (max-width: 1000px) {
+  .site-nav .links { display: none; }
+  .site-nav .wrap { gap: 16px; }
+  .site-footer .legal { margin-left: 0; padding-left: 0; border-left: 0; }
+}

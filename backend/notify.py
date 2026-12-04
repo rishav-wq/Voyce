@@ -505,11 +505,11 @@ def autopilot_paused(company: dict, reason: str = "") -> bool:
                     f"{intro}\n\n{nxt}\n\n{_QUEUE_URL}",
                     _layout("Your payment didn't go through", [intro, nxt], button=("Restart Pro", _QUEUE_URL)))
     if reason == "pass_limit":
-        intro = ("You've used all the generations included in this Pro pass, so Voyce has paused "
+        intro = ("You've used all the generations included in this month of Pro, so Voyce has paused "
                  "your daily posts. Your profiles, voice and schedule are all still saved.")
         nxt = "Renew any time to get more — renewing early adds to the days you have left."
     else:
-        intro = ("Your Pro pass has ended, so Voyce has stopped writing your daily posts. "
+        intro = ("Your Pro has ended, so Voyce has stopped writing your posts. "
                  "Your profiles, voice and schedule are all still saved.")
         nxt = "Renew any time and posting picks up again at the next scheduled time."
     text = f"{intro}\n\n{nxt}\n\nRenew: {_QUEUE_URL}"
@@ -665,18 +665,20 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
                  "It takes about a minute: tell it what you post about, and it writes one you can edit and "
                  "publish. If something got in the way, reply and tell me. I'll fix it or walk you through it."],
                 ("Write my first post", f"{APP_URL}/tool"))
+    # Pro has renewed monthly by autopay since 21 Nov 2026; this note said "never auto-charges" until 5 Dec 2026
     if user.get("signup_country") == "IN":
-        price = (f"The pass is ₹{payments.PRO_PRICE_AMOUNT_IN // 100:,} for 30 days, with "
-                 f"{payments.INDIA_PASS_GENERATIONS} posts, carousels or images (the daily post uses about 30).")
+        price = (f"Pro is ₹{payments.PRO_PRICE_AMOUNT_IN // 100:,} a month by UPI Autopay or card, with "
+                 f"{payments.INDIA_PASS_GENERATIONS} posts, carousels or images a month (three posts a week use about 13).")
     else:
-        price = f"The pass is $49 for 30 days, billed as ₹{payments.PRO_PRICE_AMOUNT // 100:,}."
-    return ("A post in your inbox every morning", "What the Voyce pass adds",
-            [f"{hi} so far you've used Voyce by hand. The pass turns it into a habit you don't have to remember.",
-             "Every morning, at the time you pick, Voyce writes that day's post and emails it to you. Read it on "
-             "your phone, edit it if you like, tap Approve, and it's on LinkedIn. Nothing is posted without your tap.",
-             price + " It never auto-charges: when it ends, it simply stops.",
+        price = f"Pro is $49 a month, charged in rupees (about ₹{payments.PRO_PRICE_AMOUNT // 100:,})."
+    return ("A post in your inbox on your days", "What Pro adds",
+            [f"{hi} so far you've used Voyce by hand. Pro turns it into a habit you don't have to remember.",
+             "On the days you choose (three mornings a week by default), at the time you pick, Voyce writes that "
+             "day's post and emails it to you. Read it on your phone, edit it if you like, tap Approve, and it's on "
+             "LinkedIn. Nothing is posted without your tap.",
+             price + " It renews monthly; turn autopay off in Settings any time and you won't be charged again.",
              "If Voyce isn't right for you, a one-line reply telling me why would help me a lot."],
-            ("See the pass", f"{APP_URL}/setup#upgrade"))
+            ("See Pro", f"{APP_URL}/setup#upgrade"))
 
 
 def _welcome(user: dict, step: int) -> bool:

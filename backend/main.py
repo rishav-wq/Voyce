@@ -95,12 +95,13 @@ _PARTNER_OWN = {"/": "landing.html", "/terms": "terms.html", "/privacy": "privac
 # (for sitemap.xml: Google and Bing trust lastmod only while it stays accurate).
 SITE_URL = "https://voyce.co.in"
 PUBLIC_PAGES = {
-    "/": "2026-11-02",
+    "/": "2026-12-05",
+    "/pricing": "2026-12-05",
     "/voice-check": "2026-11-01",
-    "/sample": "2026-11-25",
+    "/sample": "2026-12-05",
     "/how-to-not-sound-like-ai-on-linkedin": "2026-11-01",
-    "/about": "2026-11-01",
-    "/contact": "2026-10-18",
+    "/about": "2026-12-05",
+    "/contact": "2026-12-05",
     "/privacy": "2026-11-06",
     "/terms": "2026-10-18",
     "/refund": "2026-10-18",
@@ -1257,7 +1258,8 @@ def serve_shipping():
 
 @app.get("/pricing")
 def serve_pricing():
-    return RedirectResponse("/#pricing", status_code=302)
+    """A real page since 5 Dec 2026 (it redirected to /#pricing, so nothing could rank or be cited for it)."""
+    return _page("pricing.html")
 
 
 # AI crawlers are named so it's plain they're welcome: search answers in ChatGPT, Claude,
