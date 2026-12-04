@@ -187,6 +187,17 @@
   .trust2 { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 26px; font: 500 15px var(--text); color: var(--body); }
   .trust2 span::before { content: "✓"; color: var(--green); font-weight: 700; margin-right: 7px; }
   .who-uses { margin: 18px 0 0; font: 15px/1.5 var(--text); color: var(--muted); max-width: 520px; }
+  .who { background: var(--mist); }
+  .who-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 36px; max-width: 900px; }
+  .who-card { display: flex; gap: 18px; align-items: flex-start; text-decoration: none; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
+  .who-card:hover { border-color: var(--navy); }
+  .who-card img, .who-card .init { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; }
+  .who-card .init { display: inline-flex; align-items: center; justify-content: center; background: var(--tint); color: var(--navy); font: 700 18px var(--display); font-style: normal; }
+  .who-card b { display: block; font: 600 18px var(--display); letter-spacing: -.01em; }
+  .who-card small { display: block; font-size: 14px; color: var(--muted); margin: 2px 0 10px; }
+  .who-card p { margin: 0 0 10px; font-size: 15.5px; line-height: 1.5; color: var(--body); }
+  .who-card .who-link { display: inline; font: 600 14px var(--text); color: var(--navy); border: 0; padding: 0; background: none; }
+  .who-more { margin: 22px 0 0; font-size: 14px; color: var(--muted); max-width: 720px; }
   /* the plain-prompt card as the post it would be (5 Dec 2026: it used to print raw markdown asterisks) */
   .plain-post { font: 14px/1.6 var(--text); max-height: 380px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
   .plain-post p { margin: 0 0 10px; }
@@ -685,6 +696,24 @@
     <div class="opt"><h3>Other AI tools</h3><div class="cost" id="cmp-ai-price">₹1,300–9,000</div><div class="per">a month</div><ul><li>Varies: often generic</li><li>Some find the news</li><li>Hours: you bring the ideas</li></ul></div>
     <div class="opt"><h3>Doing it yourself</h3><div class="cost" id="cmp-diy-price">₹0</div><div class="per">plus your evenings</div><ul><li>Sounds like you</li><li>You hunt for the news</li><li>Hours a week, when it happens</li></ul></div>
   </div>
+</div></section>
+
+<section class="who" id="who"><div class="wrap">
+  <div class="eyebrow">Who uses Voyce</div>
+  <h2 style="margin-top:22px">People whose clients find them on LinkedIn.</h2>
+  <div class="who-grid">
+    <a class="who-card" href="https://www.linkedin.com/in/vimal-suchak-b71745148" target="_blank" rel="noopener">
+      <img src="/static/proof/vimal-suchak.webp" alt="Vimal Suchak" width="64" height="64">
+      <div><b>Vimal Suchak</b><small>Founder, AboveSkill · Mumbai</small>
+      <p id="q-vimal">Three mornings a week, since November. Every post approved from the phone.</p><span class="who-link">On LinkedIn →</span></div>
+    </a>
+    <a class="who-card" href="https://www.linkedin.com/in/mbsam/" target="_blank" rel="noopener">
+      <img src="/static/proof/mb-sam.webp" alt="MB Sam" width="64" height="64">
+      <div><b>MB Sam</b><small>Revenue growth advisor · Founder, CUSP</small>
+      <p id="q-sam">Runs his clients' LinkedIn on Voyce: they approve, it posts.</p><span class="who-link">On LinkedIn →</span></div>
+    </a>
+  </div>
+  <p class="who-more">Also writing every week for a consulting partner's clients in India and the US. Names appear here only with their written OK.</p>
 </div></section>
 
 <section class="pricing" id="pricing"><div class="wrap">
