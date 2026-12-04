@@ -593,6 +593,24 @@ def _too_soon(when, today, now) -> bool:
     return when is None or when.date() == today or now - when < timedelta(hours=SAME_DAY_GAP_HOURS)
 
 
+# One scheduled run draws at a time (4 Dec 2026). The server has 512 MB; a carousel's drawing peaks at ~200 MB over
+# the app's ~200 MB, and four profiles share 09:00. Four drawing at once went over the limit (the server was killed
+# three times that day) and, measured on Linux, left ~230 MB behind even when it survived; the same renders one after
+# another left nothing. Scheduled runs queue behind this lock; a "Post now" from the app never waits for it.
+_RUN_ONE_AT_A_TIME = threading.Lock()
+
+
+def _trim_memory() -> bool:
+    """Hand freed memory back to the system (glibc keeps it otherwise, and parallel request threads fragment it:
+    Render's chart crept to 85% by evening with nothing running). A few milliseconds; a no-op where there's no glibc."""
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+        return True
+    except Exception:
+        return False
+
+
 def _scheduled_run(company: dict):
     """A scheduled daily post, run at most once per profile per local day across
     every server instance (see autonomous.claim_scheduled_run)."""
@@ -652,9 +670,11 @@ def _scheduled_run(company: dict):
         logging.info(f"[Cron] {company.get('id')} already ran today — skipping duplicate")
         return
     try:
-        run_for_company(company)
+        with _RUN_ONE_AT_A_TIME:
+            run_for_company(company)
     finally:
         finish_scheduled_run(key)
+        _trim_memory()
 
 
 def _run_company_by_id(company_id: str):
@@ -771,6 +791,13 @@ def startup():
         _sweep_missed_posts,
         trigger=CronTrigger(minute="25,55", timezone="UTC"),
         id="catchup_sweep",
+        replace_existing=True,
+    )
+    # Freed memory back to the system every five minutes (4 Dec 2026, see _trim_memory)
+    scheduler.add_job(
+        _trim_memory,
+        trigger=CronTrigger(minute="*/5", timezone="UTC"),
+        id="trim_memory",
         replace_existing=True,
     )
     # Profiles switched on by hand (a setup script for a paying customer, a repair) used to wait for the next

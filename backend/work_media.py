@@ -134,11 +134,24 @@ def match(company: dict | None, post_text: str) -> dict | None:
     if not cid or not post_text:
         return None
     try:
-        docs = list(_col().find({"company_id": cid}, {"_id": 0}))
+        # Tags, kinds and notes only: the pictures themselves stay in the database until one is chosen (4 Dec 2026:
+        # Maddiee's 92 pictures came down on every run, 29 MB and 56 seconds, to read their tags)
+        docs = list(_col().find({"company_id": cid}, {"_id": 0, "image": 0}))
     except Exception:
         return None
     if not docs:
         return None
+    pick = _pick(docs, post_text)
+    if pick is None:
+        return None
+    try:
+        return _col().find_one({"id": pick["id"]}, {"_id": 0})   # now with its picture
+    except Exception:
+        return None
+
+
+def _pick(docs: list, post_text: str) -> dict | None:
+    """The best of these pictures for the post, by their tags, kinds and notes (no images needed)."""
     named = [d for d in docs if d.get("kind") != "team" and any(_named(t, post_text) for t in d.get("tags") or [])]
     has_numbers = bool(re.search(r"\d[\d,.]*\s*(%|x\b|m\b|cr\b|crore|lakh|million|k\b)", post_text, re.I))
     order = {"results": 0 if has_numbers else 2, "campaign": 1, "award": 1}

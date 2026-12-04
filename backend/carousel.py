@@ -15,7 +15,19 @@ import picture_style
 load_dotenv()
 
 SLIDE_W, SLIDE_H = 1080, 1350       # portrait 4:5 — max uncropped vertical space on mobile (research-backed)
-_SCALE = 4                          # 4× supersampling → downscale for maximum sharpness
+
+
+def _draw_scale() -> int:
+    """Supersampling while drawing (the slide that goes out is always 1080×1350): 4 by default; DRAW_SCALE=2 halves
+    the drawing memory (a 10-slide deck peaks +97 MB instead of +202, measured 4 Dec 2026) with no visible
+    difference at full size, and is there for the 512 MB server. 2 to 4 only."""
+    try:
+        return min(4, max(2, int(os.getenv("DRAW_SCALE", "4") or 4)))
+    except Exception:
+        return 4
+
+
+_SCALE = _draw_scale()              # supersampling → downscale for maximum sharpness
 _RW, _RH = SLIDE_W * _SCALE, SLIDE_H * _SCALE
 PAD = 88 * _SCALE
 
