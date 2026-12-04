@@ -85,7 +85,8 @@ _PARTNER_BLOCKED = ("/payments",)   # a partner's clients never pay Voyce: the p
 # Voyce's own marketing, legal and team pages: not on a partner's address
 _PARTNER_HIDDEN = ("/voice-check", "/sample", "/how-to-not-sound-like-ai-on-linkedin", "/about", "/contact", "/refund",
                    "/refunds", "/cancellation", "/shipping", "/delivery", "/pricing", "/sales", "/llms.txt",
-                   "/waitlist", "/analytics", "/emails")
+                   "/waitlist", "/analytics", "/emails", "/blog", "/best-ai-linkedin-ghostwriters", "/voyce-vs-",
+                   "/taplio-alternative", "/linkedin-ghostwriter-cost", "/for/")
 # The partner's own files (frontend/<partner assets>/): its landing page and its Terms and Privacy
 _PARTNER_OWN = {"/": "landing.html", "/terms": "terms.html", "/privacy": "privacy.html"}
 
@@ -97,6 +98,12 @@ SITE_URL = "https://voyce.co.in"
 PUBLIC_PAGES = {
     "/": "2026-12-05",
     "/pricing": "2026-12-05",
+    "/blog": "2026-12-05",
+    "/best-ai-linkedin-ghostwriters-for-consultants": "2026-12-05",
+    "/voyce-vs-chatgpt": "2026-12-05",
+    "/taplio-alternative": "2026-12-05",
+    "/linkedin-ghostwriter-cost-india": "2026-12-05",
+    "/for/consultants": "2026-12-05",
     "/voice-check": "2026-11-01",
     "/sample": "2026-12-05",
     "/how-to-not-sound-like-ai-on-linkedin": "2026-11-01",
@@ -1270,6 +1277,27 @@ def serve_shipping():
 def serve_pricing():
     """A real page since 5 Dec 2026 (it redirected to /#pricing, so nothing could rank or be cited for it)."""
     return _page("pricing.html")
+
+
+# The search pages (5 Dec 2026, GTM audit weeks 3–4): built by voyce-tools/site/build_search_pages.py
+SEARCH_PAGES = {
+    "/blog": "blog.html",
+    "/best-ai-linkedin-ghostwriters-for-consultants": "best-ai-linkedin-ghostwriters-for-consultants.html",
+    "/voyce-vs-chatgpt": "voyce-vs-chatgpt.html",
+    "/taplio-alternative": "taplio-alternative.html",
+    "/linkedin-ghostwriter-cost-india": "linkedin-ghostwriter-cost-india.html",
+    "/for/consultants": "for-consultants.html",
+}
+
+
+def _search_page(file: str):
+    def serve():
+        return _page(file)
+    return serve
+
+
+for _path, _file in SEARCH_PAGES.items():
+    app.get(_path)(_search_page(_file))
 
 
 # AI crawlers are named so it's plain they're welcome: search answers in ChatGPT, Claude,
