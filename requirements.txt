@@ -1,5 +1,8 @@
 fastapi==0.143.3
 starlette==1.8.0
+# FastAPI 0.143's built-in telemetry calls this library's get_logger the pre-1.46 way: 1.46.0 (4 Dec 2026, 22:50 IST)
+# broke every request on the next deploy. Pinned until FastAPI catches up; raise them together.
+opentelemetry-api==1.45.3
 pydantic==2.14.1
 uvicorn==0.54.0
 python-dotenv==1.2.4
