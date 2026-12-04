@@ -1,3 +1,5 @@
+> **Decision, 5 Dec 2026:** the homepage leads with India (₹2,999 by UPI Autopay; consultants, coaches and agency founders in India). Every paying customer so far is Indian; $49 outside India is the secondary offer. Sections below that lead with US fractional executives predate this decision.
+
 # Voyce — Step 1: ICP, Positioning & Differentiation
 
 **Date:** 2026-07-22 · **Status:** DECIDED (pending items in §6)

@@ -76,12 +76,12 @@
     <h1>Start free. Upgrade when it's worth it.</h1>
     <p class="lead">Pro renews monthly by autopay. Turn it off in Settings any time, and you won't be charged again.</p>
     <div class="plans">
-      <div class="plan free"><h3>Free</h3><div class="price" id="free-amt">$0</div><p class="fine">No card needed</p><a class="btn" href="/signup">Get my first post free</a>
+      <div class="plan free"><h3>Free</h3><div class="price" id="free-amt">₹0</div><p class="fine">No card needed</p><a class="btn" href="/signup">Get my first post free</a>
         <ul><li>5 tries that don't expire: 3 planned posts and 2 spare</li><li>1 of them can be an AI picture</li><li>Post them to LinkedIn yourself</li></ul></div>
-      <div class="plan pro"><h3>Pro</h3><div class="price" id="pro-amt">$49 <small>/ month</small></div><p class="fine" id="pro-per">charged in rupees, about ₹4,699 · cancel anytime</p><a class="btn" href="/signup">Get Pro</a>
-        <ul><li>Posts on the days you choose, ready to approve</li><li id="pro-gens">Unlimited posts, carousels and image cards (fair use)</li><li id="pro-ai">40 AI pictures a month</li><li id="pro-profiles">Up to 3 profiles, each on its own LinkedIn</li><li>Every post logged with its source</li></ul></div>
+      <div class="plan pro"><h3>Pro</h3><div class="price" id="pro-amt">₹2,999 <small>/ month</small></div><p class="fine" id="pro-per">UPI Autopay or card · cancel anytime</p><a class="btn" href="/signup">Get Pro</a>
+        <ul><li>Posts on the days you choose, ready to approve</li><li id="pro-gens">60 posts, carousels or images a month (3 posts a week use about 13)</li><li id="pro-ai">10 of them can be AI pictures</li><li id="pro-profiles">3 profiles, each on its own LinkedIn · 1 on daily posting</li><li>Every post logged with its source</li></ul></div>
     </div>
-    <p class="safe" id="india-note">In India: ₹2,999 a month by UPI Autopay or card · 60 posts, carousels or images a month · 10 AI pictures</p>
+    <p class="safe" id="intl-note">Outside India: $49 a month, charged in rupees (about ₹4,699) · unlimited posts, carousels and image cards (fair use) · 40 AI pictures</p>
     <p class="safe">Payments by Razorpay · Pro starts straight away · cancel anytime</p>
   </div></section>
 
@@ -89,10 +89,10 @@
     <div class="eyebrow">The honest comparison</div>
     <h2>What staying visible costs.</h2>
     <div class="opts">
-      <div class="opt us"><h3>Voyce</h3><div class="cost" id="cmp-voyce-price">$49</div><div class="per" id="cmp-voyce-per">a month, charged in rupees</div><ul><li>Sounds like you</li><li>Finds the news for you</li><li>Minutes a week</li></ul></div>
-      <div class="opt"><h3>A ghostwriter</h3><div class="cost" id="cmp-gw-price">$1,000–2,500</div><div class="per">a month</div><ul><li>Sounds like you, after briefing</li><li>Needs a weekly call</li><li>Minutes a week, once set up</li></ul></div>
-      <div class="opt"><h3>Other AI tools</h3><div class="cost" id="cmp-ai-price">$20–100</div><div class="per">a month</div><ul><li>Varies: often generic</li><li>Some find the news</li><li>Hours: you bring the ideas</li></ul></div>
-      <div class="opt"><h3>Doing it yourself</h3><div class="cost" id="cmp-diy-price">$0</div><div class="per">plus your evenings</div><ul><li>Sounds like you</li><li>You hunt for the news</li><li>Hours a week, when it happens</li></ul></div>
+      <div class="opt us"><h3>Voyce</h3><div class="cost" id="cmp-voyce-price">₹2,999</div><div class="per" id="cmp-voyce-per">a month</div><ul><li>Sounds like you</li><li>Finds the news for you</li><li>Minutes a week</li></ul></div>
+      <div class="opt"><h3>A ghostwriter</h3><div class="cost" id="cmp-gw-price">₹12k–60k</div><div class="per">a month</div><ul><li>Sounds like you, after briefing</li><li>Needs a weekly call</li><li>Minutes a week, once set up</li></ul></div>
+      <div class="opt"><h3>Other AI tools</h3><div class="cost" id="cmp-ai-price">₹1,300–9,000</div><div class="per">a month</div><ul><li>Varies: often generic</li><li>Some find the news</li><li>Hours: you bring the ideas</li></ul></div>
+      <div class="opt"><h3>Doing it yourself</h3><div class="cost" id="cmp-diy-price">₹0</div><div class="per">plus your evenings</div><ul><li>Sounds like you</li><li>You hunt for the news</li><li>Hours a week, when it happens</li></ul></div>
     </div>
   </div></section>
 
@@ -111,19 +111,21 @@
   <script>
     // Visitors in India see the India price (the server reads Cloudflare's country header; checkout charges the same).
     fetch("/payments/config").then(function (r) { return r.ok ? r.json() : null; }).then(function (c) {
-      if (!c || !c.configured || c.region !== "IN") return;
-      var rupees = (c.amount / 100).toLocaleString("en-IN");
-      function set(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
-      set("free-amt", "₹0");
-      set("pro-amt", "₹" + rupees + " <small>/ month</small>");
-      set("pro-per", "India price · UPI Autopay or card · cancel anytime");
-      set("pro-gens", (c.pass_generations || 60) + " posts, carousels or images a month (3 posts a week use about 13)");
-      set("pro-ai", (c.pass_ai_pictures || 10) + " of them can be AI pictures");
-      set("pro-profiles", "3 profiles, each on its own LinkedIn · 1 on daily posting");
-      var note = document.getElementById("india-note"); if (note) note.remove();
-      set("cmp-voyce-price", "₹" + rupees); set("cmp-voyce-per", "a month");
-      set("cmp-ai-price", "₹1,300–9,000"); set("cmp-gw-price", "₹12k–60k"); set("cmp-diy-price", "₹0");
-    }).catch(function () {});
+    // India first (5 Dec 2026): the page is written in rupees. A visitor outside India (Cloudflare's country header,
+    // read by the server) sees the dollar plan instead; checkout charges the same amount.
+    if (!c || !c.configured || !c.region || c.region === "IN") return;
+    function set(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
+    set("free-amt", "$0");
+    set("pro-amt", "$49 <small>/ month</small>");
+    set("pro-per", "charged in rupees, about ₹" + (c.amount / 100).toLocaleString("en-IN") + " · cancel anytime");
+    set("pro-gens", "Unlimited posts, carousels and image cards (fair use)");
+    set("pro-ai", (c.pass_ai_pictures || 40) + " AI pictures a month");
+    set("pro-profiles", "Up to 3 profiles, each on its own LinkedIn");
+    var note = document.getElementById("intl-note"); if (note) note.remove();
+    set("cmp-voyce-price", "$49"); set("cmp-voyce-per", "a month, charged in rupees");
+    // US ghostwriters $1,000–2,500 (Brandysize, Dec 2026); AI tools AuthoredUp $19.95 to Kleo $99
+    set("cmp-ai-price", "$20–100"); set("cmp-gw-price", "$1,000–2,500"); set("cmp-diy-price", "$0");
+  }).catch(function () {});
   </script>
 </body>
 </html>
