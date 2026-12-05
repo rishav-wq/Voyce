@@ -1774,10 +1774,12 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
         try:
             import sketch_banner
             if sketch_banner.template_of(company):
-                own = sketch_banner.make(post_text, company)
+                # their chosen standard picture, kept even when the scores are low (5 Dec 2026, Rishav for Sam); the
+                # usual picture only when no drawing passed the blocker check at all, so a morning draft never goes empty
+                own = sketch_banner.make(post_text, company, keep_best=True)
                 if own:
                     return own
-                logger.info(f"[Autonomous] {company.get('id')}: own template not made, usual picture instead")
+                logger.info(f"[Autonomous] {company.get('id')}: own template not drawn, usual picture instead")
         except Exception as e:
             logger.warning(f"[Autonomous] own template skipped: {e}")
         has_photos = author_photos.count(company.get("id", "")) > 0

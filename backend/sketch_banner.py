@@ -164,12 +164,16 @@ def letter(pic: Image.Image, words: dict) -> Image.Image:
     return img
 
 
-def make(post_text: str, company: dict | None, tries: int = 3) -> dict | None:
+def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool = False) -> dict | None:
     """{png, format, kind, alt, headline} in the author's template, or None (the caller uses its usual picture).
     Up to three ideas, each a different object. Relevance is scored on its own (his own best picture scored 8, his
     weaker one 6): the first at REL_GOOD or better is used; otherwise the best that reached REL_FLOOR; otherwise None.
-    Craft only has to reach CRAFT_FLOOR, because the judge marks his chosen soft-sketch style 5-6 even on his own."""
+    Craft only has to reach CRAFT_FLOOR, because the judge marks his chosen soft-sketch style 5-6 even on his own.
+    keep_best: the author asked for their design by name (5 Dec 2026: Sam picked "Your design" on Write and got a
+    different design when both tries missed the floors), so the best drawing that passed the blocker check is kept
+    whatever its scores; None only when no drawing passed at all."""
     words, best, tried = None, None, []
+    any_best = None   # (relevance, craft, picture, words) of every drawing that passed the blocker check
     for attempt in range(max(1, tries)):
         words = words_for(post_text, company, avoid="; ".join(tried))
         if not words:
@@ -181,6 +185,8 @@ def make(post_text: str, company: dict | None, tries: int = 3) -> dict | None:
             continue
         craft, rel, why = _scores(im, post_text)
         logger.info(f"[Banner] try {attempt + 1}: relevance {rel}, craft {craft} ({why[:140]})")
+        if any_best is None or ((rel or 0), (craft or 0)) > (any_best[0], any_best[1]):
+            any_best = (rel or 0, craft or 0, im, words)
         if rel is None or craft is None:      # the judge couldn't answer: nothing is blocked
             best = (99, im, words)
             break
@@ -191,7 +197,11 @@ def make(post_text: str, company: dict | None, tries: int = 3) -> dict | None:
         if rel >= REL_GOOD:
             break
     if best is None or best[0] < REL_FLOOR:
-        return None
+        if not (keep_best and any_best):
+            return None
+        logger.info(f"[Banner] below the floors, kept because the author asked for their design "
+                    f"(relevance {any_best[0]}, craft {any_best[1]})")
+        best = (any_best[0], any_best[2], any_best[3])
     _, im, words = best
     buf = io.BytesIO()
     im.convert("RGB").save(buf, format="PNG")

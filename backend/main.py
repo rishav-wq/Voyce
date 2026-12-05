@@ -2356,9 +2356,15 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             # The author's own picture template (sketch_banner.py, 2 Dec 2026: MB Sam's standard image) for Auto and
             # Idea picture while the plan has AI pictures; when it can't be made, the usual picture below
             import sketch_banner
-            own = (sketch_banner.make(request.post_text or raw_text, profile, tries=2)   # someone is waiting on Write
+            # "Your design" picked by name (the Idea picture tile, renamed for a profile with a template): their design
+            # or a plain "try again", never a different design in its place (5 Dec 2026, Sam)
+            own_asked = request.style == "concept" and bool(sketch_banner.template_of(profile))
+            own = (sketch_banner.make(request.post_text or raw_text, profile, tries=2, keep_best=own_asked)
                    if request.style in ("illustration", "concept") and ai_left and sketch_banner.template_of(profile)
                    else None)
+            if own_asked and not own:
+                raise HTTPException(status_code=502, detail="Your design couldn't be drawn for this post just now. "
+                                                            "Try again in a minute; nothing was taken from your plan.")
             # With the plan's AI pictures used up, Auto makes the card its writer would
             # otherwise have drawn (asking for a drawing by name was refused above)
             if content["format"] in _AI_PICTURE_FORMATS and not ai_left:
