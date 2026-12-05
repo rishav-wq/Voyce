@@ -199,6 +199,13 @@ async function startApp() {
   if ((getUser() || {}).needs_onboarding) { location.replace("/onboarding"); return; }
   loadProfilePicker();
   _draftsReady = _loadDrafts();
+  // "Open it in Write" from Post history: /tool#draft=<id> opens that draft here (fix D, 5 Dec 2026)
+  const wantDraft = (location.hash.match(/^#draft=(\d{13})$/) || [])[1];
+  if (wantDraft) _draftsReady.then(() => {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (_drafts.some(d => d.id === Number(wantDraft))) openDraft(Number(wantDraft));
+    else toast("That draft isn't here any more. It may have been removed.", "warn");
+  });
   const user = getUser();
   if (user) {
     const tag = document.getElementById("user-tag");
@@ -1173,10 +1180,13 @@ function pickVariant(i) {
   new ResizeObserver(() => document.documentElement.style.setProperty("--compose-h", card.getBoundingClientRect().height + "px")).observe(card);
 })();
 
-// ── Recent drafts: every post and carousel made in this browser, as small cards under the preview ──
+// ── Recent drafts: every post and carousel made on Write, as small cards under the preview ──
 // In IndexedDB, not localStorage: a draft keeps its image or carousel PDF and who it was written as,
 // so opening one brings back exactly what was made, with the right photo and WhatsApp chat.
 // The old text-only history (cm_history) moves in once.
+// 5 Dec 2026 (fix D): each draft is also kept on the account (/write-drafts, write_drafts.py), so Recent is the same
+// on any laptop or phone and Write posts show in Post history. This browser's copy stays the fast one; a draft made
+// elsewhere arrives as text + thumbnail, and its picture or PDF is fetched when it's opened.
 const _DRAFTS_MAX = 60;
 let _drafts = [], _draftsAll = false, _draftsDb = null;
 let _draftsReady = Promise.resolve();   // the first load of Recent (startApp)
@@ -1213,17 +1223,146 @@ async function _loadDrafts() {
   } catch (_) {}   // no IndexedDB here (some private windows): drafts last for this visit
   _drafts.sort((a, b) => b.id - a.id);
   _renderDrafts();
+  await _mergeAccountDrafts();
+}
+
+// ── The account's copy (fix D) ──
+// One request at a time, in order: a new draft, its edits, then "posted" or "kept" for it.
+let _syncChain = Promise.resolve();
+const _syncTimers = {};
+function _queueSync(job) { _syncChain = _syncChain.then(job).catch(() => {}); return _syncChain; }
+function _mediaSig(d) {
+  const m = d.kind === "carousel" ? (d.pdf || "") : (d.img || "");
+  return m ? `${m.length}:${m.slice(0, 24)}${m.slice(-24)}` : "";
+}
+// Sends the draft (debounced while typing); its picture or PDF only when that changed since the last send
+function _pushDraft(d, now) {
+  if (!d || !d.id) return;
+  clearTimeout(_syncTimers[d.id]);
+  const go = () => _queueSync(() => _sendDraft(d));
+  if (now) go(); else _syncTimers[d.id] = setTimeout(go, 1500);
+}
+async function _sendDraft(d) {
+  if (!_drafts.includes(d) || !getToken()) return;   // removed meanwhile, or signed out
+  const body = { kind: d.kind === "carousel" ? "carousel" : "post", profile_id: d.profileId || "", name: d.name || "",
+                 text: d.text || "", hook: d.hook || "", updated_ms: d.upd || d.id };
+  if (d.kind === "carousel") { if (d.look) body.look = d.look; if (d.content) body.content = d.content; }
+  const sig = _mediaSig(d);
+  const missing = d.kind === "carousel" ? (!d.pdf && (d.has_pdf || d.mediaAway)) : (!d.img && (d.has_img || d.mediaAway));
+  const noFile = !!d._noFile;   // an older draft on its first trip up: text only, its file stays on this device
+  delete d._noFile;
+  if (noFile) body.media_away = true;
+  else if (sig !== d._sig && !missing) {   // a draft from another device whose picture isn't here yet keeps the account's
+    if (d.kind === "carousel") { if (d.pdf) body.pdf = d.pdf; }
+    else { body.img = d.img || ""; body.mime = d.mime || "image/png"; }
+    body.media_ms = d.mupd || d.id;
+  }
+  try {
+    const r = await fetch(`/write-drafts/${d.id}`, { method: "PUT", headers: authHeaders(), body: JSON.stringify(body) });
+    if (r.ok) { if (!noFile) d._sig = sig; _putDraft(d); }
+    else if (r.status === 410) { _forgetDraft(d.id); _renderDrafts(); }   // removed on another device
+  } catch (_) {}
+}
+// Posted from Write, or kept for a posting day: the card and Post history say so, on every device
+function _markDraft(id, status, keptFor) {
+  const d = _drafts.find(x => x.id === id);
+  if (!d) return;
+  d.status = status; d.kept_for = keptFor || "";
+  _putDraft(d); _renderDrafts();
+  _pushDraft(d, true);
+  _queueSync(() => fetch(`/write-drafts/${d.id}/status`, { method: "POST", headers: authHeaders(),
+                                                          body: JSON.stringify({ status, kept_for: keptFor || "" }) }));
+}
+function _forgetDraft(id) {
+  _drafts = _drafts.filter(d => d.id !== id);
+  if (_activeDraftId === id) _activeDraftId = null;
+  if (_activeCarouselDraftId === id) _activeCarouselDraftId = null;
+  _dropDraft(id);
+}
+// On load: drafts made on other devices come in, edits made elsewhere win when newer, drafts removed elsewhere go,
+// and drafts only this browser has (made before 5 Dec 2026, or offline) go up to the account.
+async function _mergeAccountDrafts() {
+  if (!getToken()) return;
+  let data;
+  try {
+    const r = await fetch("/write-drafts", { headers: { "x-token": getToken() } });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch (_) { return; }
+  const gone = new Set((data.deleted || []).map(Number));
+  [..._drafts].forEach(d => {
+    if (gone.has(d.id) && d.id !== _activeDraftId && d.id !== _activeCarouselDraftId) _forgetDraft(d.id);
+  });
+  const mine = new Map(_drafts.map(d => [d.id, d])), seen = new Set();
+  for (const s of data.drafts || []) {
+    const id = Number(s.cid);
+    seen.add(id);
+    const d = mine.get(id);
+    if (!d) {
+      const nd = { id, uid: _uid(), kind: s.kind === "carousel" ? "carousel" : "post", profileId: s.profile_id || "",
+                   name: s.name || "", photo: "", text: s.text || "", hook: s.hook || "", look: s.look,
+                   has_img: !!s.has_img, has_pdf: !!s.has_pdf, mediaAway: !!s.media_dropped, thumb: s.thumb || "",
+                   status: s.status || "", kept_for: s.kept_for || "", upd: s.updated_ms || id, mupd: s.media_ms || 0,
+                   fromAccount: true };
+      nd._sig = _mediaSig(nd);
+      _drafts.push(nd); _putDraft(nd);
+      continue;
+    }
+    let changed = false;
+    if ((s.updated_ms || 0) > (d.upd || d.id) && s.text && s.text !== d.text && d.id !== _activeDraftId) {
+      d.text = s.text; d.upd = s.updated_ms; changed = true;
+    }
+    if ((s.media_ms || 0) > (d.mupd || d.id) && d.id !== _activeDraftId && d.id !== _activeCarouselDraftId) {
+      d.img = undefined; d.pdf = undefined; d.has_img = !!s.has_img; d.has_pdf = !!s.has_pdf; d.thumb = s.thumb || "";
+      d.mediaAway = !!s.media_dropped; d.mupd = s.media_ms; d._sig = ""; changed = true;
+    }
+    if ((s.status || "") !== (d.status || "") || (s.kept_for || "") !== (d.kept_for || "")) {
+      d.status = s.status || ""; d.kept_for = s.kept_for || ""; changed = true;
+    }
+    if (changed) _putDraft(d);
+  }
+  _drafts.sort((a, b) => b.id - a.id);
+  _drafts.splice(_DRAFTS_MAX).forEach(x => _dropDraft(x.id));
+  _renderDrafts();
+  // Up to the account: what only this browser has. Pictures and PDFs go up for the newest drafts only (about 8 MB),
+  // the rest as text with a note that the file stays here, so the first sync after the update isn't a huge upload.
+  // Oldest first, so the newest end up kept.
+  const up = _drafts.filter(d => !seen.has(d.id) && !gone.has(d.id));
+  let allowance = 8 * 1024 * 1024;
+  up.forEach(d => {
+    const m = d.kind === "carousel" ? (d.pdf || "") : (d.img || "");
+    if (!m) return;
+    if (m.length <= allowance) allowance -= m.length; else d._noFile = true;
+  });
+  up.reverse().forEach(d => _pushDraft(d, true));
+}
+// A draft made on another device: its picture or carousel PDF, fetched when it's opened
+async function _fetchDraftFiles(d) {
+  try {
+    const r = await fetch(`/write-drafts/${d.id}`, { headers: { "x-token": getToken() } });
+    if (!r.ok) return false;
+    const s = await r.json();
+    if (s.img) { d.img = s.img; d.mime = s.mime || "image/png"; }
+    if (s.pdf) d.pdf = s.pdf;
+    if (s.content) d.content = s.content;
+    if (s.look) d.look = s.look;
+    d._sig = _mediaSig(d);
+    _putDraft(d);
+    return d.kind === "carousel" ? !!d.pdf : !!d.img;
+  } catch (_) { return false; }
 }
 function _newDraft(kind, fields) {
   const prof = _activeProfile(), a = _authorCache[(prof && prof.id) || "_me"] || {};
   const id = Math.max(Date.now(), _drafts.length ? _drafts[0].id + 1 : 0);   // unique: it's the store's key
   const d = { id, uid: _uid(), kind, profileId: prof ? prof.id : "",
-              name: a.name || (prof && prof.name) || (getUser() || {}).name || "", photo: a.photo || "", ...fields };
+              name: a.name || (prof && prof.name) || (getUser() || {}).name || "", photo: a.photo || "",
+              upd: id, mupd: id, ...fields };
   _drafts.unshift(d);
   _drafts.splice(_DRAFTS_MAX).forEach(x => _dropDraft(x.id));
   _putDraft(d);
   if (kind === "carousel") _activeCarouselDraftId = d.id; else _activeDraftId = d.id;
   _renderDrafts();
+  _pushDraft(d, true);   // on the account too (fix D)
 }
 // The open draft follows edits, an added or removed image, and the author's photo once it loads.
 function _syncDraft() {
@@ -1234,14 +1373,26 @@ function _syncDraft() {
   const a = _authorCache[d.profileId || "_me"] || {};
   const next = { text, img: _attachB64 || "", mime: _attachMime, upload: _attachIsUpload,
                  photo: a.photo || d.photo || "", name: a.name || d.name || "" };
-  if (Object.keys(next).every(k => d[k] === next[k])) return;
+  if (Object.keys(next).every(k => (d[k] ?? "") === (next[k] ?? ""))) return;
+  if (next.text !== d.text) d.upd = Date.now();
+  if (next.img !== (d.img || "")) { d.mupd = Date.now(); d.has_img = !!next.img; d.mediaAway = false; d.thumb = ""; }
   Object.assign(d, next);
   _putDraft(d);
   _renderDrafts();
+  _pushDraft(d);   // the account's copy follows (fix D)
 }
-function openDraft(id) {
+async function openDraft(id) {
   const d = _drafts.find(x => x.id === id);
   if (!d) return;
+  // Made on another device: its picture or PDF comes from the account first (fix D)
+  const needs = d.kind === "carousel" ? (!d.pdf && d.has_pdf && !d.mediaAway) : (!d.img && d.has_img && !d.mediaAway);
+  if (needs && !(await _fetchDraftFiles(d))) d.mediaAway = true;
+  if (d.kind === "carousel" && !d.pdf) {
+    toast("This carousel's slides are on the device it was made on. Open it there, or copy its text from Post history.", "warn");
+    return;
+  }
+  if (d.kind !== "carousel" && d.has_img && !d.img && d.mediaAway)
+    setTimeout(() => toast("Its picture is on the device it was made on. The text is here; add a picture if you like.", ""), 300);
   // Back to the person it was written as: the preview's name and photo, and the WhatsApp chat
   if (d.profileId && d.profileId !== getActiveProfileId() && _profiles.some(p => p.id === d.profileId)) pickProfile(d.profileId);
   if (d.kind === "carousel") {
@@ -1263,11 +1414,11 @@ function openDraft(id) {
   _renderDrafts();
 }
 function deleteDraft(id) {
-  _drafts = _drafts.filter(d => d.id !== id);
-  if (_activeDraftId === id) _activeDraftId = null;
-  if (_activeCarouselDraftId === id) _activeCarouselDraftId = null;
-  _dropDraft(id);
+  _forgetDraft(id);
   _renderDrafts();
+  clearTimeout(_syncTimers[id]);
+  // gone from every device (fix D)
+  _queueSync(() => fetch(`/write-drafts/${id}`, { method: "DELETE", headers: { "x-token": getToken() } }));
 }
 function _ago(ts) {
   const s = (Date.now() - ts) / 1000;
@@ -1287,20 +1438,25 @@ function _draftCard(d) {
     const t = _el("div", "draft-thumb draft-slide");
     t.append(_el("span", "", d.hook || (d.text || "").split("\n")[0]));
     c.append(t);
-  } else if (d.img) {
+  } else if (d.img || d.thumb) {   // a draft from another device shows its thumbnail until it's opened (fix D)
     const t = _el("div", "draft-thumb"), im = _el("img");
-    im.alt = ""; im.loading = "lazy"; im.src = `data:${d.mime || "image/png"};base64,${d.img}`;
+    im.alt = ""; im.loading = "lazy";
+    im.src = d.img ? `data:${d.mime || "image/png"};base64,${d.img}` : `data:image/jpeg;base64,${d.thumb}`;
     t.append(im); c.append(t);
   }
+  const pic = !!(d.img || d.thumb);
   // Drafts from the old history don't say who they were written as
   const who = _el("div", "draft-who" + (d.name ? "" : " anon")), av = _el("span", "draft-av");
-  if (d.photo) { const im = _el("img"); im.alt = ""; im.src = d.photo; av.append(im); }
+  const photo = d.photo || (_authorCache[d.profileId || "_me"] || {}).photo;
+  if (photo) { const im = _el("img"); im.alt = ""; im.src = photo; av.append(im); }
   else av.textContent = ((d.name || "?").trim()[0] || "?").toUpperCase();
   who.append(av, _el("span", "draft-name", d.name || "Earlier draft"));
   c.append(who);
-  c.append(_el("div", "draft-text" + (d.kind === "post" && !d.img ? " long" : ""), (d.text || "").replace(/\n\s*\n+/g, "\n")));
+  c.append(_el("div", "draft-text" + (d.kind === "post" && !pic ? " long" : ""), (d.text || "").replace(/\n\s*\n+/g, "\n")));
   const foot = _el("div", "draft-foot");
-  foot.append(_el("span", "draft-kind", d.kind === "carousel" ? "Carousel" : d.img ? "Post · image" : "Post"),
+  const state = d.status === "posted" ? "Posted" : d.status === "kept" ? `Kept for ${d.kept_for || "later"}` : "";
+  foot.append(_el("span", "draft-kind", (d.kind === "carousel" ? "Carousel" : pic || d.has_img ? "Post · image" : "Post")
+                                        + (state ? ` · ${state}` : "")),
               _el("span", open ? "draft-open" : "", open ? "Open" : _ago(d.id)));
   c.append(foot);
   const del = _el("button", "draft-del", "×");
@@ -1396,6 +1552,7 @@ async function postToLinkedIn() {
     btn.textContent = "Posted!";
     btn.classList.add("primary");
     toast("Posted to LinkedIn!", "success");
+    _markDraft(_activeDraftId, "posted");
   } catch (err) {
     toast(err.message, "error");
     _resetPostButton();
@@ -1468,6 +1625,7 @@ async function confirmKeep() {
     if (!res.ok) throw new Error(data.detail || "Couldn't keep it. Try again.");
     closeSchedule();
     toast(`Kept for ${data.label}. It posts that day at ${data.post_time}, and waits in Today until then.`, "success");
+    _markDraft(_keepKind === "carousel" ? _activeCarouselDraftId : _activeDraftId, "kept", data.label);
   } catch (err) {
     toast(err.message, "error");
   } finally {
@@ -1628,7 +1786,7 @@ async function _redrawCarousel(look) {
     _carouselPdfBase64 = data.pdf_base64;
     _carouselLook = look;
     const d = _drafts.find(x => x.id === _activeCarouselDraftId);
-    if (d) { d.pdf = data.pdf_base64; d.look = look; _putDraft(d); _renderDrafts(); }
+    if (d) { d.pdf = data.pdf_base64; d.look = look; d.mupd = Date.now(); _putDraft(d); _renderDrafts(); _pushDraft(d); }
     _showCarouselSlides();
   } catch (err) {
     showError(err.message);
@@ -1773,6 +1931,7 @@ async function postCarousel() {
     if (!res.ok) throw new Error(data.detail || "Failed to post carousel.");
     btn.textContent = "Posted!";
     toast("Carousel posted to LinkedIn!", "success");
+    _markDraft(_activeCarouselDraftId, "posted");
   } catch (err) {
     toast(err.message, "error");
     btn.textContent = "Post to LinkedIn";

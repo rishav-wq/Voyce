@@ -43,6 +43,7 @@ import sales
 import analytics
 import meta_ads
 import notes
+import write_drafts
 import author_photos
 import work_media
 from pymongo.errors import DuplicateKeyError
@@ -746,6 +747,7 @@ def _ensure_indexes():
         db.news_pages.create_index("fetched_at", expireAfterSeconds=7 * 86400)
         db.write_history.create_index("created_at", expireAfterSeconds=90 * 86400)
         db.write_history.create_index([("profile_id", 1), ("created_at", -1)])
+        write_drafts.ensure_indexes()
         db.daily_ideas.create_index("created_at", expireAfterSeconds=14 * 86400)
         db.partner_invites.create_index("token", unique=True)
         db.partner_activity.create_index([("partner_id", 1), ("at", -1)])
@@ -2950,6 +2952,7 @@ def remove_company(company_id: str, x_token: str = Header(None)):
     delete_company(company_id)
     try:   # what they made on Write goes with the profile
         db.write_history.delete_many({"profile_id": company_id, "user_id": user["id"]})
+        write_drafts.delete_profile(user["id"], company_id)
     except Exception:
         logging.exception("[Write] could not delete the profile's history")
     try:
@@ -3223,6 +3226,79 @@ def view_pending_route(pending_id: str, x_token: str = Header(None)):
     if not view:
         raise HTTPException(status_code=404, detail="Post not found.")
     return view
+
+
+# ── Write's Recent on the account (5 Dec 2026, fix D: write_drafts.py) ────────────────────────────────────────
+class WriteDraftBody(BaseModel):
+    kind: str = "post"
+    profile_id: str | None = None
+    name: str | None = None
+    text: str | None = None
+    hook: str | None = None
+    look: dict | str | None = None
+    content: dict | list | None = None
+    img: str | None = None        # "" = the picture was removed; left out = unchanged
+    mime: str | None = None
+    pdf: str | None = None
+    updated_ms: int | None = None
+    media_ms: int | None = None
+    media_away: bool | None = None   # sent without its picture/PDF (an older draft): the file stays on that device
+
+
+class WriteDraftStatus(BaseModel):
+    status: str = ""             # "posted" | "kept" | ""
+    kept_for: str = ""
+
+
+def _draft_id(cid: str) -> int:
+    try:
+        n = int(cid)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    if not 1_000_000_000_000 <= n <= 9_999_999_999_999:   # a browser draft id is a millisecond timestamp
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return n
+
+
+@app.get("/write-drafts")
+def list_write_drafts(x_token: str = Header(None)):
+    """What this account made on Write, newest first, for Recent on any device and for Post history."""
+    user = _require_user(x_token)
+    return write_drafts.list_for(user["id"])
+
+
+@app.get("/write-drafts/{cid}")
+def get_write_draft(cid: str, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    d = write_drafts.get(user["id"], _draft_id(cid))
+    if not d:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return d
+
+
+@app.put("/write-drafts/{cid}")
+def put_write_draft(cid: str, body: WriteDraftBody, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    _rate_limit(f"wdraft:{user['id']}", 300)
+    result = write_drafts.save(user["id"], _draft_id(cid), body.model_dump(exclude_unset=True))
+    if result.get("error") == "deleted":
+        raise HTTPException(status_code=410, detail="This draft was removed on another device.")
+    return result
+
+
+@app.post("/write-drafts/{cid}/status")
+def status_write_draft(cid: str, body: WriteDraftStatus, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    if not write_drafts.set_status(user["id"], _draft_id(cid), body.status, body.kept_for):
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    return {"ok": True}
+
+
+@app.delete("/write-drafts/{cid}")
+def delete_write_draft(cid: str, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    write_drafts.delete(user["id"], _draft_id(cid))
+    return {"ok": True}
 
 
 # ── Keep a post made on Write for a later posting day (2 Dec 2026, CUSP) ─────────────────────────────────────

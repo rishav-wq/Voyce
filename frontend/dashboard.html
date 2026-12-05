@@ -580,6 +580,7 @@
     .lp-pics { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }
     .lp-pics img { height: 190px; width: auto; border-radius: 8px; border: 1px solid #e4e7ec; flex: none; }
     .lp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .lp-acts a.act-btn { text-decoration: none; display: inline-flex; align-items: center; }
     .lp-note { font-size: 12.5px; color: #5b6270; line-height: 1.55; margin: 10px 0 0; }
     .pend-card.flash { box-shadow: 0 0 0 3px rgba(36,54,94,.18); transition: box-shadow .6s; }
     /* Save for later on a draft: the posting days as one-tap choices (5 Dec 2026; was a small "Post it: now" box) */
@@ -4688,16 +4689,21 @@
 
     // ── Activity log ──────────────────────────────────────────────────────────
     async function loadLog() {
+      // What was made on Write comes too (fix D, 5 Dec 2026): it's kept on the account now, so it has a tab here
+      const wP = fetch("/write-drafts", { headers: { "x-token": getToken() } })
+        .then(r => (r.ok ? r.json() : { drafts: [] })).catch(() => ({ drafts: [] }));
       const res = await fetch("/companies/log", { headers: {"x-token": getToken()} });
       if (!res.ok) return;
       const log = await res.json();
       renderGlance(log);
       _logRows = log;
+      _writeRows = ((await wP).drafts || []);
       renderLog();
     }
 
     let _logRows = [];
     let _logShown = [];   // the rows on screen, in order, for opening one
+    let _writeRows = [], _writeShown = [];   // posts made on Write (fix D), for the "Written on Write" tab
     let _logShowAll = false;
     const LOG_PAGE = 12;
 
@@ -4738,7 +4744,7 @@
       const container = document.getElementById("log-container");
       if (!container) return;
       const all = _logRows;
-      if (!all.length) {
+      if (!all.length && !_writeRows.length) {
         container.innerHTML = `<div class="empty-state" style="padding:22px 0;"><p>No posts yet. Anything Voyce publishes or queues shows up here.</p></div>`;
         return;
       }
@@ -4748,9 +4754,11 @@
       const tabs = `<div class="lg-tabs">
         <button class="${_logTab === "published" ? "on" : ""}" onclick="setLogTab('published')">Published (${nPub})</button>
         <button class="${_logTab === "not" ? "on" : ""}" onclick="setLogTab('not')">Not posted (${all.length - nPub})</button>
-        ${names.length > 1 ? `<select onchange="setLogWho(this.value)" aria-label="Profile"><option value="">All profiles</option>${
+        ${_writeRows.length ? `<button class="${_logTab === "write" ? "on" : ""}" onclick="setLogTab('write')">Written on Write (${_writeRows.length})</button>` : ""}
+        ${names.length > 1 && _logTab !== "write" ? `<select onchange="setLogWho(this.value)" aria-label="Profile"><option value="">All profiles</option>${
           names.map(n => `<option ${n === _logWho ? "selected" : ""}>${_escHtml(n)}</option>`).join("")}</select>` : ""}
       </div>`;
+      if (_logTab === "write") { container.innerHTML = tabs + _writeTable(); return; }
       const log = all.filter(e => (_logTab === "published" ? isPub(e) : !isPub(e)) && (!_logWho || e.company_name === _logWho));
       if (!log.length) {
         container.innerHTML = tabs + `<div class="empty-state" style="padding:22px 0;"><p>${_logTab === "published"
@@ -4890,6 +4898,67 @@
       toast(d.picture_lost
         ? "Back in Today as a text post: its picture was cleared when it was skipped. Add one there if you like."
         : "Back in Today. Edit it, post it now, or save it for one of your posting days.", "success");
+    }
+
+    // ── Written on Write (fix D, 5 Dec 2026): posts made on the Write page, kept on the account, on any device ──
+    function _writeTable() {
+      const profName = id => ((currentProfiles || []).find(p => p.id === id) || {}).name || "";
+      const shown = _logShowAll ? _writeRows : _writeRows.slice(0, LOG_PAGE);
+      _writeShown = shown;
+      let lastWeek = "";
+      const rows = shown.map((d, idx) => {
+        const when = new Date(Number(d.created_ms || d.cid));
+        const wk = _weekLabel(when);
+        const group = wk !== lastWeek ? `<tr class="lg-group"><td colspan="7">${wk}</td></tr>` : "";
+        lastWeek = wk;
+        const [label, kind] = d.status === "posted" ? ["Posted from Write", "ok"]
+          : d.status === "kept" ? [`Kept for ${d.kept_for || "later"}`, "ok"] : ["Not posted yet", "muted"];
+        const text = (d.text || "").replace(/\s+/g, " ").trim();
+        const snip = text.length > 90 ? _escHtml(text.slice(0, 90)) + "…" : _escHtml(text);
+        const what = d.kind === "carousel" ? "Carousel" : d.has_img ? "Post with a picture" : "Post";
+        return group + `<tr class="lg-row" tabindex="0" role="button" title="Open this post" onclick="openWritePost(${idx})"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openWritePost(${idx});}">
+          <td class="lg-when"><span>${when.toLocaleDateString([], { day: "numeric", month: "short" })}</span><span class="lg-time">${when.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span></td>
+          <td class="lg-who">${_escHtml(profName(d.profile_id) || d.name || "")}</td>
+          <td class="lg-what">${what}</td>
+          <td><span class="lg-pill ${kind}">${_escHtml(label)}</span></td>
+          <td class="lg-eng"><span class="lg-dash">—</span></td>
+          <td class="lg-text" title="${_escHtml(text).slice(0, 400)}">${snip}</td>
+          <td class="lg-link"></td>
+        </tr>`;
+      }).join("");
+      const more = _writeRows.length > LOG_PAGE
+        ? `<div class="lg-foot">Showing ${shown.length} of ${_writeRows.length}
+             <a href="#" onclick="toggleLogAll();return false;">${_logShowAll ? "show fewer" : `show all ${_writeRows.length}`}</a></div>` : "";
+      return `<p class="sec-sub" style="margin:4px 0 10px;">Posts you made on the Write page, from any laptop or phone. Open one to post it, save it for a posting day, or copy it.</p>
+        <div class="lg-scroll"><table class="log-table">
+        <thead><tr><th>When</th><th>Profile</th><th>What</th><th>Result</th><th title="Likes + comments + reposts">Eng.</th><th>Post</th><th></th></tr></thead>
+        <tbody>${rows}</tbody></table></div>${more}`;
+    }
+    function openWritePost(i) {
+      const d = _writeShown[i];
+      if (!d) return;
+      _logOpen = { e: { post_text: d.text || "" }, view: { post_text: d.text || "" } };   // Copy the text reads this
+      const when = new Date(Number(d.created_ms || d.cid));
+      const who = ((currentProfiles || []).find(p => p.id === d.profile_id) || {}).name || d.name || "";
+      document.getElementById("lp-title").textContent = d.kind === "carousel" ? "Carousel from Write" : "Post from Write";
+      document.getElementById("lp-sub").textContent = [who, when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })
+        + " · " + when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })].filter(Boolean).join(" · ");
+      const [label, kind] = d.status === "posted" ? ["Posted from Write", "ok"]
+        : d.status === "kept" ? [`Kept for ${d.kept_for || "later"}`, "ok"] : ["Not posted yet", "muted"];
+      const pic = d.thumb ? `<div class="lp-pics"><img src="data:image/jpeg;base64,${d.thumb}" alt="Its picture"></div>`
+        : d.kind === "carousel" && d.hook ? `<div class="lp-meta"><span>First slide: “${_escHtml(d.hook)}”</span></div>` : "";
+      let note = d.status === "posted" ? "This one was posted from Write. You can open it there to post a version again."
+        : d.status === "kept" ? "It's kept for a posting day and waits in Today until then."
+        : "In Write you can edit it, post it now, or save it for one of your posting days.";
+      if (d.media_dropped) note += " Its picture is on the device it was made on; the text is here.";
+      document.getElementById("lp-body").innerHTML = `<div class="lp-meta"><span class="lg-pill ${kind}">${_escHtml(label)}</span></div>
+        ${pic}<div class="lp-text">${_escHtml(d.text || "") || '<span style="color:#7a8190;">No text was saved for this one.</span>'}</div>
+        <div class="lp-acts"><a class="act-btn primary" href="/tool#draft=${encodeURIComponent(d.cid)}">Open it in Write</a>
+          <button class="act-btn" onclick="copyLogPost(this)">Copy the text</button></div>
+        <p class="lp-note">${note}</p>`;
+      document.getElementById("logpost-overlay").classList.add("open");
+      document.body.style.overflow = "hidden";
     }
 
     // ── Topic suggestions (based on designation + current trends) ────────────
