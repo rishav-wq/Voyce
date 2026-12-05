@@ -3171,6 +3171,60 @@ def unhold_pending(pending_id: str, x_token: str = Header(None)):
     return {"status": "pending"}
 
 
+# ── Edits that stay, drafts that come back (5 Dec 2026, CUSP) ────────────────────────────────────────────────
+class PendingTextRequest(BaseModel):
+    text: str = ""
+
+
+@app.post("/pending/{pending_id}/text")
+def save_pending_text_route(pending_id: str, request: PendingTextRequest, x_token: str = Header(None)):
+    """The Today card's text, saved as it's typed: the edited draft is kept until it's posted, kept for a day or
+    skipped, and the next morning's draft doesn't replace it."""
+    user = _require_user(x_token)
+    _rate_limit(f"pendtext:{user['id']}", 120)
+    from autonomous import save_pending_text
+    result = save_pending_text(pending_id, user["id"], request.text)
+    if result.get("error") == "empty":
+        raise HTTPException(status_code=400, detail="The post is empty. Write something, or skip it.")
+    if result.get("error") == "too_long":
+        raise HTTPException(status_code=400, detail="LinkedIn posts can be up to 3,000 characters.")
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail="That post is no longer waiting, so the change wasn't saved.")
+    if result.get("first"):
+        analytics.capture(user["id"], "draft_edit_saved", {})
+    return {"status": result["status"]}
+
+
+@app.post("/pending/{pending_id}/restore")
+def restore_pending_route(pending_id: str, x_token: str = Header(None)):
+    """From Post history: a replaced, expired or skipped draft back in Today."""
+    user = _require_user(x_token)
+    _rate_limit(f"pendrestore:{user['id']}", 20)
+    from autonomous import restore_pending
+    result = restore_pending(pending_id, user["id"])
+    if result.get("error") == "no_profile":
+        raise HTTPException(status_code=409, detail="The profile this post was written for has been deleted.")
+    if result.get("error") == "not_restorable":
+        raise HTTPException(status_code=409, detail="This one can't come back: it was posted, or it's a video day.")
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail="Post not found.")
+    if not result.get("already"):
+        analytics.capture(user["id"], "draft_restored", {"was": result.get("was", "")})
+        partner_panel.log(user, "restored", "Brought back a draft from Post history")
+    return result
+
+
+@app.get("/pending/{pending_id}/view")
+def view_pending_route(pending_id: str, x_token: str = Header(None)):
+    """One draft in full, for Post history."""
+    user = _require_user(x_token)
+    from autonomous import pending_view
+    view = pending_view(pending_id, user["id"])
+    if not view:
+        raise HTTPException(status_code=404, detail="Post not found.")
+    return view
+
+
 # ── Keep a post made on Write for a later posting day (2 Dec 2026, CUSP) ─────────────────────────────────────
 def _own_profile(user: dict, profile_id: str) -> dict:
     company = get_company(profile_id) if profile_id else None
@@ -3262,8 +3316,10 @@ _APPROVE_DONE = {
     "approved":   ("Already posted", "This post was approved and is live on LinkedIn."),
     "publishing": ("Posting now", "This post is being published. Check LinkedIn in a minute."),
     "discarded":  ("Skipped", "You skipped this post, so it won't go out."),
-    "superseded": ("Replaced by a newer post", "Voyce wrote a newer post for this profile. That one is waiting in your queue."),
-    "expired":    ("This post expired", "It wasn't approved within 48 hours, so it won't go out. Stale news never ships."),
+    "superseded": ("Replaced by a newer post", "Voyce wrote a newer post for this profile. That one is waiting in your queue. "
+                                               "Still want this one? Bring it back and it waits beside the new one."),
+    "expired":    ("This post expired", "It wasn't approved within 48 hours, so it won't go out on its own. "
+                                        "Still want it? Bring it back and it waits for you."),
 }
 
 
@@ -3351,9 +3407,12 @@ def approve_page(token: str, request: Request):
                 live = _btn("View it on LinkedIn", _li_post_url(row["post_urn"]), primary=True) + " "
             if pend.get("ig_token") and not partners.current():
                 live += _btn("Instagram version", f"/ig/{pend['ig_token']}") + " "
+        # A replaced or expired draft can come back (5 Dec 2026): it waits, kept, until it's posted, saved or skipped
+        back = (_btn("Bring it back", primary=True, form_action=f"/approve/{token}/restore") + " "
+                if status in ("superseded", "expired") and pend.get("format") != "diy_video" else "")
         return _approve_shell(title, f'<p style="color:#444;line-height:1.6;">{html_escape(msg)}</p>'
                               + (_another_box(pend, token) if status == "discarded" else "")
-                              + f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{live}{_btn("Open Voyce", "/setup")}</p>')
+                              + f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{back}{live}{_btn("Open Voyce", "/setup")}</p>')
     if pend.get("format") == "diy_video":
         return _approve_shell("Your video day", '<p style="color:#444;line-height:1.6;">This one is a video you make '
                               'yourself. Open Voyce for the caption and the prompt for your video tool.</p>'
@@ -3374,7 +3433,8 @@ def approve_page(token: str, request: Request):
     # With daily posting on, the next post replaces this one well before it expires, as the email says
     company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
     daily = bool(company.get("active"))
-    when = "replaced by your next post" if daily else f"expires in {hours} h"
+    when = ("saved, waits for you" if pend.get("kept")   # edited or brought back: not replaced, doesn't expire (5 Dec 2026)
+            else "replaced by your next post" if daily else f"expires in {hours} h")
     import draft_card
     preview = draft_card.preview_html(pend, company)   # the post as it looks in the LinkedIn feed (2 Dec 2026)
     from autonomous import hold_days
@@ -3480,7 +3540,24 @@ def _edit_box(pend: dict) -> str:
             f'{html_escape(text)}</textarea>'
             # sized to its text once the page has laid out (no CSS can do this; the handler is the same as oninput)
             '<script>(function(){var t=document.querySelector(\'textarea[name="text"]\');if(t){' + grow.replace("this", "t") + '}})();</script>'
-            '<p style="font-size:12.5px;color:#6b7280;margin:6px 0 0;line-height:1.5;">✎ Edit it here: what\'s in the box is what posts.</p>')
+            '<p id="edit-note" style="font-size:12.5px;color:#6b7280;margin:6px 0 0;line-height:1.5;">✎ Edit it here: what\'s in '
+            'the box is what posts. Changes save as you type.</p>'
+            # Saved as it's typed (5 Dec 2026): an edit left without approving used to be lost, and the next draft replaced it
+            + _EDIT_SAVE_JS)
+
+
+_EDIT_SAVE_JS = """<script>(function(){
+var t=document.querySelector('textarea[name="text"]'),n=document.getElementById('edit-note');if(!t||!n)return;
+var url=location.pathname.split('/').slice(0,3).join('/')+'/text',last=t.value.trim(),timer=null;
+function say(s,c){n.textContent=s;n.style.color=c||'#6b7280';}
+function save(keep){clearTimeout(timer);timer=null;var v=t.value.trim();if(!v||v===last)return;
+ fetch(url,{method:'POST',keepalive:!!keep,headers:{'Content-Type':'application/json'},body:JSON.stringify({text:v})})
+ .then(function(r){if(!r.ok)throw 0;last=v;say('✓ Your edits are saved. This version waits for you until you post, keep or skip it.','#1d7a4a');})
+ .catch(function(){say('Your last change didn\\'t save. It tries again as you type.','#b3261e');});}
+t.addEventListener('input',function(){clearTimeout(timer);say('Saving your edit…');timer=setTimeout(save,900);});
+t.addEventListener('blur',function(){if(timer)save();});
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden'&&timer)save(true);});
+})();</script>"""
 
 
 def _style_box(pend: dict, token: str) -> str:
@@ -3542,6 +3619,45 @@ def posted_by_hand_from_link(token: str, request: Request):
     return _approve_shell("Posted ✓", '<p style="color:#444;line-height:1.6;">Marked as posted. Connect LinkedIn in '
                           '<a href="/setup#profiles" style="color:#24365e;font-weight:600;">Settings</a> and the next one '
                           'posts from the email in one tap.</p>' + note + _another_box(pend, token))
+
+
+@app.post("/approve/{token}/restore")
+def restore_from_link(token: str, request: Request):
+    """"Bring it back" on a replaced or expired draft's page: it waits again, kept, beside any newer one."""
+    _rate_limit(f"approvelink:{_client_ip(request)}", 10)
+    from autonomous import restore_pending
+    pend = _pending_by_token(token)
+    if not pend:
+        return approve_page(token, request)
+    result = restore_pending(pend["id"], pend["user_id"])
+    if result.get("error") == "no_profile":
+        return _approve_shell("Can't bring it back", '<p style="color:#444;line-height:1.6;">The profile this post was '
+                              'written for has been deleted.</p>' + f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup")}</p>')
+    if not result.get("error") and not result.get("already"):
+        analytics.capture(pend["user_id"], "draft_restored", {"was": result.get("was", ""), "via": "email"})
+    return RedirectResponse(f"/approve/{token}", status_code=303)
+
+
+class LinkTextRequest(BaseModel):
+    text: str = ""
+
+
+@app.post("/approve/{token}/text")
+def save_text_from_link(token: str, req: LinkTextRequest, request: Request):
+    """The review page's text box, saved as it's typed (5 Dec 2026): leaving without approving no longer loses the
+    edit, and the edited draft is kept until it's posted, kept for a day or skipped."""
+    _rate_limit(f"approvetext:{_client_ip(request)}", 120)
+    from autonomous import save_pending_text
+    pend = _pending_by_token(token)
+    if not pend or pend.get("status") not in ("pending", "held"):
+        raise HTTPException(status_code=404, detail="This post is no longer waiting.")
+    result = save_pending_text(pend["id"], pend["user_id"], req.text)
+    if result.get("error"):
+        raise HTTPException(status_code=400 if result["error"] in ("empty", "too_long") else 404,
+                            detail="The change wasn't saved.")
+    if result.get("first"):
+        analytics.capture(pend["user_id"], "draft_edit_saved", {"via": "email"})
+    return {"status": result["status"]}
 
 
 def _free_tries_note(user_id: str) -> str:
@@ -5268,18 +5384,21 @@ def _with_outcomes(log: list) -> list:
     states = {}
     if ids:
         try:
-            states = {p["id"]: p.get("status") for p in db.pending_posts.find({"id": {"$in": ids}}, {"id": 1, "status": 1})}
+            states = {p["id"]: (p.get("status"), bool(p.get("kept")))
+                      for p in db.pending_posts.find({"id": {"$in": ids}}, {"id": 1, "status": 1, "kept": 1})}
         except Exception:
             logging.exception("[Log] could not read pending posts")
     cutoff = (datetime.now() - timedelta(hours=PENDING_TTL_HOURS)).isoformat()
     out = []
     for e in log:
         if e.get("status") == "pending_approval":
-            st = states.get(e.get("pending_id"))
+            st, kept = states.get(e.get("pending_id"), (None, False))
             if st == "approved":
                 continue
             if st in ("expired", "discarded", "superseded"):
                 e = {**e, "status": st}
+            elif st == "held" or (st == "pending" and kept):
+                pass   # edited or brought back: still waiting, however old (5 Dec 2026)
             elif (e.get("timestamp") or "") < cutoff:
                 e = {**e, "status": "expired"}
         out.append(e)

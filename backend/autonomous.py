@@ -2907,12 +2907,15 @@ def _publish_payload(user_id: str, payload: dict, mentions: list | None = None) 
 
 def _save_pending(company: dict, post_type: str, payload: dict) -> str:
     """Store a held post. One pending item per profile: a fresh generation supersedes
-    any older unapproved one (yesterday's news post shouldn't linger as an option)."""
+    any older unapproved one (yesterday's news post shouldn't linger as an option).
+    A draft the author edited or brought back is kept (5 Dec 2026, CUSP: an edited draft was replaced by the next
+    morning's and couldn't be opened again): it waits beside the new one until they post, keep or skip it."""
     import uuid
     import secrets
     import base64 as _b64
     payload = {**payload, **{k: payload[k].strip() for k in ("post_text", "publish_text") if isinstance(payload.get(k), str)}}
-    old = [p["id"] for p in db.pending_posts.find({"company_id": company["id"], "status": "pending"}, {"id": 1})]
+    old = [p["id"] for p in db.pending_posts.find({"company_id": company["id"], "status": "pending", "kept": {"$ne": True}},
+                                                  {"id": 1})]
     if old:
         db.pending_posts.update_many({"id": {"$in": old}}, {"$set": {"status": "superseded"}})
         db.post_log.update_many({"pending_id": {"$in": old}, "status": "pending_approval"},
@@ -2988,9 +2991,10 @@ def hold_pending_post(pending_id: str, user_id: str, publish_on: str, edited_tex
     if not day:
         return {"error": "bad_day"}
     fields = {"status": "held", "publish_on": publish_on, "held_at": datetime.now().isoformat()}
-    edited_text = (edited_text or "").strip()
+    edited_text = (edited_text or "").replace("\r\n", "\n").strip()
     if edited_text and edited_text != (pend.get("post_text") or "").strip():
-        fields.update({"post_text": edited_text, "edited": True})
+        # publish_text too: it's what goes out on the day (5 Dec 2026: an edit kept for later posted the original)
+        fields.update({"post_text": edited_text, "publish_text": edited_text, "edited": True})
     if not db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": fields}).modified_count:
         return {"error": "not_found"}
     db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"},
@@ -3273,6 +3277,95 @@ def discard_pending_post(pending_id: str, user_id: str) -> dict:
         db.post_log.update_many({"pending_id": pending_id, "status": {"$in": ["pending_approval", "held"]}},
                                 {"$set": {"status": "discarded"}})
     return {"ok": r.modified_count > 0}
+
+
+# ── Edits that stay, and drafts that come back (5 Dec 2026, CUSP: "I edited it, couldn't post it, I can see it in the
+# older list but can't open it"). An edit on the Today card is saved as it's typed, and an edited draft is kept: it
+# doesn't expire and the next morning's draft doesn't replace it. A draft that was replaced, expired or skipped can
+# be brought back from Post history to Today, where it is approved, kept for a day or skipped like any other.
+RESTORABLE = ("superseded", "expired", "discarded")
+
+
+def _clean_text(text: str) -> str:
+    return (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def save_pending_text(pending_id: str, user_id: str, text: str) -> dict:
+    """The Today card's text, saved: post_text (what's shown) and publish_text (what goes out) both change."""
+    text = _clean_text(text)
+    if not text:
+        return {"error": "empty"}
+    if len(text) > 3000:
+        return {"error": "too_long"}
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id, "status": {"$in": ["pending", "held"]}},
+                                     {"_id": 0, "post_text": 1, "original_text": 1, "kept": 1})
+    if not pend:
+        return {"error": "not_found"}
+    if text == _clean_text(pend.get("post_text")):
+        return {"status": "unchanged", "first": False}
+    fields = {"post_text": text, "publish_text": text, "edited": True, "kept": True,
+              "edited_at": datetime.now().isoformat()}
+    first = not pend.get("original_text")
+    if first:
+        fields["original_text"] = pend.get("post_text") or ""
+    if not db.pending_posts.update_one({"id": pending_id, "status": {"$in": ["pending", "held"]}},
+                                       {"$set": fields}).modified_count:
+        return {"error": "not_found"}
+    db.post_log.update_many({"pending_id": pending_id, "status": {"$in": ["pending_approval", "held"]}},
+                            {"$set": {"post_text": text}})
+    return {"status": "saved", "first": first}
+
+
+def restore_pending(pending_id: str, user_id: str) -> dict:
+    """A replaced, expired or skipped draft back in Today, kept (it won't expire or be replaced). A picture or
+    carousel whose file was cleared (a skipped draft's is) comes back as a text post."""
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id},
+                                     {"_id": 0, "status": 1, "format": 1, "company_id": 1, "kept": 1, "created_at": 1,
+                                      "publish_on": 1})
+    if not pend:
+        return {"error": "not_found"}
+    st = pend.get("status")
+    if st == "pending" and not pend.get("kept") and not pend.get("publish_on") and is_expired(pend):
+        # past its 48 hours but not yet marked expired (that happens lazily): keeping it is enough
+        db.pending_posts.update_one({"id": pending_id, "status": "pending"},
+                                    {"$set": {"kept": True, "restored_at": datetime.now().isoformat()}})
+        return {"status": "pending", "was": "expired", "picture_lost": False}
+    if st in ("pending", "held"):
+        return {"status": st, "already": True}
+    if st not in RESTORABLE or pend.get("format") == "diy_video":
+        return {"error": "not_restorable"}
+    if not db.companies.find_one({"id": pend.get("company_id", ""), "user_id": user_id}, {"_id": 1}):
+        return {"error": "no_profile"}
+    fields = {"status": "pending", "kept": True, "restored_at": datetime.now().isoformat()}
+    unset = {"replaced_by": "", "publish_on": "", "held_at": ""}
+    picture_lost = False
+    if pend.get("format") in ("tweet_card", "carousel") and not db.pending_posts.find_one(
+            {"id": pending_id, "asset_b64": {"$exists": True, "$nin": ["", None]}}, {"_id": 1}):
+        fields["format"] = "text"
+        unset.update({"slide_previews": "", "card_line": "", "card_kind": ""})
+        picture_lost = True
+    if not db.pending_posts.update_one({"id": pending_id, "status": st}, {"$set": fields, "$unset": unset}).modified_count:
+        return {"error": "not_found"}
+    db.post_log.update_many({"pending_id": pending_id, "status": {"$in": list(RESTORABLE)}},
+                            {"$set": {"status": "pending_approval"}})
+    logger.info(f"[Approval] {pending_id} brought back from {st}" + (" as text" if picture_lost else ""))
+    return {"status": "pending", "was": st, "picture_lost": picture_lost}
+
+
+def pending_view(pending_id: str, user_id: str) -> dict | None:
+    """One draft in full for Post history: its text, its slide or card previews, and whether it can come back."""
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id},
+                                     {"_id": 0, "asset_b64": 0, "extra_b64": 0, "approve_token": 0, "token": 0})
+    if not pend:
+        return None
+    st = pend.get("status", "")
+    restorable = st in RESTORABLE and pend.get("format") != "diy_video" and bool(
+        db.companies.find_one({"id": pend.get("company_id", ""), "user_id": user_id}, {"_id": 1}))
+    return {"id": pend["id"], "status": st, "format": pend.get("format", "text"), "post_type": pend.get("post_type", ""),
+            "post_text": pend.get("post_text", ""), "company_id": pend.get("company_id", ""),
+            "company_name": pend.get("company_name", ""), "created_at": pend.get("created_at", ""),
+            "slide_previews": (pend.get("slide_previews") or [])[:12], "edited": bool(pend.get("edited")),
+            "kept": bool(pend.get("kept")), "restorable": restorable}
 
 
 def _append_log(entry: dict):

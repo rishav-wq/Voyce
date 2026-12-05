@@ -570,6 +570,30 @@
     .log-table td { padding: 11px 16px; font-size: 13px; border-top: 1px solid #f0f0f0; color: #333; }
     /* Status is a pill now (see .lg-pill), so the old bare-colour classes are gone. */
     .log-table .lg-text { max-width: 300px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+    /* A row opens the post in full (5 Dec 2026, CUSP: "I can see it in the older list but can't open it") */
+    .log-table tr.lg-row { cursor: pointer; }
+    .log-table tr.lg-row:hover td, .log-table tr.lg-row:focus-visible td { background: #f7f9fc; }
+    .log-table tr.lg-row:focus-visible { outline: 2px solid #24365e; outline-offset: -2px; }
+    .lp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: #5b6270; margin-bottom: 14px; }
+    .lp-text { white-space: pre-wrap; font-size: 14.5px; line-height: 1.6; color: #1f2329; border: 1px solid #e4e7ec;
+      border-radius: 12px; padding: 14px 16px; background: #fff; }
+    .lp-pics { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 14px; }
+    .lp-pics img { height: 190px; width: auto; border-radius: 8px; border: 1px solid #e4e7ec; flex: none; }
+    .lp-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .lp-note { font-size: 12.5px; color: #5b6270; line-height: 1.55; margin: 10px 0 0; }
+    .pend-card.flash { box-shadow: 0 0 0 3px rgba(36,54,94,.18); transition: box-shadow .6s; }
+    /* Save for later on a draft: the posting days as one-tap choices (5 Dec 2026; was a small "Post it: now" box) */
+    .keep-days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding: 10px 12px;
+      border: 1px solid #e4e7ec; border-radius: 10px; background: #fbfcfe; font-size: 12.5px; color: #5b6270; }
+    .keep-days[hidden] { display: none; }
+    .keep-days .kd-day { font: 600 12.5px/1 inherit; font-family: inherit; padding: 7px 11px; border: 1.5px solid #d3d8e0; border-radius: 999px;
+      background: #fff; color: #16181d; cursor: pointer; }
+    .keep-days .kd-day:hover { border-color: #24365e; }
+    .keep-days .kd-day:disabled { opacity: .55; cursor: default; }
+    .keep-days .kd-note { flex-basis: 100%; margin-top: 2px; }
+    .pc-edit.saved { color: #1d7a4a; font-weight: 600; }
+    .pc-edit.failed { color: #b3261e; font-weight: 600; }
+    .pend-exp.kept { background: #e8f5ee; color: #1d7a4a; }
 
     /* ── Toast ── */
     #toast {
@@ -1301,7 +1325,7 @@
         <h2>Post history</h2>
         <a class="nav-link" onclick="loadLog()">Refresh</a>
       </div>
-      <p class="sec-sub">Everything Voyce wrote for you, newest first: posted, skipped, or replaced by the next day's post.</p>
+      <p class="sec-sub">Everything Voyce wrote for you, newest first: posted, skipped, or replaced by the next day's post. Click one to read it in full or bring it back.</p>
       <div id="log-container"></div>
     </div>
   </main>
@@ -3791,11 +3815,16 @@
             <div id="diy-prompt-${p.id}" style="white-space:pre-wrap;font-size:12.5px;color:#555;line-height:1.5;max-height:140px;overflow-y:auto;">${_escHtml(p.gen_prompt || "")}</div>
           </div>` : "";
         const isHeld = p.status === "held";
-        const holdPick = (p.hold_days || []).length ? `
-            <label style="font-size:12.5px;color:#5b6270;display:inline-flex;align-items:center;gap:6px;">Post it
-              <select id="hold-${p.id}" aria-label="When to post it" style="font:inherit;font-size:12.5px;padding:5px 7px;border:1.5px solid #d3d8e0;border-radius:8px;background:#fff;">
-                <option value="">now</option>${p.hold_days.map(d => `<option value="${_escHtml(d.date)}">on ${_escHtml(d.label)}</option>`).join("")}
-              </select></label>` : "";
+        // Save for later: a button and the posting days as one-tap choices (5 Dec 2026: the "Post it: now" box beside
+        // Approve went unnoticed, and a draft a seat meant for Monday was replaced instead)
+        const hasDays = (p.hold_days || []).length > 0;
+        const holdPick = hasDays ? `
+            <button class="act-btn" id="keep-btn-${p.id}" onclick="toggleKeepDays('${p.id}')" aria-expanded="false" aria-controls="keep-days-${p.id}">Save for later</button>` : "";
+        const keepDays = hasDays && !isHeld && !isDiy ? `
+          <div class="keep-days" id="keep-days-${p.id}" hidden role="group" aria-label="Which day to post it">
+            <span>Post it on</span>${p.hold_days.slice(0, 6).map(d => `<button type="button" class="kd-day" onclick="approvePending('${p.id}', this, false, '${_escHtml(d.date)}')">${_escHtml(d.label)}</button>`).join("")}
+            <span class="kd-note">At ${_escHtml(p.post_time || "your usual time")} that day. It goes out without another tap, and you can still change or skip it here until then.</span>
+          </div>` : "";
         const actions = isHeld ? `
             <span class="up-pick" style="align-self:center;">Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}</span>
             <button class="act-btn" onclick="approvePending('${p.id}', this)">Post it now instead</button>
@@ -3824,13 +3853,14 @@
           <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
           ${isDiy ? "" : _cardEditorApp(p)}
           <div id="diy-caption-${p.id}" class="pend-text" contenteditable="true" spellcheck="true"
-               oninput="markPendingEdited('${p.id}')">${_escHtml(p.post_text)}</div>
-          <div id="edit-hint-${p.id}" class="pc-edit">${_PC_IC.pen}<span>Tap the text to change it</span></div>
+               oninput="markPendingEdited('${p.id}')" onblur="_flushPendText('${p.id}')">${_escHtml(p.post_text)}</div>
+          <div id="edit-hint-${p.id}" class="pc-edit${p.edited ? " saved" : ""}">${_PC_IC.pen}<span>${p.edited ? "Your edits are saved. This version waits here until you post, save or skip it." : "Tap the text to change it. Changes save as you type."}</span></div>
           ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button><div id="pend-lip-${p.id}" hidden></div>`}
           ${srcLine}
           ${igLine}
           ${diyBlock}
           <div class="pend-actions">${actions}</div>
+          ${keepDays}
           ${isDiy ? "" : _styleRow(p)}
         </div>`;
       }).join("");
@@ -3877,7 +3907,10 @@
       document.querySelectorAll("[data-until]").forEach(el => { const p = (window._pendingById || {})[el.dataset.until]; if (p) el.innerHTML = _expiresChip(p); });
     }
     function _expiresChip(p) {
-      if (!p.expires_at || p.format === "diy_video" || p.status === "held") return "";
+      if (p.format === "diy_video" || p.status === "held") return "";
+      if (p.kept)   // edited or brought back: the next draft doesn't replace it and it doesn't expire (5 Dec 2026)
+        return `<span class="pend-exp pc-until kept" title="You edited or kept this draft, so the next one doesn't replace it">${_PC_IC.pen}Saved · waits for you</span>`;
+      if (!p.expires_at) return "";
       // With daily posting on, the next draft replaces this one well before the 48 hours (the email says so too;
       // the chip used to promise two days).
       const prof = (currentProfiles || []).find(x => x.id === p.company_id);
@@ -3989,22 +4022,72 @@
     function markPendingEdited(id) {
       const box = document.getElementById(`pend-lip-${id}`), p = (window._pendingById || {})[id];
       if (box && !box.hidden && p) { box.innerHTML = _liPreviewHtml(p); _lipFit(id); }   // the preview follows the text
+      _queuePendText(id);
+    }
+
+    // ── The draft's text saves as it's typed (5 Dec 2026, CUSP: an edit was lost when the seat left without approving,
+    // and the next morning's draft replaced it). Saved, the draft is kept: it waits until it's posted, saved or skipped.
+    const _pendSave = {};
+    function _editHint(id, state) {
       const hint = document.getElementById(`edit-hint-${id}`);
-      if (hint && !hint.dataset.touched) {
-        hint.dataset.touched = "1";
-        hint.classList.add("on");
-        hint.innerHTML = `${_PC_IC.pen}<span>Edited: your version is what posts</span>`;
-      }
+      if (!hint) return;
+      const say = { saving: "Saving your edit…", saved: "Your edits are saved. This version waits here until you post, save or skip it.",
+                    failed: "Your last change didn't save. Check your connection; it tries again as you type." }[state];
+      hint.className = "pc-edit" + (state === "saving" ? " on" : state === "saved" ? " saved" : " failed");
+      hint.innerHTML = `${_PC_IC.pen}<span>${say}</span>`;
+    }
+    function _queuePendText(id) {
+      const s = _pendSave[id] || (_pendSave[id] = {});
+      clearTimeout(s.timer);
+      _editHint(id, "saving");
+      s.timer = setTimeout(() => _savePendText(id), 900);
+    }
+    function _flushPendText(id) {
+      const s = _pendSave[id];
+      if (s && s.timer) _savePendText(id);
+    }
+    async function _savePendText(id, keepalive) {
+      const s = _pendSave[id] || (_pendSave[id] = {});
+      clearTimeout(s.timer); s.timer = null;
+      const box = document.getElementById(`diy-caption-${id}`);
+      if (!box) return;
+      const text = box.innerText.trim();
+      if (!text) { _editHint(id, "failed"); return; }
+      if (text === s.last) { _editHint(id, "saved"); return; }
+      try {
+        const r = await fetch(`/pending/${encodeURIComponent(id)}/text`, { method: "POST", keepalive: !!keepalive, headers: ah(),
+                                                                         body: JSON.stringify({ text }) });
+        if (!r.ok) throw new Error(String(r.status));
+        s.last = text;
+        const p = (window._pendingById || {})[id];
+        if (p) Object.assign(p, { post_text: text, edited: true, kept: true });
+        _editHint(id, "saved");
+        _refreshUntil();
+      } catch (_) { _editHint(id, "failed"); }
+    }
+    // Leaving the page (a tab closed, the app switched on a phone) still saves what was typed
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "hidden") return;
+      Object.keys(_pendSave).forEach(id => { if (_pendSave[id].timer) _savePendText(id, true); });
+    });
+    window.addEventListener("pagehide", () => {
+      Object.keys(_pendSave).forEach(id => { if (_pendSave[id].timer) _savePendText(id, true); });
+    });
+    function toggleKeepDays(id) {
+      const row = document.getElementById(`keep-days-${id}`), btn = document.getElementById(`keep-btn-${id}`);
+      if (!row) return;
+      row.hidden = !row.hidden;
+      if (btn) btn.setAttribute("aria-expanded", String(!row.hidden));
+      if (!row.hidden) { const first = row.querySelector(".kd-day"); if (first) first.focus({ preventScroll: true }); }
     }
 
     function _holdLabel(iso) {
       try { return new Date(iso + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }); }
       catch (_) { return iso || ""; }
     }
-    async function approvePending(id, btn, isDiy) {
+    async function approvePending(id, btn, isDiy, keepOn) {
       const restore = btn ? btn.textContent : "";
-      const pick = document.getElementById(`hold-${id}`);
-      let publishOn = pick ? pick.value : "";
+      let publishOn = keepOn || "";   // a day from Save for later; empty posts now
       const was = (window._pendingById || {})[id] || {};
       if (was.status === "held") {   // "Post it now instead": the draft is held, so it is reopened first
         const r0 = await fetch(`/pending/${id}/unhold`, { method: "POST", headers: { "x-token": getToken() } });
@@ -4614,6 +4697,7 @@
     }
 
     let _logRows = [];
+    let _logShown = [];   // the rows on screen, in order, for opening one
     let _logShowAll = false;
     const LOG_PAGE = 12;
 
@@ -4621,6 +4705,7 @@
     const _STATUS_LABEL = {
       posted:           ["Posted", "ok"],
       pending_approval: ["Waiting for approval", "warn"],
+      held:             ["Kept for a later day", "ok"],
       expired:          ["Expired — not approved", "muted"],
       discarded:        ["Skipped by you", "muted"],
       superseded:       ["Replaced by a newer draft", "muted"],
@@ -4674,8 +4759,9 @@
         return;
       }
       const shown = _logShowAll ? log : log.slice(0, LOG_PAGE);
+      _logShown = shown;
       let lastWeek = "";
-      const rows = shown.map(e => {
+      const rows = shown.map((e, idx) => {
         const when = _tsLocal(e.timestamp);
         const wk = _weekLabel(when);
         const group = wk !== lastWeek ? `<tr class="lg-group"><td colspan="7">${wk}</td></tr>` : "";
@@ -4688,15 +4774,16 @@
         const text = (e.post_text || e.error || "").replace(/\s+/g, " ").trim();
         const snip = text.length > 90 ? _escHtml(text.slice(0, 90)) + "…" : _escHtml(text);
         const src = (e.sources || []).find(x => /^https?:\/\//i.test(x.url || ""));
-        return group + `<tr>
+        return group + `<tr class="lg-row" tabindex="0" role="button" title="Open this post" onclick="openLogPost(${idx})"
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLogPost(${idx});}">
           <td class="lg-when"><span>${when.toLocaleDateString([], { day: "numeric", month: "short" })}</span><span class="lg-time">${when.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</span></td>
           <td class="lg-who">${_escHtml(e.company_name || "")}</td>
           <td class="lg-what">${_escHtml(e.post_type || "—")}${e.post_format === "carousel" ? ` <span class="lg-fmt">carousel</span>` : ""}</td>
           <td><span class="lg-pill ${kind}">${label}</span></td>
           <td class="lg-eng">${eng === null ? '<span class="lg-dash">—</span>' : eng}</td>
           <td class="lg-text" title="${_escHtml(text).slice(0, 400)}">${snip}</td>
-          <td class="lg-link">${url ? `<a href="${url}" target="_blank" rel="noopener" title="Open on LinkedIn">↗</a>` : ""}${
-            src ? ` <a href="${_escHtml(src.url)}" target="_blank" rel="noopener" title="Source: ${_escHtml(src.title || src.url)}" style="font-size:11px;color:#7a8190;">source</a>` : ""}</td>
+          <td class="lg-link">${url ? `<a href="${url}" target="_blank" rel="noopener" title="Open on LinkedIn" onclick="event.stopPropagation()">↗</a>` : ""}${
+            src ? ` <a href="${_escHtml(src.url)}" target="_blank" rel="noopener" title="Source: ${_escHtml(src.title || src.url)}" style="font-size:11px;color:#7a8190;" onclick="event.stopPropagation()">source</a>` : ""}</td>
         </tr>`;
       }).join("");
       const more = log.length > LOG_PAGE
@@ -4706,6 +4793,103 @@
       container.innerHTML = tabs + `<div class="lg-scroll"><table class="log-table">
         <thead><tr><th>When</th><th>Profile</th><th>What</th><th>Result</th><th title="Likes + comments + reposts">Eng.</th><th>Post</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table></div>${more}`;
+    }
+
+    // ── A post from Post history, in full (5 Dec 2026, CUSP: "I can see it in the older list but can't open it") ──
+    // Replaced, expired and skipped drafts can come back to Today, where they're posted, saved for a day or skipped.
+    let _logOpen = null;
+    async function openLogPost(i) {
+      const e = _logShown[i];
+      if (!e) return;
+      _logOpen = { e, view: null };
+      const when = _tsLocal(e.timestamp);
+      const [label, kind] = _STATUS_LABEL[e.status] || [e.status, "muted"];
+      document.getElementById("lp-title").textContent = e.post_type || "Post";
+      document.getElementById("lp-sub").textContent = [e.company_name, when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })
+        + " · " + when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })].filter(Boolean).join(" · ");
+      const body = document.getElementById("lp-body");
+      body.innerHTML = `<div class="lp-meta"><span class="lg-pill ${kind}">${_escHtml(label)}</span></div><p class="lp-note">Opening…</p>`;
+      const ov = document.getElementById("logpost-overlay");
+      ov.classList.add("open");
+      document.body.style.overflow = "hidden";
+      setTimeout(() => { const x = ov.querySelector(".panel-x"); if (x) x.focus({ preventScroll: true }); }, 60);
+      let v = null;
+      if (e.pending_id) {
+        try {
+          const r = await fetch(`/pending/${encodeURIComponent(e.pending_id)}/view`, { headers: ah() });
+          if (r.ok) v = await r.json();
+        } catch (_) {}
+      }
+      if (!_logOpen || _logOpen.e !== e) return;   // closed or another one opened meanwhile
+      _logOpen.view = v;
+      const text = (v && v.post_text) || e.post_text || e.error || "";
+      const pics = v && (v.slide_previews || []).length
+        ? `<div class="lp-pics">${v.slide_previews.map((b, n) => `<img src="data:image/jpeg;base64,${b}" alt="Picture ${n + 1}" loading="lazy">`).join("")}</div>` : "";
+      const url = _liPostUrl(e.post_urn);
+      let acts = "", note = "";
+      if (v && v.restorable) {
+        acts = `<button class="act-btn primary" onclick="restoreLogPost(this)">Bring it back to Today</button>`;
+        note = `It goes back to Today as a draft. Edit it there, post it now, or save it for one of your posting days. Nothing posts until you say so.`;
+      } else if (e.status === "pending_approval" || e.status === "held" || (v && (v.status === "pending" || v.status === "held"))) {
+        acts = `<button class="act-btn primary" onclick="goToTodayCard('${_escHtml(e.pending_id || "")}')">Open it in Today</button>`;
+      } else if (e.status === "posted" && url) {
+        acts = `<a class="act-btn primary" href="${url}" target="_blank" rel="noopener">View it on LinkedIn ↗</a>`;
+      }
+      if (text) acts += `<button class="act-btn" onclick="copyLogPost(this)">Copy the text</button>`;
+      if (!note && e.status !== "posted" && !(v && v.restorable) && e.pending_id && v && v.format === "diy_video")
+        note = "A video day can't come back, but you can copy its caption.";
+      body.innerHTML = `<div class="lp-meta"><span class="lg-pill ${kind}">${_escHtml(label)}</span>${v && v.edited ? "<span>Edited by you</span>" : ""}</div>
+        ${pics}<div class="lp-text">${_escHtml(text) || '<span style="color:#7a8190;">No text was saved for this one.</span>'}</div>
+        <div class="lp-acts">${acts}</div>${note ? `<p class="lp-note">${note}</p>` : ""}`;
+    }
+    function closeLogPost() {
+      const ov = document.getElementById("logpost-overlay");
+      if (ov) ov.classList.remove("open");
+      document.body.style.overflow = "";
+      _logOpen = null;
+    }
+    function closeLogPostIfBg(ev) { if (ev.target === document.getElementById("logpost-overlay")) closeLogPost(); }
+    document.addEventListener("keydown", ev => {
+      if (ev.key === "Escape" && document.getElementById("logpost-overlay")?.classList.contains("open")) closeLogPost();
+    });
+    async function copyLogPost(btn) {
+      const o = _logOpen; if (!o) return;
+      const text = (o.view && o.view.post_text) || o.e.post_text || "";
+      try {
+        await navigator.clipboard.writeText(text);
+        const old = btn.textContent; btn.textContent = "✓ Copied"; setTimeout(() => { btn.textContent = old; }, 1600);
+      } catch (_) { toast("Couldn't copy. Select the text and copy it instead.", "warn"); }
+    }
+    async function goToTodayCard(id) {
+      closeLogPost();
+      showView("today");
+      await loadPending();
+      const card = id && document.getElementById(`pending-${id}`);
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        card.classList.add("flash"); setTimeout(() => card.classList.remove("flash"), 2200);
+      }
+    }
+    async function restoreLogPost(btn) {
+      const o = _logOpen; if (!o || !o.e.pending_id) return;
+      const id = o.e.pending_id;
+      btn.disabled = true; const label = btn.textContent; btn.textContent = "Bringing it back…";
+      let r, d = {};
+      try {
+        r = await fetch(`/pending/${encodeURIComponent(id)}/restore`, { method: "POST", headers: ah() });
+        d = await r.json().catch(() => ({}));
+      } catch (_) { r = null; }
+      if (!r || !r.ok) {
+        toast((d && d.detail) || "It couldn't be brought back. Try again.", "warn");
+        btn.disabled = false; btn.textContent = label;
+        return;
+      }
+      _logCache = null;
+      loadLog();
+      await goToTodayCard(id);
+      toast(d.picture_lost
+        ? "Back in Today as a text post: its picture was cleared when it was skipped. Add one there if you like."
+        : "Back in Today. Edit it, post it now, or save it for one of your posting days.", "success");
     }
 
     // ── Topic suggestions (based on designation + current trends) ────────────
@@ -5485,6 +5669,16 @@
     // stacked on one page for a second or two before they moved into their views.
     buildViews();
   </script>
+  <!-- A post from Post history, in full (5 Dec 2026); after the profile panel, so that one stays the page's first drawer -->
+  <div class="modal-overlay" id="logpost-overlay" onclick="closeLogPostIfBg(event)">
+    <div class="modal-drawer" role="dialog" aria-modal="true" aria-labelledby="lp-title">
+      <div class="panel-head">
+        <div><h2 id="lp-title">Post</h2><p class="modal-sub" id="lp-sub"></p></div>
+        <button type="button" class="panel-x" onclick="closeLogPost()" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="panel-body" id="lp-body"></div>
+    </div>
+  </div>
   <script src="/static/tour.js?v=5"></script>
   <script
     async

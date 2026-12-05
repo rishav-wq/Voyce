@@ -345,7 +345,7 @@
     }
     const KIND = { posted: "posted", approved: "approved a draft", skipped: "skipped a draft", joined: "joined",
                    removed: "was removed", reminded: "was reminded", setup_edited: "had their setup changed", invited: "was invited",
-                   kept: "kept a post for later" };
+                   kept: "kept a post for later", restored: "brought back an earlier draft" };
     function feedItem(a, withName) {
       const who = a.kind === "invited" ? a.detail : (a.name || "A client");
       const quote = (a.kind === "posted" || a.kind === "kept") && a.detail ? `: <span class="quote">${esc(a.detail.slice(0, 90))}${a.detail.length > 90 ? "…" : ""}</span>` : "";
