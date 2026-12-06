@@ -11,7 +11,7 @@ KNOWLEDGE_CHARS = 6000   # rules + facts summary; was 4000 (29 Nov 2026: Maddiee
 FACTS_CHARS = 16000      # THEIR CAREER: was 8000, which cut a LinkedIn profile plus case studies in half
 EXAMPLE_CHARS = 2500   # was 1,500 (29 Nov 2026 audit: an author's endings sat past it)
 
-# Said wherever the box reaches a writer. Without it the general rules (150-300 words, no hashtags, end on
+# Said wherever the box reaches a writer. Without it the general rules (200-350 words, no hashtags, end on
 # the takeaway) beat the author's own, and lines quoted in the box as examples of a style came back as
 # sentences ("the real question is quieter").
 RULES_NOTE = ("These are the author's own rules. Where they differ from the general writing rules (length, "
@@ -205,6 +205,47 @@ def fit_length(post: str, company: dict | None) -> str:
         return post
 
 
+# The first line (6 Dec 2026, linkedin-audit-2026-12-06): the prompt asks for under 60 characters, but drafts still
+# opened with 150+ (Vimal 163 under the old ~90 rule, Sujata 158 under the new one). Under 40 characters does best
+# (2.61% engagement vs 2.23% at 81-120, AuthoredUp 323k posts, Nov 2026). One pass rewrites only the opening when line 1
+# runs past FIRST_LINE_MAX; whatever no longer fits moves to line 2, so no fact is lost. An author whose own posts open
+# long keeps their habit: voice outranks the rule.
+FIRST_LINE_MAX = 75
+_HOOK_PROMPT = """You tighten the first line of a LinkedIn post. Only the text before the first line break shows before
+"...see more", so it must be short. Rewrite ONLY the opening: line 1 becomes one short sentence under 60 characters
+(never over 75) in the author's own words and voice, first person if the original was. Whatever detail no longer fits
+goes into line 2 as its own sentence, so nothing is lost. Keep every fact exactly as given: never add a fact, number,
+name or claim, and never turn it into a question. No em dashes. Leave everything after the opening exactly as it is.
+Return ONLY the whole post."""
+
+
+def _first_line(post: str) -> str:
+    return next((ln.strip() for ln in (post or "").split("\n") if ln.strip()), "")
+
+
+def _author_opens_long(company: dict | None) -> bool:
+    firsts = [len(_first_line(str(p.get("text") if isinstance(p, dict) else p or "")))
+              for p in ((company or {}).get("linkedin_top_posts") or [])[:6]]
+    firsts = sorted(f for f in firsts if f)
+    return len(firsts) >= 3 and firsts[len(firsts) // 2] > 90
+
+
+def fit_first_line(post: str, company: dict | None) -> str:
+    """One pass when line 1 runs past FIRST_LINE_MAX characters; the post comes back unchanged otherwise or on doubt."""
+    first = _first_line(post)
+    if len(first) <= FIRST_LINE_MAX or _author_opens_long(company):
+        return post
+    try:
+        out = (generate(f"Line 1 has {len(first)} characters.\n\nPost:\n\n{post}", system=_HOOK_PROMPT,
+                        max_tokens=1200, temperature=0.4, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT) or "").strip()
+        n, m = post_words(post), post_words(out)
+        if out and len(_first_line(out)) <= FIRST_LINE_MAX + 5 and n * 0.85 <= m <= n * 1.15 and "?" not in _first_line(out):
+            return out
+    except Exception:
+        pass
+    return post
+
+
 def uncopy(post: str, company: dict | None) -> str:
     """One pass that rewrites sentences copied from the author's example posts (8 Nov 2026 audit). The
     prompt rules alone let a signature line through now and then."""
@@ -320,8 +361,10 @@ phrased this way before. Find the most surprising, specific, or contrarian angle
 source content and build everything around it.
 
 OPENING LINE (the only text visible before "...see more" — decides whether the rest is read):
-- HARD RULE: the first line aims for 8-10 words (about 60 characters) and is never over ~90 characters: a story
-  moment, a result or a plain statement (a specific number helps). Never a question: question openers do worst.
+- HARD RULE: the first line stays under 60 characters (under 40 does best: 2.61% engagement vs 2.23% at 81-120
+  characters, 323k posts, Nov 2026) and is never over ~75: a story moment, a result or a plain statement.
+  When the moment or result is the author's own, write it in first person (I, my, we: +19%). Never a question:
+  question openers do worst.
   "I deleted my best-performing post." beats "I recently made a decision about my content
   strategy that surprised me." Short first line + tension = the brain stops scrolling.
 - It must make total sense alone and leave an open loop the reader needs closed.
@@ -331,8 +374,10 @@ OPENING LINE (the only text visible before "...see more" — decides whether the
        beat bold claims by 31%.
     2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
        quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-    3. A SPECIFIC NUMBER about the reader's world, from the material ("20,000 employees moved to GCCs this
-       year."): 1.20x the author's usual post (2 Dec 2026 teardown, 60 creators).
+    3. A PLAIN CLAIM a reader could check or disagree with ("Your proposal loses the deal on page one."): the
+       only opener above par in a 12,791-post study (1.06x, Oct 2026). Never lead with someone else's statistic
+       (0.84-0.96x): open on what it means and give their number in line 2. A number from the author's own work
+       is fine in line 1 (1.20-1.23x).
     4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
     5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
     6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
@@ -418,17 +463,17 @@ WRITING CRAFT:
       loses all its power.
   Multiple parallel items = LIST. One thing happening over time = STORY. VARY the shape across
   posts, never make every post the same numbered-list template (LinkedIn demotes templated formats).
-- LENGTH: aim for 150-300 words (about 900-1,800 characters) and let the material set it.
-  Posts under 100 words scored 0.68-0.82x their author's usual post, 150-400 at par or better
-  (2 Dec 2026 teardown), so never stop under 130 words: a short point gets its example or its
-  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 300 words
-  only for a step-by-step process or a strong story (up to 400). Never summarize yourself at
+- LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
+  Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
+  (702k posts, Nov 2026), so never stop under 130 words: a short point gets its example or its
+  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
+  only for a step-by-step process or a strong story (up to 500). Never summarize yourself at
   the end or restate the hook as a closer.
 - SAVE-WORTHY: build the post so a reader thinks "I need this later" — a usable framework, a
   concrete example, a clear before→after, or a checklist when the content really is one.
   That reader keeps reading (dwell) and comes back.
-- Keep it self-contained: no promotional URLs in the body (off-platform links drag reach —
-  a link belongs in the first comment, not the post).
+- Keep it self-contained: no promotional URLs in the body. The pitch is what costs reach: a plain URL in
+  the text costs about 2%, and "link in the first comment" gains nothing (865,980 posts, Oct 2026).
 - END ON A STATEMENT by default: the takeaway, the sharpest claim, or the last point
   landing. Top posts almost never close on a question. Ask one only when it's specific and
   the post has earned it (it asks for something readers actually know and want to share),
@@ -448,6 +493,14 @@ NEVER USE (instant AI tells):
   unleash, supercharge, 10x, "this will change everything"
 - Starting consecutive paragraphs with the same word
 - Opening with "Most [people / teams / CFOs / founders]...": the most overused hook shape.
+- "The truth is" / "The reality is" / "What if I told you" / "Let me explain" / "Let me tell you" /
+  "Gone are the days" / "The best part?" / "The secret?" / "But here's" / "Here's why"
+- Reversal framing in any form: "X isn't the problem. Y is.", "This isn't A. It's B.", "Most people think X.
+  The truth is Y.", "Everyone focuses on A. The real leverage is B."
+- A sentence anywhere that starts "Most [people / founders / teams]..." to claim something about a whole group
+- Rhetorical questions in the body: every question must expect a literal answer
+- Stacked one-word fragments for rhythm ("Strategy. Taste. Judgment.")
+- "shift" as a buzzword ("the shift", "a big shift toward")
 - Corporate/academic register: programmatically, systemically, mimics, "information density",
   furthermore, moreover, "Ultimately,", "it is worth noting", "the takeaway is simple". Say it
   like a human instead.
@@ -465,7 +518,10 @@ Hunt and fix:
 1. EM-DASHES and en-dashes (— –): the biggest AI tell of all. Replace EVERY one with a comma,
    a period, or parentheses. A plain hyphen is fine only inside a number range like 85-90%.
    One exception: a line made only of dashes ("———"), a section divider the author uses, stays.
-2. "It's not X. It's Y." constructions: rewrite as a direct statement.
+2. "It's not X. It's Y." and every reversal frame ("X isn't the problem. Y is.", "Most people think X. The
+   truth is Y."): rewrite as a direct statement. Also cut "The truth is", "The reality is", "What if I told
+   you", "Let me explain", "Gone are the days", "The best part?", "But here's", stacked one-word fragments
+   ("Strategy. Taste. Judgment.") and rhetorical questions (keep a question only if it expects a literal answer).
 3. Relentless staccato (every sentence under 10 words): merge some into natural longer sentences.
 4. Rule-of-three tics (triads in every paragraph): break the pattern.
 5. Directive engagement-bait ("Comment YES", "Tag someone who…", "Agree?", "Repost if…",
@@ -488,11 +544,11 @@ Hunt and fix:
     "Ultimately,", furthermore): rewrite in plain, spoken English with contractions.
 12. LENGTH: cut padding, never substance. A line that adds no fact, step, example or turn
     goes, and so do self-summaries, restated hooks and closers that rephrase the point. Past
-    ~300 words, cut toward 150-300 (a strong story may keep up to 400). Never shorten a post that is all substance just to make it
+    ~350 words, cut toward 200-350 (a strong story may keep up to 500). Never shorten a post that is all substance just to make it
     short. End on the strongest sentence, not a wind-down.
 13. COMPLEX SENTENCES: any sentence over ~18 words or needing a second read gets split or
     simplified. Any word a 15-year-old wouldn't use daily gets swapped for the plain one.
-14. WEAK HOOK: if the first line runs past ~90 characters, tighten it until it hits. If it
+14. WEAK HOOK: if the first line runs past ~60 characters, tighten it until it hits (never over ~75). If it
     is a question, make it a statement. Move the
     tension forward; cut wind-up words. Never cut a qualifier while tightening: "up to",
     "about", "expected" and "will" stay, and something that hasn't happened yet stays future.
@@ -618,4 +674,4 @@ def polish_post(post: str, company: dict | None = None, source: str = "", instru
     except Exception:
         pass  # keep the draft if the editor fails
     post = drop_author_furniture(_strip_markdown(post), company)
-    return _strip_markdown(fit_length(uncopy(post, company), company))
+    return _strip_markdown(fit_first_line(fit_length(uncopy(post, company), company), company))

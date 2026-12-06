@@ -18,7 +18,7 @@ import base64
 import os
 import io
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
@@ -224,6 +224,9 @@ def _fit(post: str, docs: list):
     return None
 
 
+REPEAT_DAYS = int(os.getenv("PHOTO_REPEAT_DAYS", "10"))
+
+
 def pick(company: dict | None, prefer: tuple | None = None, post: str = ""):
     """The photo for the next picture, as a PIL image: from the preferred slots when the library has them, else any
     (never the "then" photo, which belongs to then-and-now posts); the least used, then the longest unused. Marks it
@@ -237,6 +240,17 @@ def pick(company: dict | None, prefer: tuple | None = None, post: str = ""):
         return None
     if not docs:
         return None
+    # No repeats (6 Dec 2026, Sujata): the fit check below picks the photo that fits best, and with a small library it
+    # kept picking the same one (her desk photo: 4 of her last drafts, two never used). A photo used in the last
+    # REPEAT_DAYS sits out; when every photo has been used lately, only the last one sits out. When none of the rest
+    # fits the post, there is no photo (the picture falls back to a card) rather than the same face again.
+    cut = (datetime.now(timezone.utc) - timedelta(days=REPEAT_DAYS)).isoformat()
+    rested = [d for d in docs if (d.get("used_at") or "") < cut]
+    if rested:
+        docs = rested
+    elif len(docs) > 1:
+        last = max(docs, key=lambda d: d.get("used_at") or "")
+        docs = [d for d in docs if d is not last]
     fitting = [d for d in docs if d.get("slot") in (prefer or ())]
     doc = _order(fitting or docs)[0]
     if PHOTO_FIT and (post or "").strip():

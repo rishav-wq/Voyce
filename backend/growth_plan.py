@@ -74,6 +74,19 @@ def phases_for(length: str, company: dict | None = None) -> list:
         return [("setup", "Set up", 1, 2), ("found", "Get found", 3, 4), ("trust", "Earn trust", 5, 5)]
     return PHASES[length]
 
+# Getting seen (6 Dec 2026, linkedin-audit-2026-12-06): for accounts under ~5k the biggest lever is the person's own
+# commenting and connecting. LinkedIn recommends a post to strangers only after someone outside the network engages
+# with it (Profile Relevance, LinkedIn Engineering 9 Nov 2026), and the founders who grew from small accounts commented
+# daily and sent 75-100 requests a week. Rishav's call: these are SUGGESTIONS, never ticked tasks, and they don't count
+# toward progress. LinkedIn shows AI-written comments less (CPO Hari Srinivasan, 15 Nov 2026), hence "your own words".
+COMMENT_TIP = ("Comment on posts by 10 to 20 people you'd like as clients, about 3 times a week each, in your own "
+               "words (about 10 minutes a day). It helps your posts reach them; LinkedIn shows AI-written comments less.")
+CONNECT_TIP = ("Send about 10 connection requests a weekday to people you'd like as clients. Once they accept, your "
+               "posts show in their feed.")
+CONNECT_TIP_SMALL = ("Send about 10 connection requests a weekday to people in your field, until you reach 500. Once they "
+                     "accept, your posts show in their feed.")
+TIPS = [COMMENT_TIP, CONNECT_TIP]
+
 PHASE_TEXT = {
     "setup": {
         "linkedin": "Posts that say who you help and why you do this work.",
@@ -86,8 +99,8 @@ PHASE_TEXT = {
     "found": {
         "linkedin": "Two posts a week that reach new people, one that builds trust.",
         "instagram": "A post people share, a photo post and a short reel each week.",
-        "you": ["Comment on 3 posts a day where your buyers read (about 10 minutes)",
-                "Send 5 connection requests a week to people you'd like as clients",
+        "you": ["Reply to every comment on your posts, the same day",
+                "Add Friday's numbers, with your best post's saves and sends (2 minutes)",
                 "Film one 20-30 second reel a week, if you use Instagram"],
         "milestone": "More profile viewers on your Friday numbers than in week 1",
     },
@@ -96,7 +109,7 @@ PHASE_TEXT = {
         "instagram": "Photo posts of real moments, a framework people save.",
         "you": ["Ask one client for two lines you may quote",
                 "Keep sending Saturday's moment, with photos",
-                "Keep commenting: 3 a day"],
+                "Reply to every comment on your posts, the same day"],
         "milestone": "Your first conversation that started from a post",
     },
     "talk": {
@@ -113,10 +126,12 @@ EXPECT = ("Weeks 1-4 build the habit. Views usually rise in weeks 5-8, and enqui
 def phase_text(key: str, company: dict | None = None) -> dict:
     """The phase's text, fitted to the starting point."""
     t = dict(PHASE_TEXT[key])
+    t["tips"] = list(TIPS)
     seg = segment_for(company)
     # connections first only for an account that is really small (a big one that posts rarely needs posts, not reach)
+    if (company or {}).get("start_band") == "u500" and key in ("setup", "found"):
+        t["tips"] = [CONNECT_TIP_SMALL, COMMENT_TIP]
     if key == "setup" and (company or {}).get("start_band") == "u500":
-        t["you"] = ["Send 10 connection requests a week to people in your field, until you reach 500"] + list(t["you"])
         t["milestone"] = "500 connections, three posts out, and your profile ready for visitors"
     elif key == "setup" and seg == "established":
         t["milestone"] = "Your profile checked against your posts, in week 1"
@@ -346,6 +361,10 @@ def save_numbers(company: dict, data: dict) -> dict:
 
     doc = {"company_id": company["id"], "week": f"{y}-W{w:02d}", "li_followers": num("li_followers"),
            "li_viewers": num("li_viewers"), "ig_followers": num("ig_followers"), "conversations": num("conversations"),
-           "from": str(data.get("from") or "")[:80], "at": datetime.now(timezone.utc).isoformat()}
+           "from": str(data.get("from") or "")[:80], "at": datetime.now(timezone.utc).isoformat(),
+           # 6 Dec 2026: saves and sends now drive reach more than likes and comments (LinkedIn shows them per post
+           # since 3 Nov 2026), and the post a conversation came from is the first measure of business from posts
+           "best_saves": num("best_saves"), "best_sends": num("best_sends"),
+           "conv_post": " ".join(str(data.get("conv_post") or "").split())[:160]}
     _numbers().update_one({"company_id": company["id"], "week": doc["week"]}, {"$set": doc}, upsert=True)
     return doc

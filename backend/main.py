@@ -5051,6 +5051,10 @@ class CaptureClient(BaseModel):
     ok: bool = False
 
 
+class CaptureThanks(BaseModel):   # someone to thank: the monthly thank-you post (6 Dec 2026)
+    text: str = ""
+
+
 def _capture_doc(token: str) -> dict:
     import capture
     doc = capture.by_token(token)
@@ -5102,6 +5106,16 @@ def capture_client(token: str, body: CaptureClient):
     import capture
     try:
         capture.save_client(_capture_doc(token), body.words, body.who, body.ok)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/capture/{token}/thanks")
+def capture_thanks(token: str, body: CaptureThanks):
+    import capture
+    try:
+        capture.save_thanks(_capture_doc(token), body.text)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"ok": True}
@@ -5168,6 +5182,10 @@ def capture_page(token: str):
 <input id="cp-who" class="cp-ta" style="min-height:0;margin-top:8px;" maxlength="80" value="{html_escape(doc.get("client_who") or "")}" placeholder="Who said it: 'Priya, team lead at a bank', or just 'a team lead at a bank'">
 <label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0 0;font-size:14px;color:#16181d;line-height:1.45;cursor:pointer;"><input type="checkbox" id="cp-share" style="margin-top:3px;" {"checked" if doc.get("client_note_id") else ""}> They're happy for me to share this. (Leave their name out above if they'd rather not be named.)</label>
 
+<p class="cp-lab">4. Someone to thank (optional)</p>
+<p class="cp-hint">A client, colleague or mentor who helped lately: their name and what they did. About once a month, Voyce writes a short thank-you post naming them, using only the names you write here.</p>
+<textarea id="cp-ty" class="cp-ta" style="min-height:80px;" maxlength="400" placeholder="For example: Meera from the Pune L&amp;D team, who stayed late to rework the workshop slides after the client changed the brief.">{html_escape(doc.get("thanks_text") or "")}</textarea>
+
 <div style="margin:22px 0 0;"><button type="button" id="cp-save" class="btn primary" onclick="cpSave()" style="font:inherit;font-size:15px;font-weight:700;padding:13px 20px;border-radius:12px;border:0;background:#24365e;color:#fff;cursor:pointer;">{"Update my moment" if done else "Save my moment"}</button></div>
 <p class="cp-ok" id="cp-ok" style="{"" if done else "display:none;"}">Saved. Monday's post will be about this moment.</p>
 {"" if done else '<p style="margin:18px 0 0;"><button type="button" class="cp-skip" onclick="cpSkip()">No moment this week: skip it</button></p>'}
@@ -5214,8 +5232,9 @@ def capture_page(token: str):
     err.textContent = "";
     var btn = document.getElementById("cp-save"); btn.disabled = true;
     var mt = document.getElementById("cp-text").value.trim(), cw = document.getElementById("cp-cw").value.trim();
+    var ty = document.getElementById("cp-ty").value.trim();
     var d = {{}};
-    if (mt || !cw) {{   // the client's words can be saved on their own, in a week with no moment
+    if (mt || (!cw && !ty)) {{   // the client's words or a thank-you can be saved on their own, in a week with no moment
       var r = await fetch("/capture/" + T, {{method: "POST", headers: {{"Content-Type": "application/json"}},
         body: JSON.stringify({{text: mt}})}});
       d = await r.json().catch(function () {{ return {{}}; }});
@@ -5227,10 +5246,16 @@ def capture_page(token: str):
       var dc = await rc.json().catch(function () {{ return {{}}; }});
       if (!rc.ok) {{ btn.disabled = false; err.textContent = (mt ? "Your moment is saved. The client's words aren't: " : "") + (dc.detail || "Try again in a minute."); return; }}
     }}
+    if (ty) {{
+      var rt = await fetch("/capture/" + T + "/thanks", {{method: "POST", headers: {{"Content-Type": "application/json"}},
+        body: JSON.stringify({{text: ty}})}});
+      var dt = await rt.json().catch(function () {{ return {{}}; }});
+      if (!rt.ok) {{ btn.disabled = false; err.textContent = ((mt || cw) ? "The rest is saved. The thank-you isn't: " : "") + (dt.detail || "Try again in a minute."); return; }}
+    }}
     btn.disabled = false;
     var ok = document.getElementById("cp-ok");
     ok.style.display = "";
-    if (!mt) {{ ok.textContent = "Saved. Friday's post can be built on your client's words."; return; }}
+    if (!mt) {{ ok.textContent = cw ? "Saved. Friday's post can be built on your client's words." : "Saved. Voyce will write the thank-you on a coming Monday."; return; }}
     btn.textContent = "Update my moment";
     ok.textContent = d.photos >= 3 ? "Saved, with your photos. Monday's post will be about this moment."
       : (d.photos ? "Saved. Add a few more photos if you have them: 3 or more make the Instagram photo post."
@@ -5276,6 +5301,9 @@ class GrowthNumbers(BaseModel):
     ig_followers: str = ""
     conversations: str = ""
     source: str = ""
+    best_saves: str = ""     # 6 Dec 2026: the week's best post
+    best_sends: str = ""
+    conv_post: str = ""      # which post or comment started a conversation
 
 
 def _my_company(company_id: str, x_token: str) -> tuple[dict, dict]:
@@ -5321,7 +5349,8 @@ def save_growth_numbers(company_id: str, body: GrowthNumbers, x_token: str = Hea
     _rate_limit(f"numbers:{user['id']}", 20, 3600)
     doc = growth_plan.save_numbers(company, {"li_followers": body.li_followers, "li_viewers": body.li_viewers,
                                              "ig_followers": body.ig_followers, "conversations": body.conversations,
-                                             "from": body.source})
+                                             "from": body.source, "best_saves": body.best_saves,
+                                             "best_sends": body.best_sends, "conv_post": body.conv_post})
     return {"ok": True, "week": doc["week"]}
 
 

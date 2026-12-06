@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 from llm import generate as llm_generate
 from generator import (FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown, drop_author_furniture, author_rules, editor_brief,
-                       RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length)
+                       RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length, fit_first_line)
 from llm import CLAUDE_EDIT_MODEL, CLAUDE_EDIT_EFFORT
 import analytics
 import notes as notes_mod
@@ -181,7 +181,7 @@ def _hook_guidance(allowed_hooks: list | None) -> str:
     if hints:
         return ("\nOPENING LINE: open the post by " + ", or by ".join(hints) +
                 ". The first line must be specific and impossible to ignore — no warm-up text.")
-    return ("\nOPENING LINE: 8-10 words (about 60 characters), specific and impossible to ignore. No warm-up text.\n"
+    return ("\nOPENING LINE: under 60 characters, specific and impossible to ignore, in first person (I, my, we) when the moment or result is the author's own. No warm-up text.\n"
             + _RANKED_OPENINGS + "\nLINE 2 is the rehook: it raises the stakes or adds the specific that makes line 1 "
             "land (a number, a name, the cost of getting it wrong).")
 
@@ -192,8 +192,10 @@ other posts, 309,614 and 1.18M-post studies, top creators' best posts). Pick the
      beat bold claims by 31%.
   2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
      quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-  3. A SPECIFIC NUMBER about the reader's world, from the material ("20,000 employees moved to GCCs this
-     year."): 1.20x the author's usual post (2 Dec 2026 teardown, 60 creators).
+  3. A PLAIN CLAIM a reader could check or disagree with ("Your proposal loses the deal on page one."): the
+     only opener above par in a 12,791-post study (1.06x, Oct 2026). Never lead with someone else's statistic
+     (0.84-0.96x): open on what it means and give their number in line 2. A number from the author's own work
+     is fine in line 1 (1.20-1.23x).
   4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
   5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
   6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
@@ -381,10 +383,11 @@ Return ONLY the post text.""",
 # ── Shared quality rules ──────────────────────────────────────────────────────
 _PERSONAL_QUALITY_RULES = """
 QUALITY RULES (non-negotiable):
-- Line 1 is the ONLY thing visible before "...see more". Aim for 8-10 words (about 60 characters; short first
-  lines do best in every large study), never over ~90 characters, self-contained: a story moment, a result or
-  a plain statement (a specific number helps), an open loop the reader needs closed. Never a question:
-  question openers do worst. Line 2 is the rehook: it raises the stakes or adds the specific.
+- Line 1 is the ONLY thing visible before "...see more". Keep it under 60 characters (under 40 does best:
+  2.61% engagement vs 2.23% at 81-120 characters, 323k posts, Nov 2026), never over ~75, self-contained:
+  a story moment, a result or a plain statement, an open loop the reader needs closed. When the moment or
+  result is the author's own, write line 1 in first person (I, my, we: +19%). Never a question: question
+  openers do worst. Line 2 is the rehook: it raises the stakes or adds the specific.
   Write it the way THIS author would say it, not like a marketer.
 - If voice examples are provided in AUTHOR CONTEXT, match their rhythm, vocabulary, and
   quirks exactly — voice outranks every other rule.
@@ -403,7 +406,7 @@ QUALITY RULES (non-negotiable):
   - NO financial figures about named companies ("Elastic grew 20%", "trades at a 6x multiple",
     "raised $40M") unless that exact figure is in the provided news.
   - NO round invented percentages ("92% of SaaS startups run on AI", "70% of teams") — these
-    read as made up and a reader will call them out. Say "most" / "a growing share" instead.
+    read as made up and a reader will call them out. Say "many" / "a growing share" instead.
   - NO product versions, dates, or named studies you can't source.
   A single checkable stat that turns out wrong destroys the whole post's credibility, on the
   author's REAL profile. When in doubt, drop the number and make the point qualitatively.
@@ -414,11 +417,11 @@ QUALITY RULES (non-negotiable):
   mimics, "information density", furthermore, "Ultimately,", "it is worth noting".
 - SIMPLICITY IS A HARD RULE: every word one a 15-year-old uses daily ("use" not "utilize").
   Most sentences under 12 words. If a sentence needs a second read, rewrite it.
-- LENGTH: aim for 150-300 words (about 900-1,800 characters) and let the material set it.
-  Posts under 100 words scored 0.68-0.82x their author's usual post, 150-400 at par or better
-  (2 Dec 2026 teardown), so never stop under 130 words: a short point gets its example or its
-  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 300 words
-  only for a step-by-step process or a strong story (up to 400). Never summarize yourself at
+- LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
+  Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
+  (702k posts, Nov 2026), so never stop under 130 words: a short point gets its example or its
+  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
+  only for a step-by-step process or a strong story (up to 500). Never summarize yourself at
   the end or restate the hook as a closer. Never end on a generic question ("What do you think?", "Agree?",
   "Thoughts?": it cost 7% of total engagement across 134,522 posts); end on the line that hands the point to
   the reader.
@@ -458,6 +461,14 @@ NEVER USE (instant AI tells — automatic fail):
 - Three-item lists in every paragraph (the rule-of-three tic)
 - Starting consecutive paragraphs with the same word
 - Opening with "Most [people / teams / CFOs / founders]...": the most overused hook shape.
+- "The truth is" / "The reality is" / "What if I told you" / "Let me explain" / "Let me tell you" /
+  "Gone are the days" / "The best part?" / "The secret?" / "But here's" / "Here's why"
+- Reversal framing in any form: "X isn't the problem. Y is.", "This isn't A. It's B.", "Most people think X.
+  The truth is Y.", "Everyone focuses on A. The real leverage is B."
+- A sentence anywhere that starts "Most [people / founders / teams]..." to claim something about a whole group
+- Rhetorical questions in the body: every question must expect a literal answer
+- Stacked one-word fragments for rhythm ("Strategy. Taste. Judgment.")
+- "shift" as a buzzword ("the shift", "a big shift toward")
 - Relentless staccato: every sentence a one-line punch. Mix short punches with natural,
   longer sentences the way people actually talk.
 - possibilities are endless, I couldn't help but think, it's amazing to see, the future is
@@ -1252,6 +1263,12 @@ JOB_TYPES = {
     "proof": ("client_result", "method", "lesson_learned", "how_to"),
 }
 JOB_LABELS = {"trust": "Build trust", "authority": "Show what you know", "proof": "Prove it works"}
+# The monthly thank-you (6 Dec 2026): a trust day built on a "thanks" note from the Saturday page (capture.thanks_due).
+THANKS_BRIEF = ("THIS POST'S JOB: say thank you, in public. The note names the people the author wants to thank and what "
+                "they did. Name each person exactly as the note does (no surname, title or company it leaves out, and "
+                "nobody it doesn't name), say what they did and why it mattered to the author's work, in the author's "
+                "voice, with the one real moment the note gives. Plain and warm, not gushing. No advice list, no pitch, "
+                "no \"tag someone\", no question at the end. 130 to 250 words.")
 JOB_BRIEFS = {
     "trust": ("THIS POST'S JOB: build trust. Tell the one real moment from the author's note as it happened: the scene, "
               "what was said or done, what changed. Then what it taught them, in their words. No advice list, no pitch."),
@@ -1603,7 +1620,7 @@ def _revise_post(draft: str, industry: str, company: dict | None = None, source:
         post = _format_linkedin_post(revised) if revised else draft
     except Exception:
         post = draft  # fall back to original if revision fails
-    fixed = fit_length(uncopy(post, company), company)
+    fixed = fit_first_line(fit_length(uncopy(post, company), company), company)
     return _format_linkedin_post(fixed) if fixed != post else post
 
 
@@ -2016,7 +2033,9 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
         company_brief=_build_company_brief(company, with_notes=note is None),
         quality_rules=_PERSONAL_QUALITY_RULES if is_personal else "",
     )
-    if company.get("_job") in JOB_BRIEFS:   # the day's job (growth plan, 2 Dec 2026)
+    if company.get("_thanks"):   # the monthly thank-you takes the trust brief's place (6 Dec 2026)
+        prompt += "\n\n" + THANKS_BRIEF
+    elif company.get("_job") in JOB_BRIEFS:   # the day's job (growth plan, 2 Dec 2026)
         prompt += "\n\n" + JOB_BRIEFS[company["_job"]]
         if company.get("_phase") in PHASE_BRIEFS:   # then where they are in their plan
             prompt += "\n\n" + PHASE_BRIEFS[company["_phase"]]
@@ -2618,7 +2637,14 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 mo = capture.fresh_moment(company)
             except Exception:
                 mo = None
-            if mo and mo.get("note_id"):
+            try:   # about once a month, someone they asked to thank (6 Dec 2026)
+                th = capture.thanks_due(company, moment_waiting=bool(mo and mo.get("note_id")))
+            except Exception:
+                th = None
+            if th:
+                subject = {**subject, "_force_note_id": th["id"], "_thanks": True}
+                post_type = "personal_story"
+            elif mo and mo.get("note_id"):
                 subject = {**subject, "_force_note_id": mo["note_id"], "_moment_id": mo["id"]}
                 post_type = "personal_story"
         elif job == "proof":
@@ -2646,6 +2672,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         log_entry["topic"] = today_topic   # so the next run takes the next topic
     if job:
         log_entry["job"] = job
+        if subject.get("_thanks"):
+            log_entry["thanks"] = True   # capture.thanks_due: one thank-you post a month
         if subject.get("_phase"):
             log_entry["phase"] = subject["_phase"]
 

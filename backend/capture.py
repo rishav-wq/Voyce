@@ -247,6 +247,59 @@ def save_client(doc: dict, words: str, who: str, ok: bool) -> dict:
     return {**doc, "client_note_id": note_id, "client_words": words, "client_who": who}
 
 
+# ── Someone to thank (6 Dec 2026, linkedin-audit-2026-12-06) ──────────────────────────────────────────────────────
+# Thank-you posts naming real people got +90% engagement against the same authors' advice posts (LigoSocial, 134,522
+# posts, Oct 2026), and "celebrate an occasion" posts reach more than they did in March (Van der Blom, Nov 2026). Only
+# the person knows who deserves it, so they type it on the Saturday page; the post names people only as typed.
+THANKS_MAX = 400          # under notes.SPLIT_OVER, so it stays one note
+THANKS_FRESH_DAYS = 35    # an unused thanks waits about a month for its post
+THANKS_EVERY_DAYS = 28    # at most one thank-you post a month
+THANKS_WAIT_DAYS = 14     # a fresh moment goes first; a thanks that has waited this long goes before it
+
+
+def save_thanks(doc: dict, text: str) -> dict:
+    """Who they'd like to thank and what that person did, kept as a "thanks" note for the monthly thank-you post."""
+    import notes
+    text = " ".join(str(text or "").split()).strip()
+    if len(text.split()) < 4:
+        raise ValueError("Write their name and what they did: a sentence is enough.")
+    if len(text) > THANKS_MAX:
+        raise ValueError(f"Keep it to the people and what they did (up to {THANKS_MAX} characters).")
+    company = db.companies.find_one({"id": doc["company_id"]}, {"_id": 0}) or {}
+    if not company:
+        raise ValueError("This profile no longer exists.")
+    if doc.get("thanks_note_id") and any(n.get("id") == doc["thanks_note_id"] for n in company.get("author_notes") or []):
+        db.companies.update_one({"id": company["id"], "author_notes.id": doc["thanks_note_id"]},
+                                {"$set": {"author_notes.$.text": text}})
+        note_id = doc["thanks_note_id"]
+    else:
+        try:
+            note_id = notes.add(company, text, kind="thanks", source="capture", question="Someone to thank").get("id", "")
+        except Exception as e:
+            raise ValueError(getattr(e, "detail", "") or "It couldn't be saved. Try again in a minute.")
+    _col().update_one({"id": doc["id"]}, {"$set": {"thanks_note_id": note_id, "thanks_text": text}})
+    return {**doc, "thanks_note_id": note_id, "thanks_text": text}
+
+
+def thanks_due(company: dict, moment_waiting: bool = False) -> dict | None:
+    """The thanks note a trust day should be built on, or None: an unused one from the last month, and no thank-you
+    post in the last 28 days. A fresh moment goes first unless the thanks has already waited two weeks."""
+    now = datetime.now(timezone.utc)
+    fresh = (now - timedelta(days=THANKS_FRESH_DAYS)).isoformat()
+    waiting = [n for n in company.get("author_notes") or [] if n.get("kind") == "thanks"
+               and not int(n.get("uses") or 0) and (n.get("created_at") or "") >= fresh]
+    if not waiting:
+        return None
+    n = min(waiting, key=lambda x: x.get("created_at") or "")   # the one that has waited longest
+    if moment_waiting and (n.get("created_at") or "") > (now - timedelta(days=THANKS_WAIT_DAYS)).isoformat():
+        return None
+    since = (datetime.now() - timedelta(days=THANKS_EVERY_DAYS)).isoformat()   # post_log keeps local naive times
+    if db.post_log.find_one({"company_id": company.get("id", ""), "thanks": True, "timestamp": {"$gte": since}},
+                            {"_id": 1}):
+        return None
+    return n
+
+
 # ── For the writers ──────────────────────────────────────────────────────────────────────────────────────────────
 def fresh_moment(company: dict) -> dict | None:
     """The latest answered moment of the last FRESH_DAYS days, or None: what Monday's trust post and the

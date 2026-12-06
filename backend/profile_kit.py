@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import db
 
 logger = logging.getLogger(__name__)
-ITEMS = ("promise", "headline", "about", "banner", "featured", "ig_bio", "ig_link", "ig_pins")
+ITEMS = ("promise", "headline", "about", "skills", "banner", "featured", "ig_bio", "ig_link", "ig_pins")
 
 _SYSTEM = """You write a professional's LinkedIn and Instagram profile copy, in their own plain voice, first person
 where a profile uses it. No hype, no emojis unless their own posts use them, no buzzwords (passionate, driven,
@@ -46,6 +46,7 @@ Write their profile kit as JSON:
   "promise": "...",
   "headline": ["...", "...", "..."],
   "about": "...",
+  "skills": ["...", "...", "...", "...", "..."],
   "banner": {{"line": "...", "proof": "...", "next": "..."}},
   "featured": ["...", "...", "..."],
   "ig_bio": ["...", "...", "..."],
@@ -65,6 +66,11 @@ about: the LinkedIn About section, 150-260 words, first person, short paragraphs
 those people have; how they work (from their facts and notes); proof from the facts (a number, a kind of client,
 years); how to start working with them, typed out (links in About aren't clickable), e.g. "Message me here" or
 "Write to me at <their email only if the facts give it>". No bullet lists of buzzwords.
+
+skills: the 5 skills for LinkedIn's "Top skills" (shown in About). LinkedIn's recommendation model reads them,
+with the headline and About, to decide who sees their posts, so the first 3 name what they post about and do
+for clients, and the last 2 their craft. Use the plain names LinkedIn lists ("Executive Coaching", "Leadership
+Development", "Content Strategy"), each at most 40 characters, only skills the facts support.
 
 banner: the text for the LinkedIn banner image. line: the promise in at most 8 words. proof: one proof point in at
 most 10 words, only from the facts ("" when there is none). next: one next step in at most 8 words that points down
@@ -139,6 +145,7 @@ def _clean(kit: dict, source: str) -> dict:
     out["headline"] = [s(h, 220) for h in (kit.get("headline") or []) if ok(s(h, 220))][:3]
     about = str(kit.get("about") or "").strip()[:2600]
     out["about"] = about if ok(about) else ""
+    out["skills"] = [s(x, 50) for x in (kit.get("skills") or []) if ok(s(x, 50))][:5]   # 6 Dec 2026
     b = kit.get("banner") if isinstance(kit.get("banner"), dict) else {}
     out["banner"] = {"line": s(b.get("line"), 80), "proof": s(b.get("proof"), 90) if ok(s(b.get("proof"), 90)) else "",
                      "next": s(b.get("next"), 80)}
