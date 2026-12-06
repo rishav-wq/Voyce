@@ -3903,6 +3903,17 @@ def generate_carousel_from_text(raw_text: str, company: dict = None, extra: str 
         if voice_block:
             voice_section = f"\n\nVOICE PROFILE:\n{voice_block[:3000]}"
 
+    if not extra:   # one line per slide (7 Dec 2026, deck_lines.py); the Instagram version keeps its own deck
+        try:
+            import deck_lines
+            if deck_lines.on():
+                lines = deck_lines.generate(f"The material for a LinkedIn carousel:\n\n{raw_text[:_FROM_TEXT_MAX]}{voice_section}",
+                                            raw_text, company)
+                if lines:
+                    return lines
+        except Exception:
+            logging.exception("[Carousel] lines deck failed; the earlier design instead")
+
     prompt = f"""Content to turn into a LinkedIn carousel:
 
 {raw_text[:_FROM_TEXT_MAX]}{voice_section}
@@ -3951,6 +3962,21 @@ def generate_carousel_content(company: dict, news_context: str, post_type: str) 
               "coined terms or stories.\n") if company.get("linkedin_top_posts") else ""
     from autonomous import _openings_to_avoid, _avoid_block
     avoid = _avoid_block(_openings_to_avoid(company))
+    source_text = "\n".join([news_context or "", company_brief, knowledge or ""])
+    try:   # one line per slide (7 Dec 2026, deck_lines.py), from the same material; the earlier design if it fails
+        import deck_lines
+        if deck_lines.on():
+            lines = deck_lines.generate(
+                f"A LinkedIn carousel for {company['name']} ({company['industry']}).\n"
+                f"Post type: {POST_TYPE_LABELS.get(post_type, post_type)}.\n"
+                f"This week's news in their field: {news_context or 'none: use only the author material below.'}\n"
+                f"The author: {company_brief}\n{rules}\n{voice_note}\n"
+                f"{_hook_guidance(company.get('allowed_hooks'))}\n{avoid}{_recent_ideas(company)}\n"
+                "The cover and the caption's first line count as openings.", source_text, company)
+            if lines:
+                return lines
+    except Exception:
+        logging.exception("[Carousel] lines deck failed; the earlier design instead")
 
     prompt = f"""Generate a LinkedIn carousel for {company['name']} ({company['industry']}).
 
@@ -4315,6 +4341,14 @@ def render_carousel_slides(content: dict, company: dict, author: dict | None = N
                 for v in part.values() if isinstance(v, (str, list)) for v in ([v] if isinstance(v, str) else v))
     count = "" if re.search(r"\d", hook.get("headline", "")) else f"{points} {unit} · "   # "3 trust gaps" over "5 plays" read as a mistake
     promise = f"{count}{max(1, -(-words // 200))} min read · save it" if unit and points else ""
+    if content.get("deck") == "lines" and content.get("lines_slides"):   # one line per slide (deck_lines.py)
+        try:
+            import deck_lines
+            font = str(((company or {}).get("brand_kit") or {}).get("font") or "")
+            dark = t_cover if t_cover is not t else _ed_contrast(t)
+            return deck_lines.render(content, t, dark, name, title, avatar, font)
+        except Exception:
+            logging.exception("[Carousel] lines deck drawing failed; drawing the v2 one")
     if CARD_DESIGN == "v2":
         try:
             import designs
