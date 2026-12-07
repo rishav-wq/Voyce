@@ -347,7 +347,11 @@ REMIND_AFTER_HOURS = (10, 22)   # one nudge in this window, before tomorrow's po
 
 def approval_reminders() -> int:
     """One nudge per held post, 10-22 hours after the email: a daily profile's next post replaces it
-    at about 24 hours, and anything else expires at 48."""
+    at about 24 hours, and anything else expires at 48.
+
+    Only for a profile whose owner turned it on (companies.evening_reminder, Settings; 7 Dec 2026). It used to go to
+    everyone, so each draft came with a second email the same evening. A CUSP seat asked for one email a day at
+    most, and the record agrees: 113 reminders in 45 days, 6 approvals after one, all from one person."""
     from autonomous import PENDING_TTL_HOURS
     now = datetime.now()
     newest = (now - timedelta(hours=REMIND_AFTER_HOURS[0])).isoformat()
@@ -362,7 +366,10 @@ def approval_reminders() -> int:
         return 0
     for p in items:
         name = p.get("company_name") or "your profile"
-        co = db.companies.find_one({"id": p.get("company_id", "")}, {"_id": 0, "active": 1, "also_email": 1}) or {}
+        co = db.companies.find_one({"id": p.get("company_id", "")},
+                                   {"_id": 0, "active": 1, "also_email": 1, "evening_reminder": 1}) or {}
+        if co.get("evening_reminder") is not True:
+            continue
         daily = bool(co.get("active"))
         left = timedelta(hours=24 if daily else PENDING_TTL_HOURS) - (now - datetime.fromisoformat(p["created_at"]))
         hours = max(1, int(left.total_seconds() // 3600))
@@ -390,7 +397,8 @@ def approval_reminders() -> int:
         text = f"{html.unescape(intro)}\n\n{preview}\n\nReview and approve{no_login}: {url}"
         body = _layout("Still waiting for your OK", [intro],
                        button=("Open today's draft" if partner else "Review and approve", url), quote=preview,
-                       footer="This is the only reminder for this post.", partner=partner)
+                       footer="This is the only reminder for this post. You turned these reminders on; switch them "
+                              "off any time in Settings.", partner=partner)
         if send(p.get("user_id", ""), f"remind:{p['id']}", "approval_reminder", subject, text, body, cc=also_emails(co)):
             sent += 1
     return sent

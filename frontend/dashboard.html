@@ -1969,6 +1969,20 @@
                   ? "We email you each post to approve. Nothing goes out unseen."
                   : "Posts go out automatically, without your review."}
               </div>`}
+              <!-- One email per draft unless they ask for more (7 Dec 2026, a CUSP seat: two emails a day was too many) -->
+              ${(_approvalOnly() || p.approval_mode) ? `
+              <label class="carousel-toggle-row" role="switch" tabindex="0" aria-checked="${!!p.evening_reminder}" style="margin-bottom:4px;"
+                     aria-label="Remind me if a draft for ${p.name} is still waiting"
+                     onclick="toggleEveningReminder('${p.id}')"
+                     onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();toggleEveningReminder('${p.id}');}">
+                <div class="carousel-toggle-switch ${p.evening_reminder ? 'on' : ''}"><div class="carousel-toggle-knob"></div></div>
+                <span class="carousel-toggle-label" style="font-weight:400;">Remind me if I haven't approved</span>
+              </label>
+              <div style="font-size:11.5px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
+                ${p.evening_reminder
+                  ? "If a draft is still waiting about 10 hours later, we send one reminder."
+                  : "One email per draft. No reminders."}
+              </div>` : ""}
               <!-- The card carried eleven controls at equal weight. What you touch
                    daily is the switch above; the rest is setup, so it sits behind
                    one disclosure. The selects stay in the DOM either way, which is
@@ -3473,6 +3487,15 @@
       const res = await fetch(`/companies/${id}/linkedin-disconnect`, { method: "POST", headers: ah() });
       if (!res.ok) { toast("Couldn't disconnect that LinkedIn account.", "error"); return; }
       toast("This profile now posts to your LinkedIn.", "success");
+      loadProfiles();
+    }
+
+    async function toggleEveningReminder(id) {
+      const p = (currentProfiles || []).find(x => x.id === id);
+      const on = !(p && p.evening_reminder);
+      const res = await fetch(`/companies/${id}/reminder`, { method: "PATCH", headers: ah(), body: JSON.stringify({ on }) });
+      if (!res.ok) { toast("Couldn't change the reminder setting.", "error"); return; }
+      toast(on ? "We'll send one reminder if a draft is still waiting." : "No reminders: one email per draft.", "success");
       loadProfiles();
     }
 

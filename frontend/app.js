@@ -110,12 +110,14 @@ document.addEventListener("DOMContentLoaded", () => {
     history.replaceState(null, "", location.pathname + location.hash);
   } catch (e) {}
 });
-// One textarea serves all three tabs, so each tab's text is kept here while another
+// One textarea serves both tabs, so each tab's text is kept here while the other
 // tab is showing. It used to carry over: a YouTube link showed up under Paste Text.
-const _tabText = { text: "", url: "", youtube: "" };
+// Ideas, notes and links share the first tab (7 Dec 2026, a CUSP seat: "the Link tab accepts only links, so I can't
+// tell it what to do with the article, and I don't know whether the notes tab takes a link"). The server reads any
+// link in the box and follows the words around it (processor.read_source); YouTube keeps its tab for transcripts.
+const _tabText = { text: "", youtube: "" };
 const _TAB_PLACEHOLDERS = {
-  text: "e.g. why most sales follow-ups die at the second email…",
-  url: "https://example.com/blog/your-article",
+  text: "e.g. why most sales follow-ups die at the second email…\nOr paste a link and say what to do with it: agree with point 2, from what I saw with a client last month",
   youtube: "https://www.youtube.com/watch?v=…"
 };
 function _switchInputTab(type) {
@@ -127,7 +129,37 @@ function _switchInputTab(type) {
   activeType = type;
   ta.value = _tabText[type];
   ta.placeholder = _TAB_PLACEHOLDERS[type];
+  _syncBoxHow();
 }
+// The line under the box says what Voyce will work from: with a link in it (either tab), that it reads the article
+// and follows the note, so nobody has to guess whether the notes tab takes a link. Same rules as processor.split_links.
+const _LINK_RX = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+function _linksIn(s) {
+  const out = [];
+  for (const m of String(s || "").match(_LINK_RX) || []) {
+    const u = m.replace(/[.,;:!?)\]}>"'”’]+$/, "");
+    if (!out.includes(u)) out.push(u);
+  }
+  return out;
+}
+function _siteOf(u) {
+  try { return new URL(/^www\./i.test(u) ? "https://" + u : u).hostname.replace(/^www\./i, ""); } catch (e) { return ""; }
+}
+let _boxHowBase = "from what you type here";   // the page's own line until the profiles load (_syncProfileState)
+function _syncBoxHow() {
+  const how = document.getElementById("box-how"), ta = document.getElementById("content-input");
+  if (!how || !ta) return;
+  const links = activeType === "youtube" ? [] : _linksIn(ta.value);
+  if (!links.length) { how.textContent = _boxHowBase; return; }
+  const what = links.length > 2 ? "reads the first two links"
+    : `reads the article at ${_siteOf(links[0]) || "that link"}${links.length > 1 ? ` and ${_siteOf(links[1]) || "one more"}` : ""}`;
+  const note = ta.value.replace(_LINK_RX, " ").trim();
+  how.textContent = note ? `${what}, then follows your note` : `${what}. Add a line saying what to do with it`;
+}
+document.addEventListener("DOMContentLoaded", () => {
+  const ta = document.getElementById("content-input");
+  if (ta) ta.addEventListener("input", _syncBoxHow);
+});
 let linkedInConnected = false;
 // A profile can post to its own LinkedIn account (a client's). Posting from the
 // Create page goes through the selected profile's connection, not just the user's.
@@ -458,7 +490,8 @@ async function generate() {
   document.getElementById("output-section").classList.remove("visible");
   closePreview();   // the new post opens it again when it's written
 
-  const fetchStage = { text: "Reading your content…", url: "Fetching the article…", youtube: "Reading the video transcript…" }[activeType];
+  const fetchStage = activeType === "youtube" ? "Reading the video transcript…"
+    : _linksIn(content).length ? "Reading the article…" : "Reading your content…";
   startGenProgress([
     fetchStage,
     "Analyzing tone & writing style…",
@@ -481,6 +514,7 @@ async function generate() {
     document.getElementById("output-section").classList.add("visible");
     markGenerated();
     openPreview();
+    if (data.source_note) toast(data.source_note, "warn");   // a link in longer notes that wouldn't open
     textOk = true;
   } catch (err) {
     showError(err.message);
@@ -2134,9 +2168,10 @@ async function attachGenerateImage(extra = null) {
 
   const imgStyle = (extra && extra.style) || (document.querySelector('input[name="img-style"]:checked') || {}).value || "illustration";
   // Source cards render from the article's own page — they need the URL, not the post text.
-  const articleUrl = activeType === "url" ? document.getElementById("content-input").value.trim() : "";
+  // The first link in the box, from either tab: a note can sit beside it (7 Dec 2026)
+  const articleUrl = activeType === "youtube" ? "" : (_linksIn(document.getElementById("content-input").value)[0] || "");
   if (imgStyle === "source" && !articleUrl) {
-    toast("Source cards need an article link — paste it in the Website URL tab first.", "warn");
+    toast("Source cards need an article link: paste it in the box above the post first.", "warn");
     _attachState(_attachB64 ? "has" : "empty");
     return;
   }
@@ -2450,16 +2485,17 @@ function _syncProfileState() {
   if (pill) pill.style.display = none ? "none" : "";
   const how = document.getElementById("box-how"), p = _activeProfile();
   if (how) {
-    if (none || !p) how.textContent = "in a plain, general voice until Voyce knows you";
+    if (none || !p) _boxHowBase = "in a plain, general voice until Voyce knows you";
     else {
       const own = _isOwnProfile(p), first = String(p.name || "").trim().split(/\s+/)[0] || "their";
       const voice = (p.linkedin_top_posts || []).length > 0;
-      how.textContent = voice
+      _boxHowBase = voice
         ? (own ? "in your voice, from what you type here" : `in ${first}'s voice, from what you type here`)
         : window.PARTNER ? "from what you type here"   // the partner sets up their clients' voice
         : (own ? "from what you type here, in a clear voice until you add your posts"
                : `from what you type here, in a clear voice until you add ${first}'s posts`);
     }
+    _syncBoxHow();   // a link in the box says so instead (_syncBoxHow)
   }
   updateProgress();
   _renderTeach();

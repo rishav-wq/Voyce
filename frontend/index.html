@@ -1061,11 +1061,11 @@
     <!-- Input card -->
     <div class="input-card">
       <div class="input-tabs">
-        <button class="input-tab active" data-type="text">Idea or notes</button>
-        <button class="input-tab" data-type="url">Link</button>
+        <!-- One box for ideas, notes and links (7 Dec 2026): a link is read and the words around it are the note -->
+        <button class="input-tab active" data-type="text">Idea, notes or a link</button>
         <button class="input-tab" data-type="youtube">YouTube</button>
       </div>
-      <textarea id="content-input" placeholder="e.g. why most sales follow-ups die at the second email…" rows="3"></textarea>
+      <textarea id="content-input" placeholder="e.g. why most sales follow-ups die at the second email…&#10;Or paste a link and say what to do with it: agree with point 2, from what I saw with a client last month" rows="3"></textarea>
       <div class="brief-row">
         <button type="button" class="brief-toggle" id="brief-toggle" onclick="toggleBrief()" aria-expanded="false">+ Add a brief: tone, angle, who it's for</button>
         <input id="brief-input" hidden maxlength="400" autocomplete="off" aria-label="A brief for this post"
@@ -1112,7 +1112,7 @@
             <label title="One strong line, large"><input type="radio" name="img-style" value="quote"><span>Quote card</span></label>
             <label title="Your one line, handwritten in pen on paper and signed"><input type="radio" name="img-style" value="note"><span>Handwritten note</span></label>
             <label title="A few lines from your 'book', the point in bold at the end"><input type="radio" name="img-style" value="page"><span>Book page</span></label>
-            <label title="Cites the article: needs a link in the Website URL tab"><input type="radio" name="img-style" value="source"><span>Source card</span></label>
+            <label title="Cites the article: needs a link in the box"><input type="radio" name="img-style" value="source"><span>Source card</span></label>
           </div>
         </div>
       </div><!-- /img-style-row -->

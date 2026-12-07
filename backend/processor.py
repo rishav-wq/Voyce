@@ -253,12 +253,62 @@ def extract_youtube_id(url: str) -> str | None:
     return None
 
 
-def process_input(input_type: str, content: str) -> str:
-    if input_type == "text":
-        return process_text(content)
-    elif input_type == "url":
-        return process_url(content)
-    elif input_type == "youtube":
-        return process_youtube(content)
-    else:
+# Links in the box (7 Dec 2026, a CUSP seat: "if I paste a link I can't tell Solvai what to do with it, and I don't
+# know whether the notes tab takes a link"). The Link tab used to fetch the whole box as one address, so any words
+# after the link broke it, and the notes tab never opened links at all. Now both tabs read the links in the box, and
+# the words around them are the author's note: what to do with the article.
+_LINK_RX = re.compile(r"(?:https?://|www\.)[^\s<>\"'`]+", re.I)
+_LINK_TRAIL = ".,;:!?)]}>\"'”’"
+MAX_LINKS = 2          # the first two links are read; more than that is a reading list, not a post
+SHORT_NOTE = 120       # in the notes tab, a note this short can't carry a post alone, so the link has to open;
+                       # longer notes (a LinkedIn link in them never opens) carry on without it and the page says so
+
+
+def split_links(content: str) -> tuple[list, str]:
+    """(the links in the box, in order, without repeats; the rest of the box, the author's note)."""
+    urls = []
+    for m in _LINK_RX.finditer(content or ""):
+        u = m.group(0).rstrip(_LINK_TRAIL)
+        if u.lower().startswith("www."):
+            u = "https://" + u
+        if u not in urls:
+            urls.append(u)
+    rest = _LINK_RX.sub(" ", content or "")
+    rest = "\n".join(" ".join(line.split()) for line in rest.splitlines())
+    return urls, re.sub(r"\n{3,}", "\n\n", rest).strip()
+
+
+def read_source(input_type: str, content: str) -> dict:
+    """What the writer works from: {"text": the source, "note": the author's words beside a link ("" without one),
+    "skipped": a line for the page when a link in longer notes couldn't be opened and the notes carried on}.
+    A box with no link is exactly what it was before; so is a Link tab holding only the link."""
+    if input_type == "youtube":
+        return {"text": process_youtube(content), "note": "", "skipped": ""}
+    if input_type not in ("text", "url"):
         raise ValueError(f"Unknown input type: {input_type}")
+    urls, note = split_links(content)
+    if not urls:   # notes typed under Link are still the person's notes
+        return {"text": process_text(content), "note": "", "skipped": ""}
+    must_open = input_type == "url" or len(note) < SHORT_NOTE
+    articles, skipped = [], []
+    for i, u in enumerate(urls[:MAX_LINKS]):
+        try:
+            articles.append((u, process_url(u)))
+        except ValueError:
+            if must_open and i == 0:
+                raise          # the link was the source: say why it didn't open, as the Link tab always has
+            skipped.append(_site_name(u))
+    skipped_line = (f"Voyce couldn't open {' or '.join(skipped)}, so the post is written from the rest of what "
+                    "you typed." if skipped else "")
+    if not articles:   # nothing opened: the words are the whole source, not a note about an article
+        return {"text": process_text(content), "note": "", "skipped": skipped_line}
+    if not note and len(articles) == 1:
+        return {"text": articles[0][1], "note": "", "skipped": skipped_line}
+    parts = [("THE AUTHOR'S NOTE WITH THE LINK (their own words: do what it asks; where it gives their view, their "
+              "view leads and the article backs it up):\n" + note)] if note else []
+    parts += [f"THE ARTICLE THEY SHARED ({_site_name(u)}):\n{text}" for u, text in articles]
+    return {"text": "\n\n".join(parts), "note": note, "skipped": skipped_line}
+
+
+def process_input(input_type: str, content: str) -> str:
+    return read_source(input_type, content)["text"]

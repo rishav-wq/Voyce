@@ -2008,20 +2008,28 @@ def generate(request: GenerateRequest, x_token: str = Header(None)):
         raise HTTPException(status_code=400, detail="Content cannot be empty")
     if request.input_type not in ("text", "url", "youtube"):
         raise HTTPException(status_code=400, detail="Invalid input type")
+    from processor import read_source
     try:
-        raw_text = process_input(request.input_type, request.content)
+        src = read_source(request.input_type, request.content)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=502, detail=_friendly_fetch_error(e, request.input_type))
+    raw_text = src["text"]
     if not raw_text.strip():
         raise HTTPException(status_code=400, detail="No content could be extracted")
+    # A short note beside a link ("my take, from our migrations") is what to do with the article: with no brief
+    # typed, it is the brief too, so the writer and the final editor both follow it (7 Dec 2026)
+    instruction = steer.clean(request.instruction) or (
+        steer.clean(src["note"]) if src["note"] and len(src["note"]) <= steer.MAX_CHARS else "")
     try:
         profile = _resolve_profile(user["id"], request.profile_id)
         context_text = _with_profile_context(profile, raw_text, 12000)
-        result = generate_content(context_text, company=profile, instruction=steer.clean(request.instruction))
+        result = generate_content(context_text, company=profile, instruction=instruction)
     except Exception as e:
         raise HTTPException(status_code=502, detail=_friendly_generation_error(e))
+    if src["skipped"] and isinstance(result, dict):
+        result["source_note"] = src["skipped"]
     analytics.capture(user["id"], "post_generated", {"input_type": request.input_type, "format": "text"})
     meta_ads.first_post(user["id"])
     try:
@@ -2249,10 +2257,12 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
     # "source" — citation receipt: real capture of the article page (vision-cropped to the
     # most relevant region), falling back to a card rendered from the page's own metadata.
     if request.style == "source":
-        target = request.content.strip()
-        if request.input_type != "url" or not target.lower().startswith("http"):
+        from processor import split_links
+        links, _ = split_links(request.content)   # the box may hold a note beside the link (7 Dec 2026)
+        target = links[0] if links and request.input_type in ("url", "text") else ""
+        if not target:
             raise HTTPException(status_code=400,
-                                detail="Source cards need an article link — use the Website URL tab.")
+                                detail="Source cards need an article link: paste one in the box above the post.")
         import base64
         from carousel import capture_source_receipt, render_source_card_png
         try:
@@ -3096,6 +3106,22 @@ def toggle_approval(company_id: str, request: ApprovalRequest | None = None,
         fields["auto_post_consent_at"] = datetime.now().isoformat()
     db.companies.update_one({"id": company_id}, {"$set": fields})
     return {"approval_mode": new_val}
+
+
+class ReminderRequest(BaseModel):
+    on: bool
+
+
+@app.patch("/companies/{company_id}/reminder")
+def set_evening_reminder(company_id: str, request: ReminderRequest, x_token: str = Header(None)):
+    """The one reminder for a draft still waiting about 10 hours later (notify.approval_reminders). Off unless the
+    person turns it on in Settings (7 Dec 2026): by default each draft is one email."""
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    db.companies.update_one({"id": company_id}, {"$set": {"evening_reminder": bool(request.on)}})
+    return {"evening_reminder": bool(request.on)}
 
 
 @app.patch("/companies/{company_id}/timezone")
