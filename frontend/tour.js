@@ -1,8 +1,25 @@
 // tour.js — "What is Voyce?": the 75-second walkthrough in a popup (28 Nov 2026).
 // Opens once by itself for an account made from TOUR_SINCE on, the first time it lands on Write or Queue, unless that
 // visit carries a post fresh from onboarding (Edit in Write) — then it waits for the next visit. "How Voyce works" in the
-// menu opens it any time. Never autoplays; sound is the viewer's choice. Off on partner sites (the video says Voyce).
+// menu opens it any time. Never autoplays; sound is the viewer's choice.
+// A partner with its own set (GUIDES, 8 Dec 2026: SOLVAI's five videos for CUSP's clients) gets "How SOLVAI works":
+// its videos one after another, the phone-shaped file on a phone. It opens once by itself for every seat (they were
+// set up for, not onboarded), never over a draft opened from the email. Other partners: off (the video says Voyce).
 (function () {
+  const GUIDES = {
+    cusp: { title: "How SOLVAI works", sub: "Five short videos, about a minute each. Turn the sound on.",
+            base: "/static/partners/solvai/video/",
+            items: [["SOLVAI in 90 seconds", "solvai-in-90-seconds", "1:13"], ["Your morning draft", "solvai-your-morning-draft", "1:18"],
+                    ["Write your own post", "solvai-write-your-own-post", "1:18"], ["Make it sound like you", "solvai-sound-like-you", "1:09"],
+                    ["Connect LinkedIn, once", "solvai-connect-linkedin", "0:41"]] },
+  };
+  const G = window.PARTNER ? GUIDES[window.PARTNER.id] || null : null;
+  const OFF = !!window.PARTNER && !G;   // a partner without its own videos: no tour
+  const NARROW = () => window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
+  const gSrc = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".mp4?v=1";
+  const gPoster = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".jpg";
+  // the draft email's button: the draft comes first, the guide another time
+  const arrivedFromEmail = /^#draft-/.test(location.hash || "");
   // video v=2: "posts on the days you choose" (2 Dec 2026)
   const SRC = "/static/video/voyce-walkthrough.mp4?v=2", POSTER = "/static/video/voyce-walkthrough.jpg";
   const TOUR_SINCE = "2026-11-28";
@@ -28,9 +45,26 @@
   #tour-modal .tm-skip{background:none;border:none;font:inherit;font-size:13.5px;color:#5b6270;cursor:pointer;padding:8px}
   #tour-modal .tm-go{font:inherit;font-size:14.5px;font-weight:600;background:#24365e;color:#fff;border:none;border-radius:10px;padding:10px 18px;cursor:pointer}
   @media (max-width:600px){#tour-modal{padding:0;align-items:flex-end}#tour-modal .tm-card{border-radius:16px 16px 0 0;max-height:96vh}
-    #tour-modal .tm-head{padding:16px 16px 10px}#tour-modal .tm-ch{padding:10px 16px 0}#tour-modal .tm-foot{padding:12px 16px 16px}}`;
+    #tour-modal .tm-head{padding:16px 16px 10px}#tour-modal .tm-ch{padding:10px 16px 0}#tour-modal .tm-foot{padding:12px 16px 16px}}
+  #tour-modal.guide video{background:#0A1739}
+  #tour-modal.guide .tm-ch button small{opacity:.7;margin-left:6px}
+  @media (max-width:600px){#tour-modal.guide video{aspect-ratio:9/16;max-height:62vh;width:auto;margin:0 auto}
+    #tour-modal.guide .tm-ch{flex-wrap:nowrap;overflow-x:auto}#tour-modal.guide .tm-ch button{flex:none}}`;
 
-  const HTML = `
+  const HTML = G ? `
+  <div id="tour-modal" class="guide" role="dialog" aria-modal="true" aria-labelledby="tm-title" onclick="if(event.target===this)closeTour()">
+    <div class="tm-card">
+      <div class="tm-head">
+        <div><h2 id="tm-title">${G.title}</h2><p>${G.sub}</p></div>
+        <button class="tm-x" onclick="closeTour()" aria-label="Close">✕</button>
+      </div>
+      <video id="tm-video" controls playsinline preload="metadata"></video>
+      <div class="tm-ch" id="tm-ch">${G.items.map(([t, , len], i) => `<button type="button" data-i="${i}" onclick="tourVideo(${i}, true)">${i + 1}. ${t}<small>${len}</small></button>`).join("")}</div>
+      <div class="tm-foot">
+        <button class="tm-go" onclick="closeTour()">Close</button>
+      </div>
+    </div>
+  </div>` : `
   <div id="tour-modal" role="dialog" aria-modal="true" aria-labelledby="tm-title" onclick="if(event.target===this)closeTour()">
     <div class="tm-card">
       <div class="tm-head">
@@ -62,15 +96,27 @@
     const m = document.getElementById("tour-modal");
     v.addEventListener("play", () => { m.classList.add("playing"); if (!played) { played = true; _track("tour_played"); } });   // the page behind blurs while it plays
     v.addEventListener("pause", () => m.classList.remove("playing"));
-    v.addEventListener("ended", () => { m.classList.remove("playing"); _track("tour_completed"); });
+    v.addEventListener("ended", () => {
+      m.classList.remove("playing"); _track("tour_completed", G ? { video: _gi + 1 } : {});
+      if (G && _gi + 1 < G.items.length) window.tourVideo(_gi + 1, true);   // the set plays on, one after another
+    });
+    if (G) { window.tourVideo(0, false); return; }
     v.addEventListener("timeupdate", () => {   // the chapter playing is the one lit
       let on = 0; CHAPTERS.forEach(([, s], i) => { if (v.currentTime >= s - 0.05) on = i; });
       document.querySelectorAll("#tm-ch button").forEach((b, i) => b.classList.toggle("on", i === on));
     });
   }
 
+  let _gi = 0;
+  window.tourVideo = function (i, play) {   // the guide: load one of the set (and play it when asked)
+    const v = document.getElementById("tm-video"); if (!v || !G) return;
+    _gi = i;
+    v.poster = gPoster(i); v.src = gSrc(i);
+    document.querySelectorAll("#tm-ch button").forEach((b, k) => b.classList.toggle("on", k === i));
+    if (play) v.play().catch(() => {});
+  };
   window.openTour = function (auto) {
-    if (window.PARTNER) return;
+    if (OFF) return;
     _ensure();
     document.getElementById("tour-modal").style.display = "flex";
     _markSeen();
@@ -91,15 +137,16 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.closeTour(); });
 
   function _maybeAuto() {
-    if (window.PARTNER || arrivedWithPost || _seen()) return;
+    if (OFF || arrivedWithPost || arrivedFromEmail || _seen()) return;
     let u = null; try { u = typeof getUser === "function" ? getUser() : null; } catch (_) {}
     if (!u || !u.id || u.needs_onboarding) return;
-    if (!u.created_at || String(u.created_at).slice(0, 10) < TOUR_SINCE) return;   // new accounts only; others use the menu
+    // Voyce: new accounts only, others use the menu. A partner's guide is new for every seat.
+    if (!G && (!u.created_at || String(u.created_at).slice(0, 10) < TOUR_SINCE)) return;
     if (document.querySelector("#upgrade-modal[style*='flex'], #preview-modal[style*='flex']")) return;   // never on top of another box
     window.openTour(true);
   }
-  function _menuLinks() {   // the menu link is hidden on partner sites
-    document.querySelectorAll(".tour-link").forEach((a) => { a.hidden = !!window.PARTNER; });
+  function _menuLinks() {   // hidden on a partner's site without its own videos
+    document.querySelectorAll(".tour-link").forEach((a) => { a.hidden = OFF; });
   }
   const start = () => {
     const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);

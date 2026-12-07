@@ -130,7 +130,8 @@ def _in_partner_name(partner: dict, subject: str, text: str, html_body: str) -> 
     base = partners.base_url(partner)
     word = re.compile(r"\bVoyce\b")
     keep = "powered by Voyce"   # the one place Voyce is named on purpose: it runs the service (the privacy notice says so)
-    swap = lambda t: word.sub(partner["brand"], (t or "").replace(APP_URL, base).replace(keep, "\0")).replace("\0", keep)
+    swap = lambda t: word.sub(partner["brand"], (t or "").replace(APP_URL, base).replace(keep, "\0")
+                             .replace("Open your queue", "Open Today")).replace("\0", keep)   # the page is Today there
     return swap(subject), swap(text), branding._colours(swap(html_body), partner)
 
 
@@ -215,7 +216,7 @@ def free_tries_line(user_id: str) -> str:
 
 
 def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
-               sources: list | None = None, held_reason: str = "") -> bool:
+               sources: list | None = None, held_reason: str = "", key: str = "") -> bool:
     """A post is waiting for the user's OK — either because they asked to approve
     every post, or because it failed the fact check and was held back."""
     name = company.get("name", "your profile")
@@ -277,7 +278,8 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
         subject = f"Add a photo? Your post for {name} is ready to approve"
     # A partner's client approves signed in, so the button opens Today: the approve link only showed the post
     # again before sending them there (4 Nov 2026 launch audit)
-    url = app_url(partner) + "/setup" if in_partner else _approve_url(pending_id)
+    # ...and at the draft itself: on a phone the menu and banners filled the screen above it (7 Dec 2026)
+    url = app_url(partner) + f"/setup#draft-{pending_id}" if in_partner else _approve_url(pending_id)
     image = None
     if fmt == "carousel" and n_slides and tok and not in_partner:
         image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, "The carousel's first slide")
@@ -338,7 +340,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     body = _layout("Ready for your OK" if not held_reason else "Held for your review",
                    paras, button=("Open today's draft" if in_partner else "Review and approve", url),
                    quote=preview, footer=expiry, partner=partner, image=image, after=after)
-    return send(company.get("user_id", ""), f"ready:{pending_id}", "post_ready", subject, text, body,
+    return send(company.get("user_id", ""), key or f"ready:{pending_id}", "post_ready", subject, text, body,
                 cc=also_emails(company))
 
 
@@ -378,8 +380,8 @@ def approval_reminders() -> int:
         url = _approve_url(p["id"])
         kind = html.escape(p.get("post_type") or "post")
         partner = _partner_of(p.get("user_id", ""))
-        if partner:   # a seat: to the client about their own draft, and straight to Today (as post_ready)
-            url = app_url(partner) + "/setup"
+        if partner:   # a seat: to the client about their own draft, and straight to it in Today (as post_ready)
+            url = app_url(partner) + f"/setup#draft-{p['id']}"
             subject = "Your draft is still waiting for your OK"
             when = (f"Tomorrow's draft replaces it in about {hours} hours" if daily
                     else f"It expires in about {hours} hours")

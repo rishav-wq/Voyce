@@ -3173,14 +3173,14 @@ def approve_pending(pending_id: str, request: ApproveRequest | None = None,
         company = db.companies.find_one({"id": pend.get("company_id"), "user_id": user["id"]}, {"_id": 0}) or {}
         if not li.is_connected(li.connection_for(company, user["id"])):
             raise HTTPException(status_code=409, detail="LINKEDIN_NEEDED: Connect your LinkedIn to publish this post. "
-                                                        "It stays in your queue until you do.")
+                                                        "It waits here until you do.")
     try:
         result = approve_pending_post(pending_id, user["id"],
                                       edited_text=(request.text if request else ""))
     except Exception:
         logging.exception("pending approve failed")
         raise HTTPException(status_code=502,
-                            detail="LinkedIn publish failed — the post is still in your queue; try again.")
+                            detail="LinkedIn publish failed — the post is still waiting here; try again.")
     if result.get("error") == "expired":
         raise HTTPException(status_code=410, detail="This post expired before it was approved, so it won't go out.")
     if result.get("error"):

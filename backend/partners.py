@@ -60,6 +60,13 @@ PARTNERS: dict = {
             ("e.g. leadership, B2B marketing, fundraising", "e.g. cloud cost, AWS partnerships, security for mid-size firms"),
             ("e.g. Fractional CMO, Leadership Coach, Consultant", "e.g. Founder & CEO, CISO, Head of Cloud"),
             ("<span>Queue</span>", "<span>Today</span>"),   # the landing's word for the morning draft
+            # the rest of the app's "Queue", in the same words (7 Dec 2026 audit: the menu said Today, the text Queue)
+            ("Your week is saved. Queue shows the next seven days.", "Your week is saved. Today shows the next seven days."),
+            ("A date you change in Queue still wins", "A date you change in Today still wins"),
+            ("Answer this week's question in Queue", "Answer this week's question in Today"),
+            ("It will wait in your approval queue, nothing publishes yet.", "It will wait in Today for your OK, nothing publishes yet."),
+            ("the post is still in your queue.", "the post is still in Today."),
+            ("Daily posts live in Queue.", "Daily posts live in Today."),
             ("e.g. why most sales follow-ups die at the second email…",
              "e.g. why most cloud migrations stall in the second quarter…"),
             ('<p class="auth-tagline">LinkedIn posts that sound like <em class="you">you</em>.</p>',

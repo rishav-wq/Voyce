@@ -1717,7 +1717,7 @@
         if (user.account_type === "company") switchMode("company");
       }
       // the drafts first, and at once: they don't need the banner (2 Dec 2026)
-      loadPending();
+      loadPending().then(_openDraftLink);
       loadQuestions();
       loadPlanBanner().then(() => {
         checkLinkedIn();
@@ -3735,6 +3735,9 @@
     async function loadTags() {
       const box = document.getElementById("tags-body");
       if (!box) return;
+      // The views are laid out as the page loads, before sign-in: opened at /setup#account, this ran with no token
+      // and said "Couldn't load your list" (7 Dec 2026). Wait for sign-in first (up to 8 s).
+      for (let i = 0; i < 40 && !getToken(); i++) await new Promise((r) => setTimeout(r, 200));
       try {
         const res = await fetch("/tags", { headers: { "x-token": getToken() } });
         if (!res.ok) throw new Error();
@@ -3864,10 +3867,14 @@
         const keepDays = hasDays && !isHeld && !isDiy ? `
           <div class="keep-days" id="keep-days-${p.id}" hidden role="group" aria-label="Which day to post it">
             <span>Post it on</span>${p.hold_days.slice(0, 6).map(d => `<button type="button" class="kd-day" onclick="approvePending('${p.id}', this, false, '${_escHtml(d.date)}')">${_escHtml(d.label)}</button>`).join("")}
-            <span class="kd-note">At ${_escHtml(p.post_time || "your usual time")} that day. It goes out without another tap, and you can still change or skip it here until then.</span>
+            <span class="kd-note">${_approvalOnly()
+              ? "That morning it comes back here and we email you, so you can approve it. Until then you can still change or skip it."
+              : `At ${_escHtml(p.post_time || "your usual time")} that day. It goes out without another tap, and you can still change or skip it here until then.`}</span>
           </div>` : "";
         const actions = isHeld ? `
-            <span class="up-pick" style="align-self:center;">Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}</span>
+            <span class="up-pick" style="align-self:center;">${_approvalOnly()
+              ? `Saved for ${_escHtml(_holdLabel(p.publish_on))} · back here for your OK that morning`
+              : `Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}`}</span>
             <button class="act-btn" onclick="approvePending('${p.id}', this)">Post it now instead</button>
             <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>` : isDiy ? `
             <button class="act-btn" onclick="copyPendingText('${p.id}', 'caption', this)">📋 Copy caption</button>
@@ -4147,7 +4154,9 @@
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.status === "held") {
-          toast(`Kept for ${data.label || _holdLabel(data.publish_on)}. It posts that day at your usual time.`, "success");
+          toast(_approvalOnly()
+            ? `Saved for ${data.label || _holdLabel(data.publish_on)}. That morning it comes back here for your OK.`
+            : `Kept for ${data.label || _holdLabel(data.publish_on)}. It posts that day at your usual time.`, "success");
           loadPending(); loadLog(); loadProfiles();
           return;
         }
@@ -4412,7 +4421,7 @@
       } else if (fc.held) {
         what = fc.post_type || "Post";
         fmt = fc.format;
-        st = `<a class="up-st ok" href="#" onclick="document.getElementById('pending-section').scrollIntoView({behavior:'smooth'});return false;">Approved · kept for this day</a>`;
+        st = `<a class="up-st ok" href="#" onclick="document.getElementById('pending-section').scrollIntoView({behavior:'smooth'});return false;">${_approvalOnly() ? "Saved for this day" : "Approved · kept for this day"}</a>`;
       } else {
         what = fc.post_type || "Post";
         fmt = fc.format;
@@ -5457,6 +5466,26 @@
         const t = el.dataset[own ? "own" : "other"];
         if (t) el.textContent = t;
       });
+    }
+
+    // /setup#draft-<id>: the draft email's button. Today opens at the draft itself, its top at the top of the screen:
+    // on a phone the menu and banners used to fill the first screen, with the post below them (7 Dec 2026)
+    function _openDraftLink() {
+      const m = /^#draft-([a-z0-9]+)$/i.exec(location.hash || "");
+      if (!m) return;
+      history.replaceState(null, "", location.pathname);   // once: a reload starts at the top
+      const find = () => document.getElementById(`pending-${m[1]}`)
+        || document.querySelector("#pending-container .pend-card");   // replaced or approved since: the one waiting now
+      const card = find();
+      if (!card) return;
+      // The banners and sections that load after it (LinkedIn, plan, this week's question) move it, and the list is
+      // drawn again as they do: hold the draft in view for a moment, looked up afresh each time, until they touch the page
+      let touched = false;
+      const stop = () => { touched = true; };
+      ["wheel", "touchstart", "keydown", "mousedown"].forEach(ev => window.addEventListener(ev, stop, { once: true, passive: true }));
+      const pin = () => { const c = find(); if (!touched && c) window.scrollTo({ top: Math.max(0, c.getBoundingClientRect().top + window.scrollY - 12) }); };
+      pin(); [400, 900, 1600, 2600].forEach(ms => setTimeout(pin, ms));
+      card.classList.add("flash"); setTimeout(() => { const c = find(); c && c.classList.remove("flash"); card.classList.remove("flash"); }, 2200);
     }
 
     // /setup?teach=voice|career|rules&p=<profile>: Write's "Teach Voyce about you" card opens the drawer at that part

@@ -2988,7 +2988,8 @@ def is_expired(pend: dict) -> bool:
 
 # ── A draft kept for a later day (28 Nov 2026, Vimal: a Saturday draft that belonged on Monday) ────────────
 # status "held" + publish_on (the profile-local date): it goes out at the profile's post time on that day,
-# that day's scheduled run writes nothing, and the next day's draft does not replace it.
+# that day's scheduled run writes nothing, and the next day's draft does not replace it. On a partner's address with
+# no auto-posting (CUSP), it comes back to Today for the client's tap instead of going out (release_held_posts).
 # 2 Dec 2026 (CUSP: "how many posts can I create and keep... posted with gaps or after a few days"): any of the
 # next four weeks' posting days, and posts written on Write can be kept the same way (keep_written_post).
 HOLD_WINDOW_DAYS = 28
@@ -3085,6 +3086,7 @@ def release_held_posts() -> None:
     from zoneinfo import ZoneInfo
     from company import valid_tz, DEFAULT_TZ
     import llm as _llm
+    import partners
     for pend in list(db.pending_posts.find({"status": "held"},
                                            {"_id": 0, "id": 1, "user_id": 1, "company_id": 1, "publish_on": 1, "release_failures": 1})):
         company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
@@ -3096,6 +3098,27 @@ def release_held_posts() -> None:
             logger.exception(f"[Held] bad hold {pend.get('id')}")
             continue
         if datetime.now(tz) < due:
+            continue
+        partner = partners.for_company(company)
+        if partner and not partner.get("auto_posting", True):
+            # A partner's client: a post goes live only from their own tap (LinkedIn API terms 3.1(26); CUSP decided
+            # 29 Oct 2026). So a saved post doesn't publish itself: on its day it comes back to Today as that day's
+            # draft, kept (the next draft won't replace it), and the usual "ready for your OK" email goes (7 Dec 2026).
+            if not db.pending_posts.update_one({"id": pend["id"], "status": "held"},
+                                               {"$set": {"status": "pending", "kept": True, "returned_on": pend["publish_on"]},
+                                                "$unset": {"publish_on": "", "held_at": ""}}).modified_count:
+                continue
+            db.post_log.update_many({"pending_id": pend["id"], "status": "held"},
+                                    {"$set": {"status": "pending_approval"}, "$unset": {"publish_on": ""}})
+            full = db.pending_posts.find_one({"id": pend["id"]}, {"_id": 0, "post_type": 1, "post_text": 1,
+                                                                   "publish_text": 1, "sources": 1}) or {}
+            try:
+                notify.post_ready(company, pend["id"], full.get("post_type", ""),
+                                  full.get("publish_text") or full.get("post_text", ""), full.get("sources") or [],
+                                  key=f"ready:{pend['id']}:{pend['publish_on']}")
+            except Exception:
+                logger.exception(f"[Held] the email for a returned post {pend['id']} failed")
+            logger.info(f"[Held] {pend['id']} back in Today for its approval ({company.get('id')}, {pend['publish_on']})")
             continue
         if not db.pending_posts.update_one({"id": pend["id"], "status": "held"}, {"$set": {"status": "pending"}}).modified_count:
             continue   # another server took it

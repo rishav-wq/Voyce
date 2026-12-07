@@ -93,8 +93,10 @@
     // of ours (only /setup, /tool or /sales, so this can never redirect off the site).
     const _next = (() => {
       const n = new URLSearchParams(location.search).get("next") || "";
-      return /^\/(setup|tool|sales)(#[a-z-]+)?$/.test(n) ? n : "";
+      return /^\/(setup|tool|sales)(#[a-z0-9-]+)?$/.test(n) ? n : "";   // #draft-<id>: the draft email's button
     })();
+    // Home after signing in: Write on Voyce; Today on a partner's address, where a client's drafts wait (7 Dec 2026)
+    const _home = window.PARTNER ? "/setup" : "/tool";
 
     // Facebook, Instagram and LinkedIn open links in their own browser, where Google refuses to sign anyone in
     // ("Error 403: disallowed_useragent"), and Google is the first button on the form. Inside those apps it's
@@ -131,7 +133,7 @@
         // brand-new account's first /auth/me can fail or lag while the account is made: it used to fall through to
         // /tool, which showed Write for a moment and then bounced to onboarding (28 Nov 2026). Now /auth/me is tried
         // three times, and the sign-up page's own fallback is onboarding, not Write.
-        let dest = location.pathname === "/signup" ? "/onboarding" : (_next || "/tool");
+        let dest = location.pathname === "/signup" ? "/onboarding" : (_next || _home);
         for (let attempt = 0; attempt < 3; attempt++) {
           try {
             const token = await clerk.session.getToken();
@@ -141,7 +143,7 @@
               localStorage.setItem("cm_user", JSON.stringify(user));
               if (window.vIdentify) vIdentify(JSON.parse(localStorage.getItem("cm_user") || "null"));
               if (window.vMetaEvents) vMetaEvents(JSON.parse(localStorage.getItem("cm_user") || "null"));
-              dest = user.needs_onboarding ? "/onboarding" : (_next || "/tool");
+              dest = user.needs_onboarding ? "/onboarding" : (_next || _home);
               if (window.partnerGate && await partnerGate(user)) return;   // a partner's address: seats by invite
               break;
             }
@@ -159,7 +161,7 @@
       const P = window.PARTNER;   // a partner's address: its button colour and type (partners/<id>/app.css)
       const opts = {
         routing:        "virtual",
-        afterSignInUrl:  _next || "/tool",
+        afterSignInUrl:  _next || _home,
         afterSignUpUrl:  "/onboarding",
         signInUrl:       "/login",
         signUpUrl:       "/signup",
@@ -184,9 +186,9 @@
       if (isSignUp) {
         document.title = "Voyce — Create your free account";
         document.getElementById("auth-legal").style.display = "block";
-        clerk.mountSignUp(mount, { ...opts, forceRedirectUrl: "/onboarding", signInFallbackRedirectUrl: _next || "/tool" });
+        clerk.mountSignUp(mount, { ...opts, forceRedirectUrl: "/onboarding", signInFallbackRedirectUrl: _next || _home });
       } else {
-        clerk.mountSignIn(mount, { ...opts, fallbackRedirectUrl: _next || "/tool", signUpForceRedirectUrl: "/onboarding" });
+        clerk.mountSignIn(mount, { ...opts, fallbackRedirectUrl: _next || _home, signUpForceRedirectUrl: "/onboarding" });
       }
     }
   </script>

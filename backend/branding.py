@@ -88,7 +88,8 @@ def _head(partner: dict) -> str:
     # controls a seat can't use, which used to fail only at the last click (4 Nov 2026 launch audit)
     hidden = []
     if not partner["scheduling"]:
-        hidden += ['[onclick="openSchedule()"]', "#queue-section", "#schedule-modal"]
+        # (#schedule-modal is Save for later since 3 Dec 2026, which a seat has: it comes back for their tap, so it stays)
+        hidden += ['[onclick="openSchedule()"]', "#queue-section"]
     if partner["profiles_per_seat"] <= 1:
         hidden.append("#profiles-head .btn-add")
     hide = f"  {', '.join(hidden)} {{ display: none !important; }}\n" if hidden else ""
