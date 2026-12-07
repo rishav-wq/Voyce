@@ -1159,18 +1159,19 @@ function _renderHashtags() {
   _markToolFilled("hashtags", active.length > 0);
   row.innerHTML = `
     <div class="cap-head">
-      <span>Tap to add or remove. They go on the post's last line.</span>
+      <span>Tap a tag and it goes straight onto the post's last line. Tap it again to take it off.</span>
       <button type="button" class="cap-x" onclick="refreshHashtags()" aria-label="Suggest again" title="Suggest again">↻</button>
     </div>
     <div class="tag-chips">` +
     pool.map(t => `<button type="button" class="tag-chip${active.includes(_normTag(t)) ? " on" : ""}"
         onclick="toggleHashtag('${t}')">${_escHtmlCreate(t)}</button>`).join("") + `</div>
     <div class="tag-add">
-      <input id="tag-custom" placeholder="Add your own — e.g. fractionalcmo"
+      <input id="tag-custom" placeholder="Type your own tag, e.g. FractionalCMO"
              onkeydown="if(event.key==='Enter'){event.preventDefault();addCustomHashtag();}" />
-      <button type="button" class="action-btn" onclick="addCustomHashtag()">Add</button>
+      <button type="button" class="action-btn" onclick="addCustomHashtag()">Add tag</button>
     </div>
-    <div class="tag-count"><b>${active.length}</b> selected · post is <b>${len.toLocaleString()}</b> of 3,000 characters</div>`;
+    <div class="tag-count">${written.length ? `On the post's last line: <b>${_escHtmlCreate(written.join(" "))}</b>` : "No tags on the post yet"}` +
+    ` · post is <b>${len.toLocaleString()}</b> of 3,000 characters</div>`;
 }
 
 function toggleHashtag(tag) {
@@ -1185,8 +1186,21 @@ function toggleHashtag(tag) {
 
 function addCustomHashtag() {
   const input = document.getElementById("tag-custom");
-  const t = _tagShown(input ? input.value : "");
-  if (!t) { toast("A hashtag needs at least 2 letters or digits, no spaces.", "warn"); return; }
+  const raw = (input ? input.value : "").trim();
+  if (!raw) {
+    // Pressed with nothing typed, the button reads as "add the tags I picked": they are on already, so say so
+    // and show them (7 Dec 2026: this said "A hashtag needs at least 2 letters", so the picks looked lost).
+    const on = _splitTagLine(_postText()).tags.map(_tagShown).filter(Boolean);
+    if (on.length) {
+      _showPostEnd();
+      toast(on.length > 1 ? `All ${on.length} tags are on the post's last line.` : "The tag is on the post's last line.", "success");
+    } else {
+      toast("Tap a tag above to put it on the post, or type your own here.", "warn");
+    }
+    return;
+  }
+  const t = _tagShown(raw);
+  if (!t) { toast("A hashtag needs at least 2 letters or digits.", "warn"); return; }
   window._tagPool = window._tagPool || [];
   if (!window._tagPool.some(x => _normTag(x) === _normTag(t))) window._tagPool.push(t);
   const tags = _splitTagLine(_postText()).tags.map(_tagShown).filter(Boolean);
