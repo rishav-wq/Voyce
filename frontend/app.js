@@ -803,8 +803,33 @@ function _showTagHint() {
       if (re.test(text)) { seen.add(t.urn); found.push(t.name); }
     }
   }
-  el.hidden = !found.length;
-  el.textContent = found.length ? "Tagged on LinkedIn: " + found.join(", ") : "";
+  // An "@Name" not on any tag list goes out as plain text (7 Dec 2026: "@AWS's" went out untagged and the
+  // author only found out on LinkedIn). Until the list has loaded, nothing is called untagged.
+  const loose = _tagList ? _untaggedAts(text) : [];
+  el.replaceChildren();
+  if (found.length) el.appendChild(_el("div", "", "Tagged on LinkedIn: " + found.join(", ")));
+  if (loose.length) el.appendChild(_el("div", "tag-warn", `Not a tag: ${loose.join(", ")} will show as plain text. ` +
+    `To tag ${loose.length > 1 ? "them" : "it"}, add ${loose.length > 1 ? "them" : "it"} under Settings → Accounts you tag.`));
+  el.hidden = !found.length && !loose.length;
+}
+// "@Name"s in the text that no tag list covers. An email or a link's "@" isn't one.
+function _untaggedAts(text) {
+  const aliases = [];
+  for (const t of _tagList || []) for (const a of [t.handle, t.name]) {
+    const v = String(a || "").split(/\s+/).join(" ");
+    if (v) aliases.push(v);
+  }
+  const known = aliases.length ? new RegExp("^@(" + aliases.sort((a, b) => b.length - a.length)
+    .map(a => a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?![\\w])", "i") : null;
+  const out = [], seen = new Set(), re = /(^|[^\w@./])@([A-Za-z0-9](?:[\w&.\-]*\w)?)/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const at = m.index + m[1].length;
+    if (m[2].length < 2 || (known && known.test(text.slice(at)))) continue;
+    const k = m[2].toLowerCase();
+    if (!seen.has(k)) { seen.add(k); out.push("@" + m[2]); }
+  }
+  return out;
 }
 
 function saveDraft() {
@@ -1058,19 +1083,38 @@ function _normTag(t) {
   const tag = String(t || "").trim().replace(/^#+/, "").toLowerCase().replace(/[^0-9a-z]/g, "");
   return tag.length >= 2 ? "#" + tag : "";   // #ai, #hr, #ux are real tags
 }
+// A tag as it's written in the post: #AWSPartners stays #AWSPartners (_normTag is only for comparing).
+function _tagShown(t) {
+  const tag = String(t || "").trim().replace(/^#+/, "").replace(/[^0-9A-Za-z]/g, "");
+  return tag.length >= 2 ? "#" + tag : "";
+}
 
+// Reads the post as Post does (_postText): .textContent drops the line breaks typed into the editor, so a
+// hand-edited post lost them on the first chip tap (7 Dec 2026, CUSP).
 function _writeTagLine(tags) {
   const el = document.getElementById("linkedin-content");
   if (!el) return;
-  const { body } = _splitTagLine(el.textContent || "");
+  const { body } = _splitTagLine(_postText());
   const line = tags.join(" ");
   el.textContent = !tags.length ? body : (body ? `${body}\n\n${line}` : line);
-  _applyFold(); saveDraft();
+  _showPostEnd(); saveDraft();
+}
+// After a hashtag tap the whole post stays open: the tag line is its last line, and folded back to three
+// lines it was out of sight, so a tap looked like it had added nothing.
+function _showPostEnd() {
+  const el = document.getElementById("linkedin-content"), btn = document.getElementById("li-see-more");
+  if (!el) return;
+  el.classList.remove("li-clamp");
+  el.style.maxHeight = "none";
+  if (btn) requestAnimationFrame(() => {
+    const long = el.scrollHeight > _foldHeight(el) + 4;
+    btn.style.display = long ? "" : "none";
+    btn.textContent = "see less";
+  });
 }
 
 async function suggestHashtags() {
-  const el = document.getElementById("linkedin-content");
-  const post = (el ? el.textContent || "" : "").trim();
+  const post = _postText().trim();
   if (!post) { toast("Generate a post first, then I can suggest hashtags.", "warn"); return; }
   showTool("hashtags");
   const row = document.getElementById("hashtags-row");
@@ -1086,7 +1130,7 @@ async function suggestHashtags() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Couldn't suggest hashtags.");
-    window._tagPool = (data.hashtags || []).map(_normTag).filter(Boolean);
+    window._tagPool = (data.hashtags || []).map(_tagShown).filter(Boolean);
     _renderHashtags();
   } catch (e) {
     row.innerHTML = `<div style="font-size:12.5px;color:#c0392b;padding:6px 2px;">${_escHtmlCreate(e.message)}</div>`;
@@ -1098,11 +1142,19 @@ function _renderHashtags() {
   const el = document.getElementById("linkedin-content");
   if (!row || !el) return;
   row.style.display = "";
-  const text = el.textContent || "";
-  const active = _splitTagLine(text).tags.map(_normTag).filter(Boolean);
-  // A tag typed straight into the post is a real chip too, just an unsuggested one.
-  const pool = (window._tagPool || []).slice();
-  active.forEach(t => { if (!pool.includes(t)) pool.push(t); });
+  const text = _postText();
+  const written = _splitTagLine(text).tags.map(_tagShown).filter(Boolean);
+  const active = written.map(_normTag);
+  // A tag typed straight into the post is a real chip too, just an unsuggested one; a chip the post
+  // already has reads as the post writes it (#AWSPartners, not #awspartners).
+  const pool = [], seen = new Set();
+  for (const t of [...(window._tagPool || []), ...written]) {
+    const k = _normTag(t);
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    const i = active.indexOf(k);
+    pool.push(i >= 0 ? written[i] : t);
+  }
   const len = text.length;
   _markToolFilled("hashtags", active.length > 0);
   row.innerHTML = `
@@ -1111,7 +1163,7 @@ function _renderHashtags() {
       <button type="button" class="cap-x" onclick="refreshHashtags()" aria-label="Suggest again" title="Suggest again">↻</button>
     </div>
     <div class="tag-chips">` +
-    pool.map(t => `<button type="button" class="tag-chip${active.includes(t) ? " on" : ""}"
+    pool.map(t => `<button type="button" class="tag-chip${active.includes(_normTag(t)) ? " on" : ""}"
         onclick="toggleHashtag('${t}')">${_escHtmlCreate(t)}</button>`).join("") + `</div>
     <div class="tag-add">
       <input id="tag-custom" placeholder="Add your own — e.g. fractionalcmo"
@@ -1124,23 +1176,21 @@ function _renderHashtags() {
 function toggleHashtag(tag) {
   const t = _normTag(tag);
   if (!t) return;
-  const el = document.getElementById("linkedin-content");
-  const tags = _splitTagLine(el.textContent || "").tags.map(_normTag).filter(Boolean);
-  const i = tags.indexOf(t);
-  if (i >= 0) tags.splice(i, 1); else tags.push(t);
+  const tags = _splitTagLine(_postText()).tags.map(_tagShown).filter(Boolean);
+  const i = tags.findIndex(x => _normTag(x) === t);
+  if (i >= 0) tags.splice(i, 1); else tags.push(_tagShown(tag));
   _writeTagLine(tags);
   _renderHashtags();
 }
 
 function addCustomHashtag() {
   const input = document.getElementById("tag-custom");
-  const t = _normTag(input ? input.value : "");
+  const t = _tagShown(input ? input.value : "");
   if (!t) { toast("A hashtag needs at least 2 letters or digits, no spaces.", "warn"); return; }
   window._tagPool = window._tagPool || [];
-  if (!window._tagPool.includes(t)) window._tagPool.push(t);
-  const el = document.getElementById("linkedin-content");
-  const tags = _splitTagLine(el.textContent || "").tags.map(_normTag).filter(Boolean);
-  if (!tags.includes(t)) { tags.push(t); _writeTagLine(tags); }
+  if (!window._tagPool.some(x => _normTag(x) === _normTag(t))) window._tagPool.push(t);
+  const tags = _splitTagLine(_postText()).tags.map(_tagShown).filter(Boolean);
+  if (!tags.some(x => _normTag(x) === _normTag(t))) { tags.push(t); _writeTagLine(tags); }
   _renderHashtags();
 }
 
@@ -1162,7 +1212,7 @@ function pickVariant(i) {
   // Swapping used to overwrite the box outright, so any hand edit was gone with
   // no way back — and "Original" only restored the text as it was when Rewrites
   // ran. Anything not already an option is kept as one before it gets replaced.
-  const live = (el.textContent || "").trim();
+  const live = _postText().trim();
   if (live && !list.some(v => v.text.trim() === live)) {
     list.push({ label: "Your edit", text: live });
   }
@@ -1522,7 +1572,10 @@ async function postToLinkedIn() {
   if (!_ensurePostingConnected(postToLinkedIn)) return;
   const text = _postText();
   if (!text) { toast("Generate content first.", "warn"); return; }
-  if (!(await voyceConfirm("This publishes the post above to your LinkedIn profile right away. To change the wording first, click the text and edit it, then come back here.",
+  const loose = _tagList ? _untaggedAts(text) : [];
+  const looseNote = !loose.length ? "" : ` Note: ${loose.join(", ")} will go out as plain text, not ${loose.length > 1 ? "tags" : "a tag"}, ` +
+    `because ${loose.length > 1 ? "they aren't" : "it isn't"} under Settings → Accounts you tag.`;
+  if (!(await voyceConfirm("This publishes the post above to your LinkedIn profile right away. To change the wording first, click the text and edit it, then come back here." + looseNote,
                            { title: "Post to LinkedIn now?", confirmText: "Post now" }))) return;
   await _refreshToken();
 

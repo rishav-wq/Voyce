@@ -2135,19 +2135,20 @@ Return ONLY JSON: {{"variants": ["full post 1", "full post 2"]}}"""
         raise HTTPException(status_code=502, detail=_friendly_generation_error(e))
 
 
-# A hashtag is one word: lowercase letters and digits, no punctuation, no spaces.
-# The model is asked for that shape, but a model will happily return "#B2B SaaS"
-# or "#growth-marketing", so the server is what actually guarantees it.
-_HASHTAG_RE = re.compile(r"[^0-9a-z]")
+# A hashtag is one word: letters and digits, no punctuation, no spaces, in CamelCase (#AWSPartners, the way
+# authors write them and screen readers read them; all lowercase until 7 Dec 2026). The model is asked for
+# that shape, but a model will happily return "#B2B SaaS" or "#growth-marketing", so the server is what
+# actually guarantees it. Two tags that differ only in case are the same tag.
+_HASHTAG_RE = re.compile(r"[^0-9A-Za-z]")
 
 
 def _clean_hashtags(raw: list, limit: int = 12) -> list[str]:
     out, seen = [], set()
     for item in raw:
-        tag = _HASHTAG_RE.sub("", str(item).strip().lstrip("#").lower())
-        if len(tag) < 2 or len(tag) > 40 or tag in seen:   # #ai and #hr are real tags
+        tag = _HASHTAG_RE.sub("", str(item).strip().lstrip("#"))
+        if len(tag) < 2 or len(tag) > 40 or tag.lower() in seen:   # #ai and #hr are real tags
             continue
-        seen.add(tag)
+        seen.add(tag.lower())
         out.append("#" + tag)
         if len(out) >= limit:
             break
@@ -2174,7 +2175,8 @@ def generate_hashtags(request: HashtagsRequest, x_token: str = Header(None)):
 
 Suggest 10 LinkedIn hashtags for it, ordered most useful first. Rules:
 - Mix the reach: 3 broad industry tags people actually follow, 4 mid-sized topic tags, 3 specific niche tags.
-- One word each, lowercase, letters and digits only — no spaces, hyphens, ampersands or punctuation.
+- One word each, letters and digits only, no spaces, hyphens, ampersands or punctuation. Write a tag of several
+  words in CamelCase (#CloudMigration, #AWSPartners); a tag of one word as it's usually written (#AI, #leadership).
 - Tags must match what the post is genuinely about. Do not invent company or product names.
 - No generic filler like #motivation, #success, #linkedin, #love, #follow.
 Return ONLY JSON: {{"hashtags": ["#example", "..."]}}"""
