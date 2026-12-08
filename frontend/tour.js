@@ -7,13 +7,19 @@
 // set up for, not onboarded), never over a draft opened from the email. Other partners: off (the video says Voyce).
 (function () {
   const GUIDES = {
-    cusp: { title: "How SOLVAI works", sub: "Five short videos, about a minute each. Turn the sound on.",
+    // Voyce's own (8 Dec 2026): the same five, made on Voyce's screens; it replaced the one 75-second walkthrough
+    voyce: { title: "How Voyce works", sub: "Five short videos, about a minute each. Turn the sound on.",
+             base: "/static/video/",
+             items: [["Voyce in 90 seconds", "voyce-in-90-seconds", "1:15"], ["Your morning draft", "voyce-your-morning-draft", "1:20"],
+                     ["Write your own post", "voyce-write-your-own-post", "1:15"], ["Make it sound like you", "voyce-sound-like-you", "1:15"],
+                     ["Connect LinkedIn, once", "voyce-connect-linkedin", "0:53"]] },
+    cusp: { title: "How SOLVAI works", sub: "Five short videos, about a minute each. Turn the sound on.", everyone: true,
             base: "/static/partners/solvai/video/",
             items: [["SOLVAI in 90 seconds", "solvai-in-90-seconds", "1:13"], ["Your morning draft", "solvai-your-morning-draft", "1:18"],
                     ["Write your own post", "solvai-write-your-own-post", "1:18"], ["Make it sound like you", "solvai-sound-like-you", "1:09"],
                     ["Connect LinkedIn, once", "solvai-connect-linkedin", "0:41"]] },
   };
-  const G = window.PARTNER ? GUIDES[window.PARTNER.id] || null : null;
+  const G = window.PARTNER ? GUIDES[window.PARTNER.id] || null : GUIDES.voyce;
   const OFF = !!window.PARTNER && !G;   // a partner without its own videos: no tour
   const NARROW = () => window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
   const gSrc = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".mp4?v=1";
@@ -141,7 +147,7 @@
     let u = null; try { u = typeof getUser === "function" ? getUser() : null; } catch (_) {}
     if (!u || !u.id || u.needs_onboarding) return;
     // Voyce: new accounts only, others use the menu. A partner's guide is new for every seat.
-    if (!G && (!u.created_at || String(u.created_at).slice(0, 10) < TOUR_SINCE)) return;
+    if (!(G && G.everyone) && (!u.created_at || String(u.created_at).slice(0, 10) < TOUR_SINCE)) return;
     if (document.querySelector("#upgrade-modal[style*='flex'], #preview-modal[style*='flex']")) return;   // never on top of another box
     window.openTour(true);
   }

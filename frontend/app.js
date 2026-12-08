@@ -1697,7 +1697,7 @@ async function openKeep(kind) {
     sel.disabled = false; btn.disabled = false;
     note.textContent = _seatTaps()   // a partner's client: nothing goes out without their tap (partners.py auto_posting)
       ? "That morning it comes back to Today and we email you, so you can approve it. Until then it waits in Today, where you can post it sooner or skip it."
-      : `It posts on that day at your usual time, ${data.post_time}. Until then it waits in Today, where you can post it sooner or skip it.`;
+      : `It posts on that day at your usual time, ${data.post_time}. Until then it waits in Queue, where you can post it sooner or skip it.`;
   } catch (err) {
     closeSchedule();
     toast(err.message, "error");
@@ -1729,7 +1729,7 @@ async function confirmKeep() {
     if (!res.ok) throw new Error(data.detail || "Couldn't keep it. Try again.");
     closeSchedule();
     toast(_seatTaps() ? `Saved for ${data.label}. That morning it comes back to Today for your OK.`
-      : `Kept for ${data.label}. It posts that day at ${data.post_time}, and waits in Today until then.`, "success");
+      : `Kept for ${data.label}. It posts that day at ${data.post_time}, and waits in Queue until then.`, "success");
     _markDraft(_keepKind === "carousel" ? _activeCarouselDraftId : _activeDraftId, "kept", data.label);
   } catch (err) {
     toast(err.message, "error");

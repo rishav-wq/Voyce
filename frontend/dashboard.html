@@ -2024,7 +2024,7 @@
               </div>
               </details>
             ` : `
-              <div style="font-size:11.5px;color: #6b7180;margin:6px 0 0 46px;line-height:1.45;">${p.paused_reason === "unanswered" ? "Paused: five drafts went out without an approve or a skip. Turn it on when you're ready. " : "Off — "}Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.${_isFreePlan() ? ` <span style="color:#a7aebb;">(Pro)</span>` : ""}</div>
+              <div style="font-size:11.5px;color: #6b7180;margin:6px 0 0 46px;line-height:1.45;">${p.paused_reason === "unanswered" ? "Paused: five drafts went out without an approve or a skip. Turn it on when you're ready. " : "Off — "}Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.</div>
             `}
             ${_tzNudge(p)}
           </div>
@@ -2279,7 +2279,7 @@
           confirmText: "Turn on",
           options: [
             { value: "ask", title: "Ask me before each post (recommended)",
-              desc: "We email you each post to approve. Nothing goes out until you tap Approve, and tomorrow's post replaces one you didn't approve." },
+              desc: "We email you each post to approve. Nothing goes out until you tap Approve, and your next post replaces one you didn't approve." },
             { value: "auto", title: "Post automatically",
               desc: `Publishes as "${who}" without asking you first. You can switch to approvals any time.`,
               check: _AUTO_CHECK(who) },
@@ -4363,7 +4363,7 @@
           <div class="qe-actions"><button class="act-btn primary" onclick="openModal()">+ Create a profile</button>
             <a class="act-btn" href="/tool">Write a post now</a></div>` : `
           <h3>Daily posting is off</h3>
-          <p>Turn it on and Voyce writes a post every day at your time, for you to approve${_isFreePlan() ? " (Pro)" : ""}. Until then it only writes when you ask.</p>
+          <p>Turn it on and Voyce writes a post on the days you choose, at your time, for you to approve. Until then it only writes when you ask.</p>
           <div class="qe-actions"><button class="act-btn primary" onclick="showView('profiles')">Turn on daily posts</button>
             <a class="act-btn" href="/tool">Write a post now</a></div>`;
         return;

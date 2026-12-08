@@ -3672,7 +3672,11 @@ def _style_box(pend: dict, token: str) -> str:
     if pend.get("format") == "diy_video":
         return ""
     t = html_escape(token)
-    busy = ("onsubmit=\"this.querySelectorAll('button').forEach(function(b){b.disabled=true;});"
+    # The tapped button's own name=style is lost once it's disabled (a disabled button isn't sent), so every style
+    # answered "Unknown style" (8 Dec 2026): copy it into a hidden field first, then disable
+    busy = ("onsubmit=\"var t=event.submitter;if(t&&t.name){var h=document.createElement('input');h.type='hidden';"
+            "h.name=t.name;h.value=t.value;this.appendChild(h);}"
+            "this.querySelectorAll('button').forEach(function(b){b.disabled=true;});"
             "var s=this.querySelector('.st-busy');if(s){s.style.display='block';}\"")
     btn = ("background:#fff;color:#24365e;border:1px solid #d3d8e0;border-radius:999px;padding:8px 14px;font:inherit;"
            "font-weight:600;font-size:14px;cursor:pointer;")

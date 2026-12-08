@@ -383,13 +383,13 @@ def approval_reminders() -> int:
         if partner:   # a seat: to the client about their own draft, and straight to it in Today (as post_ready)
             url = app_url(partner) + f"/setup#draft-{p['id']}"
             subject = "Your draft is still waiting for your OK"
-            when = (f"Tomorrow's draft replaces it in about {hours} hours" if daily
+            when = ("Your next draft replaces it on your next posting day" if daily   # not always tomorrow (Mon/Wed/Fri)
                     else f"It expires in about {hours} hours")
             intro = f"Your draft is still waiting. {when}, so approve it before then if you want it on LinkedIn."
         elif daily:
             subject = f"Your post for {name} is still waiting"
-            intro = (f"Voyce's {kind} for {html.escape(name)} is still waiting for your OK. Tomorrow's post replaces "
-                     f"it in about {hours} hours, so approve it before then if you want it on LinkedIn.")
+            intro = (f"Voyce's {kind} for {html.escape(name)} is still waiting for your OK. Your next post replaces "
+                     f"it on your next posting day, so approve it before then if you want it on LinkedIn.")
         else:
             subject = f"Your post for {name} expires in {hours} hours"
             intro = (f"Voyce's {kind} for {html.escape(name)} is still waiting. "
