@@ -266,25 +266,26 @@ def _get_palette(company: dict) -> dict:
 
 _FONTS_DIR = os.path.join(os.path.dirname(__file__), "fonts")
 
+# The weight asked for (11 Dec 2026 card research): Inter Bold used to be checked first and never skipped, so every
+# regular and semibold request on a card, chart or deck came back Bold, one shouty weight with no hierarchy.
+# FONT_WEIGHTS=0 brings back the old all-Bold behaviour.
+_FONT_WEIGHTS = os.getenv("FONT_WEIGHTS", "1") != "0"
+_WEIGHT_FILES = {
+    "bold": ("Inter-Bold.ttf", "C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf",
+             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    "semi": ("Inter-SemiBold.ttf", "Inter-Bold.ttf", "C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/arialbd.ttf",
+             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+    "regular": ("Inter-Regular.ttf", "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf",
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+}
+
+
 def _font(size: int, bold: bool = False, semi: bool = False) -> ImageFont.FreeTypeFont:
     # Inter first (bundled), then system fallbacks
-    candidates = [
-        (os.path.join(_FONTS_DIR, "Inter-Bold.ttf"),     True,  False),
-        (os.path.join(_FONTS_DIR, "Inter-SemiBold.ttf"), False, True),
-        (os.path.join(_FONTS_DIR, "Inter-Regular.ttf"),  False, False),
-        ("C:/Windows/Fonts/seguisb.ttf",                 True,  False),
-        ("C:/Windows/Fonts/segoeui.ttf",                 False, False),
-        ("C:/Windows/Fonts/arialbd.ttf",                 True,  False),
-        ("C:/Windows/Fonts/arial.ttf",                   False, False),
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", True, False),
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",      False, False),
-    ]
-    for path, is_bold, is_semi in candidates:
+    weight = "bold" if (bold or not _FONT_WEIGHTS) else ("semi" if semi else "regular")
+    for name in _WEIGHT_FILES[weight]:
+        path = name if ("/" in name or "\\" in name) else os.path.join(_FONTS_DIR, name)
         if not os.path.exists(path):
-            continue
-        if bold and not is_bold:
-            continue
-        if semi and not is_semi and not is_bold:
             continue
         try:
             return ImageFont.truetype(path, size)

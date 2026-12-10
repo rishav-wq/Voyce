@@ -208,6 +208,7 @@ def _author(img, d, t: dict, avatar, name: str, title: str, x: int, y: int, size
             name_px: float, title_px: float, max_w: int):
     _photo(img, avatar, name, x, y, size, t)
     tx = x + size + 22 * S
+    name_px, title_px = max(name_px, 34), max(title_px, 30)     # readable on a phone (11 Dec 2026)
     fn, ft = _body(name_px, bold=True), _body(title_px)
     title = _title_line(title)
     if title:
@@ -217,7 +218,7 @@ def _author(img, d, t: dict, avatar, name: str, title: str, x: int, y: int, size
         d.text((tx, y + (size - _lh(d, fn)) // 2), C._fit_one_line(d, name, fn, max_w), font=fn, fill=t["ink"])
 
 
-def _eyebrow(d, text: str, x: int, y: int, col, px: float = 23) -> int:
+def _eyebrow(d, text: str, x: int, y: int, col, px: float = 28) -> int:
     """A short letter-spaced label; the y under it."""
     f = _body(px, semi=True)
     cx = x
@@ -250,9 +251,9 @@ def _fit_eyebrow(d, text: str, max_w: int, sizes: tuple = (30, 27, 24)) -> tuple
 def _top_bar(img, d, t: dict, num: int, total: int, name: str, avatar):
     """Inner slides: a small name, the page count and a progress line, at the top, out of the dots' way."""
     _photo(img, avatar, name, M, 58 * S, 44 * S, t, ring=False)
-    f = _body(24, semi=True)
+    f = _body(30, semi=True)
     d.text((M + 60 * S, 58 * S + (44 * S - _lh(d, f)) // 2), C._fit_one_line(d, name, f, W // 2), font=f, fill=t["muted"])
-    fc = _body(22, semi=True)
+    fc = _body(28, semi=True)
     ctr = f"{num} / {total}"
     d.text((W - M - C._tw(d, ctr, fc), 58 * S + (44 * S - _lh(d, fc)) // 2), ctr, font=fc, fill=t["muted"])
     d.rectangle([M, 128 * S, W - M, 130 * S], fill=t["rule"])
@@ -1513,12 +1514,18 @@ def stat_card(t: dict, number: str, line: str, source: str, name: str, author_ti
     mw = W - 2 * M
     fnum = _fit(d, number, (340, 300, 260, 230, 200, 170, 140), lambda z: _display(z, t), mw, 1)
     fl = _fit(d, line, (70, 64, 58, 52, 46, 42), lambda z: _display(z, t), mw, 4, even=True)
-    fs = _body(26, semi=True)
+    fs = _body(32)
     src = f"Source: {source}" if source else ""
     hn, hl = _lh(d, fnum), _block_h(d, line, fl, mw, 10 * S)
     block = hn + 40 * S + hl + ((50 * S + _lh(d, fs)) if src else 0)
     yy = y + max(0, (foot - y - block) // 2)
-    d.text((M, yy), number, font=fnum, fill=t["accent"])
+    try:     # a leading ₹ in Inter when the serif has none (it printed as an empty box, 11 Dec 2026)
+        import editorial
+        if editorial.number_w(d, number, fnum) > mw:
+            fnum = _display(int(fnum.size / S * mw / editorial.number_w(d, number, fnum)), t)
+        editorial.draw_number(d, M, yy, number, fnum, t["accent"])
+    except Exception:
+        d.text((M, yy), number, font=fnum, fill=t["accent"])
     yy = _write(d, line, fl, M, yy + hn + 40 * S, mw, t["ink"], 10 * S)
     if src:
         d.text((M, yy + 40 * S), C._fit_one_line(d, src, fs, mw), font=fs, fill=t["muted"])
@@ -1545,7 +1552,7 @@ def photo_float_card(t: dict, photo, line: str, emph: str, name: str, title: str
     tw = cw - 2 * pad
     f = _fit(d, line, (84, 78, 72, 66, 60, 56), lambda z: _display(z, t), tw, 4, emph, even=True)
     hb = _block_h(d, line, f, tw, 10 * S, emph)
-    fn, ft = _body(28, bold=True), _body(23)
+    fn, ft = _body(36, bold=True), _body(30)
     who = _short_title(title)
     sig_h = _lh(d, fn) + ((8 * S + _lh(d, ft)) if who else 0)
     ch = pad + hb + 36 * S + sig_h + pad
@@ -1577,7 +1584,7 @@ def _claim_title(d, t: dict, title: str, y: int) -> int:
 def _source_line(d, t: dict, source: str, foot: int) -> int:
     if not source:
         return foot
-    fs = _body(24, semi=True)
+    fs = _body(32)
     y = foot - _lh(d, fs) - 10 * S
     d.text((M, y), C._fit_one_line(d, f"Source: {source}", fs, W - 2 * M), font=fs, fill=t["muted"])
     return y - 24 * S
@@ -1594,7 +1601,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
     bars = [b for b in bars if b and len(b) == 3][:6]
     n = max(1, len(bars))
     top = max(b[2] for b in bars) if bars else 1
-    fl, fv = _body(34, semi=True), _display(56, t)
+    fl, fv = _body(38, semi=True), _display(60, t)
     row = min((300 if n <= 3 else 260) * S, (foot - y) // n)
     y += max(0, (foot - y) - n * row) // 3   # two or three bars sit in the middle of the page, not in its top half
     bh = int(row * 0.34)
@@ -1624,7 +1631,7 @@ def line_card(t: dict, title: str, points: list, pick: int, source: str, name: s
     pts = [p for p in points if p and len(p) == 3][:8]
     if len(pts) < 2:
         return _diagram_sign(img, d, t, name, author_title, avatar)
-    fl, fv, fvh = _body(26, semi=True), _body(28, semi=True), _display(54, t)
+    fl, fv, fvh = _body(32, semi=True), _body(34, semi=True), _display(56, t)
     vals = [p[2] for p in pts]
     hi_v, lo_v = max(vals), min(vals)
     lo = 0.0 if lo_v >= 0 and lo_v <= 0.6 * hi_v else lo_v - (hi_v - lo_v) * 0.35
