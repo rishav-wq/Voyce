@@ -932,7 +932,7 @@ def _restore_scheduled_jobs():
 # one) took the day before's unanswered draft for today's. Now the sweep runs every half hour, looks only at what
 # happened since today's slot, and finishes a saved draft instead of writing a second one.
 CATCHUP_MAX_LATE_HOURS = 6          # how late a missed post may still be written (no 3am drafts)
-CATCHUP_COVERED = ("posted", "dry_run_fired", "pending_approval", "skipped")   # since the slot: nothing to catch up
+CATCHUP_COVERED = ("posted", "delivery_unknown", "dry_run_fired", "pending_approval", "skipped")   # since the slot: nothing to catch up
 SWEEP_STALE_MINUTES = 60            # the half-hourly sweep calls a run dead only after this long (runs take 1-3 minutes;
                                     # at 20, a slow run still working got a second one beside it: two drafts, two emails)
 
@@ -2063,9 +2063,10 @@ async def generate_carousel_manual(request: GenerateRequest, x_token: str = Head
         profile = _resolve_profile(user["id"], request.profile_id)
         if request.carousel_theme:
             profile = {**(profile or {}), "carousel_theme": request.carousel_theme}
-        if steer.clean(request.instruction):   # the brief rides with the source; the carousel writer has no prompt slot for it
-            raw_text = f"{raw_text}\n\n[The author's brief for this carousel: {steer.clean(request.instruction)}]"
         context_text = _with_profile_context(profile, raw_text, 12000)
+        brief = steer.clean(request.instruction)
+        if brief:
+            context_text = f"[The author's instructions for this carousel: {brief}]\n\n{context_text}"
         content   = generate_carousel_from_text(context_text, company=profile)
         author    = li.author_for_profile(profile, user["id"]) or None   # cover and last slide carry their photo
         pdf_bytes = render_carousel_pdf(content, profile or {"name": "Voyce"}, author=author)
@@ -2594,6 +2595,8 @@ def post_linkedin(request: PostRequest, x_token: str = Header(None)):
         # which is the wrong advice for a rate limit or a duplicate post.
         logging.exception("LinkedIn text post rejected")
         raise HTTPException(status_code=502, detail=str(e))
+    except li.DeliveryUnknown as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         logging.exception("LinkedIn text post failed")
         raise HTTPException(status_code=502, detail="Failed to post to LinkedIn. Please reconnect LinkedIn and try again.")
@@ -3177,6 +3180,8 @@ def approve_pending(pending_id: str, request: ApproveRequest | None = None,
     try:
         result = approve_pending_post(pending_id, user["id"],
                                       edited_text=(request.text if request else ""))
+    except li.DeliveryUnknown as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         logging.exception("pending approve failed")
         raise HTTPException(status_code=502,
@@ -3417,6 +3422,7 @@ def put_tags(req: TagListRequest, x_token: str = Header(None)):
 
 
 _APPROVE_DONE = {
+    "delivery_unknown": ("Check LinkedIn", li.DELIVERY_MESSAGE),
     "approved":   ("Already posted", "This post was approved and is live on LinkedIn."),
     "publishing": ("Posting now", "This post is being published. Check LinkedIn in a minute."),
     "discarded":  ("Skipped", "You skipped this post, so it won't go out."),
@@ -4197,6 +4203,8 @@ def approve_from_link(token: str, request: Request, text: str = Form(""), publis
         return approve_page(token, request)
     try:
         result = approve_pending_post(pend["id"], pend["user_id"], edited_text=(text or "").strip()[:6000])
+    except li.DeliveryUnknown:
+        return _approve_shell("Check LinkedIn", f"<p>{li.DELIVERY_MESSAGE}</p>")
     except Exception as e:
         logging.exception("link approve failed")
         # Publish errors are already written for people ("…reconnect LinkedIn from the sidebar").
@@ -5596,6 +5604,8 @@ async def post_linkedin_carousel(
         result = li.upload_and_post_carousel(conn, pdf_bytes, text, mentions=_tags_for(user, profile_id))
         partner_panel.log(user, "posted", "Carousel: " + text[:120])
         return result
+    except li.DeliveryUnknown as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         logging.exception("LinkedIn carousel post failed")
         raise HTTPException(status_code=502, detail="Failed to post the carousel to LinkedIn. Please reconnect LinkedIn and try again.")
@@ -5621,6 +5631,8 @@ async def post_linkedin_image(
         result = li.upload_and_post_image(conn, image_bytes, text, mentions=_tags_for(user, profile_id))
         partner_panel.log(user, "posted", "Image post: " + text[:120])
         return result
+    except li.DeliveryUnknown as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception:
         logging.exception("LinkedIn image post failed")
         raise HTTPException(status_code=502, detail="Failed to post the image to LinkedIn. Please reconnect LinkedIn and try again.")

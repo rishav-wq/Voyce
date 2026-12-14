@@ -149,7 +149,7 @@ def expect_for(company: dict | None) -> str:
     return EXPECT
 
 
-STATUS = {"posted": "Posted", "pending_approval": "Waiting for you", "superseded": "Replaced unanswered",
+STATUS = {"delivery_unknown": "Check LinkedIn", "posted": "Posted", "pending_approval": "Waiting for you", "superseded": "Replaced unanswered",
           "skipped": "Skipped", "failed": "Didn't run", "held": "Held for later"}
 
 

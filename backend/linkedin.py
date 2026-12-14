@@ -372,6 +372,24 @@ def little_text(text: str, mentions: list | None = None) -> str:
     return "".join(out)
 
 
+class DeliveryUnknown(RuntimeError):
+    """The final create request may have reached LinkedIn."""
+
+
+DELIVERY_MESSAGE = "LinkedIn did not confirm delivery. Check your LinkedIn activity before posting again."
+
+
+def _submit_post(url, **kwargs):
+    # Only the final creation step can leave a live post behind on a lost response.
+    try:
+        response = requests.post(url, **kwargs)
+    except (requests.RequestException, TimeoutError) as exc:
+        raise DeliveryUnknown(DELIVERY_MESSAGE) from exc
+    if response.status_code == 408 or response.status_code >= 500:
+        raise DeliveryUnknown(DELIVERY_MESSAGE)
+    return response
+
+
 def _post_text_rest(user_id: str, post_text: str, mentions: list | None) -> dict:
     """A text post through /rest/posts, the API that takes tags (the older ugcPosts takes plain text only)."""
     access_token = get_token(user_id)
@@ -386,7 +404,7 @@ def _post_text_rest(user_id: str, post_text: str, mentions: list | None) -> dict
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": False,
     }
-    res = requests.post("https://api.linkedin.com/rest/posts", json=payload, timeout=15,
+    res = _submit_post("https://api.linkedin.com/rest/posts", json=payload, timeout=15,
                         headers={"Authorization": f"Bearer {access_token}", "LinkedIn-Version": API_VERSION,
                                  "X-Restli-Protocol-Version": "2.0.0", "Content-Type": "application/json"})
     if not res.ok:
@@ -439,7 +457,7 @@ def upload_and_post_carousel(user_id: str, pdf_bytes: bytes, post_text: str, tit
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": False,
     }
-    post_res = requests.post(
+    post_res = _submit_post(
         "https://api.linkedin.com/rest/posts",
         json=payload,
         headers={**headers_base, "Content-Type": "application/json"},
@@ -495,7 +513,7 @@ def upload_and_post_image(user_id: str, image_bytes: bytes, post_text: str, alt_
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": False,
     }
-    post_res = requests.post(
+    post_res = _submit_post(
         "https://api.linkedin.com/rest/posts",
         json=payload,
         headers={**headers_base, "Content-Type": "application/json"},
@@ -550,7 +568,7 @@ def upload_and_post_images(user_id: str, images: list, post_text: str, alt_texts
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": False,
     }
-    post_res = requests.post(
+    post_res = _submit_post(
         "https://api.linkedin.com/rest/posts",
         json=payload,
         headers={**headers_base, "Content-Type": "application/json"},
@@ -610,7 +628,7 @@ def post_to_linkedin(user_id: str, text: str, mentions: list | None = None) -> d
         },
     }
 
-    response = requests.post(
+    response = _submit_post(
         "https://api.linkedin.com/v2/ugcPosts",
         json=payload,
         headers={

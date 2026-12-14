@@ -2090,7 +2090,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     day_text = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS] if note else None
     verdict = _value_gate(post, industry, facts, author_context=author, day_note=day_text)
     chosen, chosen_v = post, verdict
-    if not verdict.get("passes", True):
+    if not verdict.get("passes") and not verdict.get("unavailable"):
         retry = prompt + (
             f"\n\nYOUR PREVIOUS DRAFT FAILED REVIEW.\nWeakness: {verdict.get('reason', '')}\n"
             "Rewrite the post fixing exactly that weakness. Keep every quality rule. If the "
@@ -2102,10 +2102,10 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
         post2 = _revise_post(_format_linkedin_post(
             llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, facts)
         v2 = _value_gate(post2, industry, facts, author_context=author, day_note=day_text)
-        if v2.get("score", 0) >= verdict.get("score", 0):
+        if v2.get("passes") or v2.get("score", 0) >= verdict.get("score", 0):
             chosen, chosen_v = post2, v2
     if report is not None:
-        report.update({"passed": bool(chosen_v.get("passes", True)),
+        report.update({"passed": bool(chosen_v.get("passes")),
                        "score": chosen_v.get("score"), "reason": chosen_v.get("reason", ""),
                        "note_id": note["id"] if note else ""})
     if note and company.get("id"):
@@ -2219,7 +2219,7 @@ def _value_gate(post: str, industry: str, news_context: str = "",
     With day_note (the one note today's post was built on), it also fails a post that stitches
     a second experience, client, project or number set from the author material into it: real
     material, wrong post (Thahseen, 26 Nov 2026: three experiences in one post, "for the
-    audience it would be not understandable"). Fail-open: gate errors never block posting."""
+    audience it would be not understandable"). Unavailable checks hold the draft for review."""
     from llm import generate_json
     history_axis, history_rule = "", ""
     story_axis, story_rule = "", ""
@@ -2271,12 +2271,18 @@ Judge on {"FOUR" if story_rule else ("THREE" if history_rule else "TWO")} axes:
 
 Return ONLY JSON: {{"score": 1-10, "passes": true or false (passes = score >= 7 AND no
 unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no second story" if story_rule else ""}), "reason": "one line naming the biggest problem (quote the fabricated stat, memory or imported story if any)"}}"""
-    try:
-        v = generate_json(prompt, max_tokens=300, temperature=0.2)
-        return {"score": int(v.get("score", 7)), "passes": bool(v.get("passes", True)),
-                "reason": str(v.get("reason", ""))[:200]}
-    except Exception:
-        return {"score": 7, "passes": True, "reason": ""}
+    for attempt in range(2):
+        try:
+            verdict = generate_json(prompt, max_tokens=300, temperature=0.2)
+            score = verdict.get("score")
+            passed = verdict.get("passes")
+            if type(score) is int and 1 <= score <= 10 and isinstance(passed, bool):
+                return {"score": score, "passes": passed and score >= 7,
+                        "reason": str(verdict.get("reason") or "")[:200]}
+        except Exception:
+            logger.warning("Post review attempt %d unavailable", attempt + 1)
+    return {"score": 0, "passes": False, "unavailable": True,
+            "reason": "The automated review was unavailable. Please check the facts and wording."}
 
 
 def _format_linkedin_post(text: str) -> str:
@@ -2750,7 +2756,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             # demands named companies and numbers. Check every slide's text.
             v = _value_gate("\n".join(_strings_in(content)), subject["industry"], gate_context,
                             author_context=_author_record(subject))
-            report.update({"passed": bool(v.get("passes", True)), "reason": v.get("reason", "")})
+            report.update({"passed": bool(v.get("passes")), "reason": v.get("reason", "")})
             previews: list = []
             try:   # their name and photo on the cover and the last slide; a deck without them still posts
                 author = li.author_for_profile(company, company.get("user_id", "")) or None
@@ -2772,7 +2778,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             # card when the post's picture can't be drawn, e.g. a story with no photo of them)
             want_pic = slot_fmt != "text"
             pic = (_daily_picture(post_text, subject) if want_pic and (DAILY_PICTURES or slot_fmt == "picture")
-                   and report.get("passed", True) else None)
+                   and report.get("passed", False) else None)
             hook_meta: dict = {}
             card_png = pic["png"] if pic else (_tweet_card_for(post_text, subject, hook_meta)
                                                if want_pic and (post_type in TWEET_CARD_TYPES or slot_fmt == "picture") else None)
@@ -2814,7 +2820,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         payload["sources"] = sources
         # A post that failed the fact check never goes out unseen, even with
         # approval mode off and even on a manual run: it waits for a human.
-        held_reason = "" if report.get("passed", True) else _held_reason(report)
+        held_reason = "" if report.get("passed", False) else _held_reason(report)
         payload["held_reason"] = held_reason
         if job:
             payload["job"] = job   # shown on the draft: the email, Today, the roadmap
@@ -2859,6 +2865,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             logger.info(f"[Autonomous] {POST_TYPE_LABELS.get(post_type, post_type)} posted for {company['name']}")
 
     except Exception as e:
+        if isinstance(e, li.DeliveryUnknown):
+            log_entry["status"] = "delivery_unknown"
         log_entry["error"] = str(e)
         logger.error(f"[Autonomous] Failed for {company['name']}: {e}")
         if notify_user:
@@ -2877,60 +2885,29 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
 PENDING_TTL_HOURS = 48
 
 
-# Lines of a carousel caption that point at the slides make no sense alone.
-_SLIDE_REF = re.compile(r"\b(swipe|slides?|carousel|pdf|document)\b|[👇👉➡⬇→]", re.I)
-
-
-def _text_fallback(payload: dict) -> str:
-    """What to post as plain text if the image or PDF can't be published, or ""
-    if there isn't a real post left once the visual is gone."""
-    text = (payload.get("post_text") or payload.get("publish_text") or "").strip()
-    if payload.get("format") == "carousel":
-        text = "\n".join(l for l in text.splitlines() if not _SLIDE_REF.search(l))
-        text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return text if len(text.split()) >= 25 else ""
-
-
 def _publish_payload(user_id: str, payload: dict, mentions: list | None = None) -> dict:
-    """Publish a generated payload to LinkedIn — the single publish path shared by
-    immediate posting and later approval.
+    """Submit exactly the approved format. A media error must never create a second post."""
+    import base64
 
-    Image and carousel posts go through LinkedIn's versioned /rest APIs, text
-    through the older ugcPosts endpoint. If the media path fails, the day's post
-    still goes out as text rather than not at all; the result says so. mentions: the profile's tag list
-    (tags.for_company), so "@AWS" goes out as a real tag."""
-    import base64 as _b64
-    # no blank first line: on LinkedIn it pushes the hook down (2 Dec 2026, a carousel caption began with one)
-    payload = {**payload, "publish_text": str(payload.get("publish_text") or "").strip()}
+    text = str(payload.get("publish_text") or "").strip()
     fmt = payload.get("format", "text")
-    if fmt not in ("carousel", "tweet_card"):
-        return li.post_to_linkedin(user_id, payload.get("publish_text", ""), mentions=mentions)
-    try:
-        if fmt == "carousel":
-            pdf = _b64.b64decode(payload.get("asset_b64", ""))
-            return li.upload_and_post_carousel(user_id, pdf, payload.get("publish_text", ""),
-                                               title=payload.get("title", ""), mentions=mentions)
-        png = _b64.b64decode(payload.get("asset_b64", ""))
-        extra = [_b64.b64decode(b) for b in payload.get("extra_b64") or [] if b]
-        if extra:
-            try:
-                return li.upload_and_post_images(user_id, [png] + extra, payload.get("publish_text", ""),
-                                                 alt_texts=[payload.get("alt_text", "photo")], mentions=mentions)
-            except Exception as multi_err:   # the first photo alone, before falling back to text
-                logger.warning(f"[Publish] multi-image failed ({multi_err}); posting the first photo alone")
-        return li.upload_and_post_image(user_id, png, payload.get("publish_text", ""),
-                                        alt_text=payload.get("alt_text", "post card"), mentions=mentions)
-    except Exception as media_err:
-        text = _text_fallback(payload)
-        if not text:
-            raise
-        logger.warning(f"[Publish] {fmt} failed ({media_err}); posting it as text instead")
-        try:
-            result = li.post_to_linkedin(user_id, text, mentions=mentions)
-        except Exception as text_err:
-            raise ValueError(f"{media_err} The text-only retry failed too: {text_err}") from text_err
-        return {**result, "fallback_from": fmt, "fallback_text": text,
-                "media_error": str(media_err)[:300]}
+    if fmt == "text":
+        return li.post_to_linkedin(user_id, text, mentions=mentions)
+    asset = base64.b64decode(payload.get("asset_b64") or "")
+    if not asset:
+        raise ValueError("The attachment is missing. Review the draft before publishing.")
+    if fmt == "carousel":
+        return li.upload_and_post_carousel(user_id, asset, text, title=payload.get("title", ""), mentions=mentions)
+    if fmt != "tweet_card":
+        raise ValueError("Unsupported post format. Review the draft before publishing.")
+    extra = [base64.b64decode(b) for b in payload.get("extra_b64") or []]
+    if extra:
+        if not all(extra):
+            raise ValueError("An album image is missing. Review the draft before publishing.")
+        return li.upload_and_post_images(user_id, [asset] + extra, text,
+                                         alt_texts=[payload.get("alt_text", "photo")], mentions=mentions)
+    return li.upload_and_post_image(user_id, asset, text, alt_text=payload.get("alt_text", "post card"),
+                                    mentions=mentions)
 
 
 def _save_pending(company: dict, post_type: str, payload: dict) -> str:
@@ -3127,6 +3104,8 @@ def release_held_posts() -> None:
             result = approve_pending_post(pend["id"], pend.get("user_id", ""))
             if result.get("error"):
                 logger.warning(f"[Held] {pend['id']} did not publish: {result['error']}")
+        except li.DeliveryUnknown:
+            logger.warning("[Held] Delivery unconfirmed for %s. Automatic retry stopped.", pend["id"])
         except Exception:
             # Back on hold for the next pass; after three failures it waits in the queue for a tap instead.
             logger.exception(f"[Held] publishing {pend['id']} failed")
@@ -3138,9 +3117,10 @@ def release_held_posts() -> None:
 
 
 def posted_recently(company_id: str, hours: int) -> dict | None:
-    """The profile's latest LinkedIn post within `hours`, so a late approval and the day's run don't make two."""
+    """The profile's latest confirmed or possible LinkedIn post within `hours`, so a late approval and the day's run don't make two."""
     cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
-    return db.post_log.find_one({"company_id": company_id, "status": "posted", "timestamp": {"$gte": cutoff}},
+    return db.post_log.find_one({"company_id": company_id, "status": {"$in": ["posted", "delivery_unknown"]},
+                                 "timestamp": {"$gte": cutoff}},
                                 {"_id": 0, "timestamp": 1}, sort=[("timestamp", -1)])
 
 
@@ -3230,16 +3210,20 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": {"status": "expired"}})
         db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"}, {"$set": {"status": "expired"}})
         return {"error": "expired"}
-    # Claim it, so a second tap (or the email and the dashboard at once) can't publish twice.
-    if not db.pending_posts.update_one({"id": pending_id, "status": "pending"},
-                                       {"$set": {"status": "publishing"}}).modified_count:
-        return {"error": "not_found"}
+    # Claim the current asset and persist both caption fields in one write. Older failed
+    # attempts sometimes saved only the display text, so repair those on retry too.
+    fields = {"status": "publishing"}
     edited_text = (edited_text or "").strip()
     if edited_text and edited_text != (pend.get("post_text") or "").strip():
-        pend["publish_text"] = edited_text
-        pend["post_text"] = edited_text          # the log should show what actually went out
-        db.pending_posts.update_one({"id": pending_id},
-                                    {"$set": {"post_text": edited_text, "edited": True}})
+        fields.update(post_text=edited_text, publish_text=edited_text, edited=True)
+    elif pend.get("edited") and pend.get("post_text"):
+        fields["publish_text"] = pend["post_text"]
+    from pymongo import ReturnDocument
+    pend = db.pending_posts.find_one_and_update(
+        {"id": pending_id, "user_id": user_id, "status": "pending", "post_text": pend.get("post_text")},
+        {"$set": fields}, return_document=ReturnDocument.AFTER)
+    if not pend:
+        return {"error": "not_found"}
     if pend.get("format") == "diy_video":
         # "I posted it": the user generated the video and published natively on
         # LinkedIn themselves — record the day as covered, publish nothing.
@@ -3271,6 +3255,16 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
     try:
         import tags as _tags
         result = _publish_payload(conn, pend, mentions=_tags.for_company(company))
+    except li.DeliveryUnknown:
+        db.pending_posts.update_one({"id": pending_id, "status": "publishing"},
+                                    {"$set": {"status": "delivery_unknown"}})
+        db.post_log.update_many(
+            {"pending_id": pending_id},
+            {"$set": {"status": "delivery_unknown", "error": li.DELIVERY_MESSAGE,
+                      "post_text": pend.get("post_text", ""), "timestamp": datetime.now().isoformat()},
+             "$setOnInsert": {"company_id": pend["company_id"], "company_name": pend.get("company_name", "")}},
+            upsert=True)
+        raise
     except Exception:
         # Publishing failed: back in the queue, so the user can retry.
         db.pending_posts.update_one({"id": pending_id, "status": "publishing"}, {"$set": {"status": "pending"}})

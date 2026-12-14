@@ -404,7 +404,9 @@ def _bars(s, t, key, num, total):
         d.text((W - M - vw, y - 2 * S), b["value"], font=fv, fill=t["accent_text"])
         y += _lh(d, fl) + 16 * S
         d.rounded_rectangle([M, y, W - M, y + 60 * S], radius=8 * S, fill=t["rule"])
-        d.rounded_rectangle([M, y, M + max(int(CW * v / top), 12 * S), y + 60 * S], radius=8 * S, fill=t["accent"])
+        width = round(CW * v / top) if top else 0
+        if width > 0:
+            d.rounded_rectangle([M, y, M + width, y + 60 * S], radius=8 * S, fill=t["accent"])
         y += 60 * S + 48 * S
     _source(d, t, s.get("source", ""), key)
     return img

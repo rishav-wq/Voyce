@@ -1810,8 +1810,8 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # A Claude judge scores a finished picture 1-10 for top-level vs generic, seeing only the image. Proven first on 42
 # labelled images (our research): it sorted 41 correctly, every generic one (stock clichés, AI desks, slogans on
 # billboards) 2-4, editorial artists 8-10. Craft isn't performance (viral plain visuals scored 4-5), so it gates only
-# AI-drawn pictures, with a floor per format; exact drawn cards never go through it. A judge that can't answer lets
-# the picture through. IMAGE_JUDGE=0 turns it off.
+# AI-drawn pictures, with a floor per format; exact drawn cards never go through it. If the judge is unavailable, use
+# the fallback. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
 JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 8}   # explainer raised 6->7 (30 Nov 2026 visual audit)
 IMAGE_RELEVANCE_MIN = int(os.getenv("IMAGE_RELEVANCE_MIN", "6"))   # 1-10, its own floor for every AI picture (_craft_score)
@@ -1837,7 +1837,7 @@ Judge the image itself, not whether you agree with its message."""
 
 
 def _craft_score(im, point: str = "") -> int | None:
-    """The judge's 1-10 for a finished picture; None when it can't answer (then nothing is blocked). Given the post,
+    """The judge's 1-10 for a finished picture; None when it cannot answer. Given the post,
     the lower of craft and relevance (30 Nov 2026: a well-made deflated cushion printed with stars went out with a post
     about training that is only fun; judged on craft alone, a picture readers can't connect to the post got through)."""
     if not IMAGE_JUDGE:
@@ -1855,9 +1855,11 @@ def _craft_score(im, point: str = "") -> int | None:
             ask = 'Return JSON: {"score": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}'
         r = look_json(ask, _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM) or {}
         s, rel = r.get("score"), r.get("relevance")
-        if not isinstance(s, (int, float)):
+        if type(s) not in (int, float) or not 1 <= s <= 10:
             return None
-        if point and isinstance(rel, (int, float)):
+        if point and (type(rel) not in (int, float) or not 1 <= rel <= 10):
+            return None
+        if point:
             logging.info(f"[Image] judge: craft {int(s)}, relevance {int(rel)} ({r.get('why', '')})")
             # Relevance has its own floor for every AI picture (2 Dec 2026): through the lower-of-the-two, a format
             # with a low craft floor (notebook, 5) let a picture "on the topic, not the point" through
@@ -1876,17 +1878,17 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
     Claude looks again. The PIL image, or None when no drawing passes, so the caller shows a card
-    instead of a picture known to be wrong. A check that can't run lets the drawing through.
+    instead of a picture known to be wrong. An unavailable check cannot approve a drawing.
     judge_min: a picture that passes must also score at least this with the craft judge (above); one that reads as
     generic gets one fresh drawing (none when quick), then None, so the caller's exact fallback is used.
     point: the post's text, so the judge also asks whether a stranger would tie the picture to it."""
     from llm import generate_image, look_json
 
     def _good(im) -> bool:
-        if not judge_min:
+        if not judge_min or not IMAGE_JUDGE:
             return True
         s = _craft_score(im, point)
-        if s is not None and s < judge_min:
+        if s is None or s < judge_min:
             logging.info(f"[Image] craft judge {s} < {judge_min}: reads as generic, not used")
             return False
         return True
@@ -1904,7 +1906,8 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
 
     def _verdict(im) -> dict:
         try:
-            return look_json(check, _small_jpeg(im.copy()), system=_IMAGE_CHECK_SYSTEM) or {}
+            result = look_json(check, _small_jpeg(im.copy()), system=_IMAGE_CHECK_SYSTEM)
+            return result if isinstance(result, dict) else {}
         except Exception:
             return {}
 
@@ -1919,12 +1922,12 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
         return None
     verdict = _verdict(final)
     generic = False
-    if verdict.get("ok") is not False:
+    if verdict.get("ok") is True:
         if _good(final):
             return final
         generic = True   # right, but reads as generic: a repair can't fix that, so straight to a fresh drawing
     if not generic:
-        fix = (verdict.get("fix") or "").strip()
+        fix = str(verdict.get("fix") or "").strip()
         logging.info(f"[Image] check: {verdict.get('problems')} -> repair: {fix}")
         fixed = _finish(generate_image(
             f"Edit this image. {fix} Keep everything else exactly as it is: the same layout, colours, words "
@@ -1932,7 +1935,7 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
         if fixed is not None:
             again = _verdict(fixed)
             logging.info(f"[Image] after repair: {'ok' if again.get('ok') is not False else again.get('problems')}")
-            if again.get("ok") is not False and _good(fixed):
+            if again.get("ok") is True and _good(fixed):
                 return fixed
     if quick:   # a first try with a fallback behind it (the Idea picture's metaphor): no third drawing
         logging.info(f"[Image] quick try failed the check: {verdict.get('problems') or 'reads as generic'}")
@@ -1942,7 +1945,7 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
     fresh = _finish(generate_image(
         prompt + " Keep it simple: fewer, larger objects, every word large and printed clearly, nothing else.",
         aspect_ratio=ratio, size=size))
-    if fresh is not None and _verdict(fresh).get("ok") is not False and _good(fresh):
+    if fresh is not None and _verdict(fresh).get("ok") is True and _good(fresh):
         return fresh
     logging.warning(f"[Image] no drawing passed the check: {verdict.get('problems') or 'read as generic'}")
     return None
@@ -2388,14 +2391,32 @@ def reader_persona(company: dict | None) -> str:
     return m.group(1).rstrip(".") if m else ""
 
 
+# Parse the source and the proposed label with the same grammar. Units and sign
+# are part of the claim. Keep exact decimal arithmetic until drawing.
+from decimal import Decimal
+
+_NUMBER_SCALE = {unit: 10 ** power for power, names in (
+    (3, "k thousand"), (5, "l lac lakh lakhs"), (6, "m mn million"),
+    (7, "cr crore crores"), (9, "b bn billion")) for unit in names.split()}
+_MEASURE = re.compile(
+    r"(?<![\w.$\u20b9\u2212+-])(?P<sign>[-+\u2212]?)"
+    r"(?P<currency>\$|\u20b9|\u00a3|\u20ac|rs\.?|inr|usd)?\s*"
+    r"(?P<num>(?:\d{1,3}(?:,\d{2})*,\d{3}|\d+)(?:\.\d+)?)"
+    r"(?:\s*(?P<scale>" + "|".join(_NUMBER_SCALE) + r")\b)?"
+    r"(?:\s*(?P<unit>%|percent\b|x\b|\u00d7))?(?!\w|[.,]\d)", re.I)
+
+
+def _measurement(m):
+    currency = (m["currency"] or "").lower().rstrip(".")
+    currency = {"rs": "inr", "\u20b9": "inr", "usd": "$"}.get(currency, currency)
+    unit = (m["unit"] or "").lower().replace("percent", "%").replace("\u00d7", "x")
+    value = Decimal(m["num"].replace(",", "")) * _NUMBER_SCALE.get((m["scale"] or "").lower(), 1)
+    return (-value if m["sign"] in ("-", "\u2212") else value), (currency, unit)
+
+
 def _number_in(num: str, text: str) -> bool:
-    """Whether the number on a stat card ("77%", "$1.5B", "3x") is one the text states."""
-    core = re.sub(r"[,\s]", "", str(num or ""))
-    core = re.search(r"\d+(?:\.\d+)?", core)
-    if not core:
-        return False
-    stated = {re.sub(r",", "", m) for m in re.findall(r"\d[\d,]*(?:\.\d+)?", text or "")}
-    return core.group(0) in stated
+    wanted = _MEASURE.fullmatch(str(num).strip())
+    return bool(wanted and any(_measurement(m) == _measurement(wanted) for m in _MEASURE.finditer(text or "")))
 
 
 def _timeline_events(events, text: str) -> list:
@@ -2409,56 +2430,52 @@ def _timeline_events(events, text: str) -> list:
         what = " ".join(str(e.get("what") or "").split()[:8])
         if not when or not what:
             continue
-        if when.lower() in ("today", "now", "this year") or (re.search(r"\d", when) and _number_in(when, text)):
+        if when.lower() in ("today", "now", "this year") or (re.search(r"\d", when) and re.search(r"(?<!\w)" + re.escape(when) + r"(?!\w)", text or "", re.I)):
             out.append({"when": when[:14], "what": what})
     return out[:6]
 
 
-def _chart_bars(bars, text: str) -> list:
-    """A chart's bars, only those whose value the post states: [{"label", "value", "num"}]."""
-    out = []
-    for b in bars or []:
-        if not isinstance(b, dict):
-            continue
-        label = " ".join(str(b.get("label") or "").split()[:5])
-        value = str(b.get("value") or "").strip()[:12]
-        m = re.search(r"\d+(?:[.,]\d+)?", value.replace(",", ""))
-        if label and m and _number_in(value, text):
-            out.append({"label": label, "value": value, "num": float(m.group(0))})
-    return out[:6]
-
-
-_UNIT = [(r"\b(?:bn|billion)\b|\d\s*B\b", 1e9), (r"\b(?:cr|crore|crores)\b", 1e7), (r"\b(?:mn|million)\b|\d\s*M\b", 1e6),
-         (r"\b(?:l|lakh|lakhs|lac)\b", 1e5), (r"\b(?:thousand)\b|\d\s*[kK]\b", 1e3)]
-
-
 def _plot_value(value: str) -> float | None:
-    """A stated value as one number on one scale ("Rs 60 Cr" -> 6e8, "1.2M" -> 1.2e6, "28%" -> 28), so points
-    written in different units still plot right; None when it holds no number."""
-    m = re.search(r"\d+(?:\.\d+)?", (value or "").replace(",", ""))
-    if not m:
-        return None
-    n = float(m.group(0))
-    for pat, mult in _UNIT:
-        if re.search(pat, value, re.I):
-            return n * mult
-    return n
+    m = _MEASURE.fullmatch(str(value).strip())
+    return float(_measurement(m)[0]) if m else None
+
+
+def _chart_series(rows, text, limit):
+    """Reject a misleading series as a whole, preserving the highlighted row index."""
+    if not isinstance(rows, list) or len(rows) > limit:
+        return []
+    out, labels, units = [], set(), set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return []
+        label = " ".join(str(row.get("label") or "").split())
+        value = str(row.get("value", "")).strip()
+        m = _MEASURE.fullmatch(value)
+        if not label or len(label.split()) > 5 or label.casefold() in labels or len(value) > 14 or not m:
+            return []
+        amount, unit = _measurement(m)
+        units.add(unit)
+        labels.add(label.casefold())
+        if amount < 0 or len(units) > 1:
+            return []
+        if text is not None:  # Stored slides may be redrawn without the original source.
+            name = re.escape(label)
+            sep = r"\s*(?::|=|at|was|were|of|\u2014|\u2013)?\s*"
+            if not any(_measurement(hit) == (amount, unit) and (
+                    re.search(r"(?<!\w)" + name + sep + "$", text[:hit.start()], re.I)
+                    or re.match(sep + name + r"(?!\w)", text[hit.end():], re.I))
+                    for hit in _MEASURE.finditer(text)):
+                return []
+        out.append({"label": label, "value": value, "num": float(amount)})
+    return out
+
+
+def _chart_bars(bars, text: str) -> list:
+    return _chart_series(bars, text, 6)
 
 
 def _chart_points(points, text: str) -> list:
-    """A line chart's points, oldest first, only those whose value and date the post states:
-    [{"label", "value", "num"}], at most 8."""
-    out = []
-    for p in points or []:
-        if not isinstance(p, dict):
-            continue
-        label = " ".join(str(p.get("label") or "").split()[:3])
-        value = str(p.get("value") or "").strip()[:14]
-        num = _plot_value(value)
-        dates_ok = all(_number_in(y, text) for y in re.findall(r"\d+", label))   # a made-up year never plots
-        if label and num is not None and _number_in(value, text) and dates_ok:
-            out.append({"label": label, "value": value, "num": num})
-    return out[:8]
+    return _chart_series(points, text, 8)
 
 
 def _framework_parts(name, parts, text: str) -> dict:
@@ -2479,13 +2496,13 @@ def _framework_parts(name, parts, text: str) -> dict:
 def _chart_share(value: str, label: str, rest: str, text: str) -> dict:
     """A share of a whole the post states ("68%", "1 in 3", "2 out of 5"), as a percentage for the ring;
     dg_share_pct is None when the value isn't one the post gives."""
-    value = (value or "").strip()[:14]
+    value = (value or "").strip()
     pct = None
-    m = re.search(r"(\d+(?:\.\d+)?)\s*%", value)
-    r = re.search(r"(\d+)\s*(?:in|of|out of)\s*(\d+)", value, re.I)
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*%", value)
+    r = re.fullmatch(r"(\d+)\s+(?:in|of|out of)\s+(\d+)", value, re.I)
     if m and _number_in(value, text):
         pct = float(m.group(1))
-    elif r and int(r.group(2)) > 0 and _number_in(r.group(1), text) and _number_in(r.group(2), text):
+    elif r and int(r[2]) and re.search(r"(?<![\w.+\u2212-])" + re.escape(value) + r"(?!\w|[.,]\d)", text or "", re.I):
         pct = 100.0 * int(r.group(1)) / int(r.group(2))
     if pct is None or not 0 < pct <= 100:
         return {"dg_share_value": "", "dg_share_pct": None, "dg_share_label": "", "dg_rest_label": ""}
@@ -2503,6 +2520,19 @@ def _pairs(xs, n: int = 6, words: int = 4) -> list:
             if a and b and len(a.split()) <= words and len(b.split()) <= words:
                 out.append((a, b))
     return out[:n]
+
+
+def _comparison_side(value, kind):
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    if kind != "before_after":
+        return _short_list(value, 4, 8)
+    if not all(isinstance(line, str) for line in value):
+        return []
+    words = " ".join(value).split()
+    return [" ".join(words)] if 1 <= len(words) <= 18 else []
 
 
 def _short_list(xs, n: int, words: int) -> list:
@@ -2699,13 +2729,13 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_items":      _short_list(result.get("dg_items"), 7, 10),
         "dg_left_head":  " ".join(g("dg_left_head").split()[:4]),
         "dg_right_head": " ".join(g("dg_right_head").split()[:4]),
-        "dg_left":       _short_list(result.get("dg_left"), 4, 8),
-        "dg_right":      _short_list(result.get("dg_right"), 4, 8),
+        "dg_left":       _comparison_side(result.get("dg_left"), kind),
+        "dg_right":      _comparison_side(result.get("dg_right"), kind),
         "dg_x":          " ".join(g("dg_x").split()[:6]),
         "dg_y":          " ".join(g("dg_y").split()[:6]),
         "dg_cells":      _short_list(result.get("dg_cells"), 4, 6),
         "dg_pick":       pick if 0 <= pick <= 3 else 0,
-        "dg_number":     g("dg_number")[:12],
+        "dg_number":     (g("dg_number") if len(g("dg_number")) <= 12 else ""),
         "dg_line":       " ".join(g("dg_line").split()[:16]),
         "dg_source":     g("dg_source")[:60],
         "dg_bars":       _chart_bars(result.get("dg_bars"), raw_text),
@@ -2723,8 +2753,8 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_bottom":     " ".join(g("dg_bottom").split()[:5]),
         "dg_gap":        " ".join(g("dg_gap").split()[:5]),
         # round 2 kinds: a result number or a year only when the post (or the author's profile) states it
-        "dg_before_num": g("dg_before_num")[:10] if _number_in(g("dg_before_num"), raw_text) else "",
-        "dg_after_num":  g("dg_after_num")[:10] if _number_in(g("dg_after_num"), raw_text) else "",
+        "dg_before_num": (g("dg_before_num") if len(g("dg_before_num")) <= 10 else "") if _number_in(g("dg_before_num"), raw_text) else "",
+        "dg_after_num":  (g("dg_after_num") if len(g("dg_after_num")) <= 10 else "") if _number_in(g("dg_after_num"), raw_text) else "",
         "dg_num_label":  " ".join(g("dg_num_label").split()[:4]),
         "dg_bands":      _short_list(result.get("dg_bands"), 4, 9),
         "dg_cols":       _short_list(result.get("dg_cols"), 4, 3),
@@ -3687,17 +3717,7 @@ def _visual_slide(s: dict, source_text: str | None) -> dict | None:
     except (TypeError, ValueError):
         idx = -1
     if kind == "chart":
-        if source_text is None:
-            bars = []
-            for b in s.get("bars") or []:
-                if isinstance(b, dict):
-                    m = re.search(r"\d+(?:[.,]\d+)?", str(b.get("value") or "").replace(",", ""))
-                    if m and str(b.get("label") or "").strip():
-                        bars.append({"label": " ".join(str(b["label"]).split()[:5]), "value": str(b["value"]).strip()[:12],
-                                     "num": float(m.group(0))})
-            bars = bars[:5]
-        else:
-            bars = _chart_bars(s.get("bars"), source_text)[:5]
+        bars = _chart_bars(s.get("bars"), source_text)[:5]
         if len(bars) < 2:
             return None
         out.update(bars=bars, pick=idx if 0 <= idx < len(bars) else 0)

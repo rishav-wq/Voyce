@@ -1816,7 +1816,7 @@ async function generateCarousel(fromPost = false) {
     const res = await fetch("/generate/carousel", {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ input_type: inputType, content, profile_id: getActiveProfileId() })
+      body: JSON.stringify({ input_type: inputType, content, profile_id: getActiveProfileId(), instruction: _briefText() })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Carousel generation failed.");

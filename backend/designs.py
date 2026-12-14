@@ -1035,8 +1035,9 @@ def chart_slide(t: dict, num: int, total: int, name: str, avatar, title: str, ba
             ld.text((M, y), lab, font=fl, fill=t["ink"] if hot else t["body"])
             y += _lh(ld, fl) + int(10 * S * k)
             full = mw - vw
-            w = max(int(full * (n / top)), int(18 * S * k))
-            ld.rounded_rectangle([M, y, M + w, y + bh], radius=int(14 * S * k),
+            w = round(full * n / top) if top else 0
+            if w > 0:
+                ld.rounded_rectangle([M, y, M + w, y + bh], radius=int(14 * S * k),
                                  fill=t["accent"] if hot else C._mix(t["bg"], t["ink"], 0.18))
             vb = ld.textbbox((0, 0), val, font=fv)
             ld.text((M + w + int(20 * S * k), y + (bh - (vb[3] - vb[1])) // 2 - vb[1]), val, font=fv,
@@ -1612,8 +1613,9 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
         d.text((M, ry), C._fit_one_line(d, label, fl, W - 2 * M), font=fl, fill=t["ink"] if hot else t["body"])
         by = ry + _lh(d, fl) + 12 * S
         full = W - 2 * M - vw
-        bw = max(int(full * (val / top if top else 0)), 14 * S)
-        d.rectangle([M, by, M + bw, by + bh], fill=t["accent"] if hot else _grey(t))
+        bw = round(full * val / top) if top else 0
+        if bw > 0:
+            d.rectangle([M, by, M + bw, by + bh], fill=t["accent"] if hot else _grey(t))
         d.text((M + bw + 18 * S, by + (bh - _lh(d, fv)) // 2), shown, font=fv, fill=t["accent"] if hot else t["ink"])
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
@@ -1906,18 +1908,22 @@ def before_after_card(t: dict, title: str, before: str, after: str, before_head:
 
 
 def _bands(bands: list, n_items: int) -> list:
-    """'0-2: Exposed' -> ('0-2', 'Exposed'); bands without ranges get them, so the bar always covers 0..n."""
+    """Use supplied thresholds only when each attainable score belongs to exactly one band."""
+    if not isinstance(bands, list) or not 2 <= len(bands) <= 4:
+        return []
     out = []
-    for b in bands or []:
-        s = str(b).strip()
-        m = re.match(r"^\s*(\d+\s*[-–]\s*\d+|\d+\+?)\s*[:=]\s*(.+)$", s)
-        out.append((m.group(1).replace(" ", "").replace("–", "-"), m.group(2).strip()) if m else ("", s))
-    out = [b for b in out if b[1]][:4]
-    if out and any(not r for r, _ in out):
-        k = len(out)
-        edges = [round(i * (n_items + 1) / k) for i in range(k + 1)]
-        out = [(f"{edges[i]}-{max(edges[i], edges[i + 1] - 1)}", lab) for i, (_, lab) in enumerate(out)]
-    return out
+    following = 0
+    for band in bands:
+        m = re.fullmatch(r"(\d{1,2})(?:\s*[-\u2013\u2014]\s*(\d{1,2})|(\+))?\s*[:=]\s*(.+)", str(band).strip())
+        if not m:
+            return []
+        low = int(m[1])
+        high = n_items if m[3] else int(m[2] or low)
+        if low != following or not low <= high <= n_items:
+            return []
+        out.append((str(low) if low == high else f"{low}-{high}", m[4].strip()))
+        following = high + 1
+    return out if following == n_items + 1 else []
 
 
 def scorecard_card(t: dict, title: str, items: list, bands: list, name: str, author_title: str, avatar,
@@ -1927,7 +1933,7 @@ def scorecard_card(t: dict, title: str, items: list, bands: list, name: str, aut
     img, d, y, foot = _diagram_top(t, title, tag)
     items = [str(x).strip() for x in items or [] if str(x).strip()][:6]
     bands = _bands(bands, len(items))
-    y = _eyebrow(d, "One point for every yes", M, y - 24 * S, t["muted"], 22) + 30 * S
+    y = _eyebrow(d, "One point for every yes" if bands else "Check each that applies", M, y - 24 * S, t["muted"], 22) + 30 * S
     band_h = (150 * S) if bands else 0
     room = foot - 30 * S - band_h - 40 * S - y
     box = 46 * S
