@@ -286,12 +286,13 @@ COMPANY KNOWLEDGE BASE:
 {company_brief}
 
 Write a Case Study / Story post:
-- Open with a relatable challenge a customer faced (no real names needed)
+- Use only a documented customer challenge from the supplied material. Keep identities private.
+- If there is no documented customer story, give a practical example explicitly framed as hypothetical.
+  Leave out any claimed result, client history or quote. End with one check the reader can try.
 - Describe the situation in 2-3 short sentences
 - What changed when they used {name}'s approach
-- The measurable or qualitative result
-- One-line takeaway lesson
-- End with: "If your team faces [similar challenge], here's what worked."
+- Include a result only if the source confirms it. Preserve its timeframe, baseline and uncertainty.
+- End with one specific action grounded in the example.
 - No hashtags
 - Blank line between every section
 - Tone: {tone} — storytelling, human, specific
@@ -2082,7 +2083,14 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     if report is not None:   # the model that wrote the draft (the editor and the gate come after)
         report["model"] = getattr(_llm_mod, "last_model", "")
     facts = news_context if gate_context is None else gate_context
-    post = _revise_post(draft, industry, company, facts)
+    # The editor needs the same selected note as the writer, even without news.
+    # Keep it separate from external evidence for the reviewer's history checks.
+    editor_source = facts
+    if note:
+        editor_source = notes_mod.prompt_block(note).strip()
+        if facts:
+            editor_source += "\n\nExternal context:\n" + facts
+    post = _revise_post(draft, industry, company, editor_source)
 
     # VALUE GATE: unattended posts must earn their place in someone's feed. One brutal
     # reader-judge scores the post; a fail triggers exactly one feedback-fed rewrite.
@@ -2100,7 +2108,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
             "not in TODAY'S MATERIAL and tell that one story fully instead."
         )
         post2 = _revise_post(_format_linkedin_post(
-            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, facts)
+            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, editor_source)
         v2 = _value_gate(post2, industry, facts, author_context=author, day_note=day_text)
         if v2.get("passes") or v2.get("score", 0) >= verdict.get("score", 0):
             chosen, chosen_v = post2, v2

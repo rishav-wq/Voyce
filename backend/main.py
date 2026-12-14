@@ -31,6 +31,7 @@ from company import save_company, get_company, list_companies, delete_company, t
 from autonomous import run_for_company, get_post_log, update_post_engagement
 from linkedin_data import parse_linkedin_upload, parse_pasted_posts, parse_post_screenshots
 import linkedin as li
+import report_charts
 import auth as auth_module
 import payments
 import partners
@@ -1065,6 +1066,8 @@ class GenerateRequest(BaseModel):
     options: int = 1              # image cards: 1-3 colour versions to choose from (drawn, not generated)
     reference_b64: str = ""       # AI pictures: a picture the user likes, whose look the new one follows
     instruction: str = ""         # the author's brief for this post: tone, angle, who it's for, length (steer.py)
+    chart_layout: str = "auto"
+    chart_wide: bool = False
     chart_data: str = ""          # style "data_chart": the author's own numbers, pasted
     chart_image_b64: str = ""     # style "data_chart": or a screenshot of them (analytics, results)
     chart_source: str = ""        # style "data_chart": where the numbers come from, in their words
@@ -2338,6 +2341,18 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                                               theme=request.theme, meta=meta)
             opts = [{"png": png_bytes, **meta}]
             headline = content.get("card_headline", "")
+        elif request.style == "data_chart" and request.chart_layout in report_charts.LAYOUTS:
+            if request.chart_image_b64:
+                raise HTTPException(status_code=400, detail="CHART_DATA:Paste the counts or scores for this format.")
+            try:
+                png_bytes, headline, alt = report_charts.render(
+                    request.chart_data, request.chart_layout, request.chart_source, profile, request.chart_wide)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
+            content = {"format": "diagram", "diagram_kind": request.chart_layout,
+                       "post_text": raw_text, "alt_text": alt}
+            caption = None
+            opts = [{"png": png_bytes, "format": "diagram", "kind": request.chart_layout}]
         elif request.style == "data_chart":
             # the author's own numbers, pasted or in a screenshot, as an honest chart (30 Nov 2026); drawn by
             # Voyce, so it uses a generation, not an AI picture, and the post's text stays as written
@@ -2345,13 +2360,28 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             shot = _chart_image_bytes(request.chart_image_b64)
             if not (request.chart_data or "").strip() and not shot:
                 raise HTTPException(status_code=400, detail="CHART_DATA:Paste your numbers or add a screenshot first.")
-            content = chart_from_data(request.chart_data, shot, raw_text, profile, request.chart_source)
+            content = chart_from_data(request.chart_data, shot, raw_text, profile, request.chart_source,
+                                      layout=request.chart_layout)
             if content.get("error"):
                 raise HTTPException(status_code=400, detail="CHART_DATA:" + content["error"])
             caption = None
             author = li.author_for_profile(profile, user["id"]) or None
-            opts = render_ai_image_options(content, profile or {"name": (user.get("name") or "Voyce")}, author=author,
-                                           theme=request.theme, n=request.options)
+            chart_profile = profile or {"name": user.get("name") or "Voyce"}
+            try:
+                opts = render_ai_image_options(content, chart_profile, author=author,
+                                               theme=request.theme, n=request.options)
+            except ValueError:
+                if request.chart_layout == "auto" and content.get("diagram_kind") == "chart":
+                    content["chart_layout"] = "bars"
+                    try:
+                        opts = render_ai_image_options(content, chart_profile, author=author,
+                                                       theme=request.theme, n=request.options)
+                    except ValueError:
+                        opts = []
+                else:
+                    opts = []
+            if not opts or any(o.get("format") != "diagram" for o in opts):
+                raise HTTPException(status_code=400, detail="CHART_DATA:These labels do not fit. Shorten them or try horizontal bars.")
             png_bytes = opts[0]["png"]
             headline = content.get("dg_title", "") or content.get("dg_line", "")
             if shot:

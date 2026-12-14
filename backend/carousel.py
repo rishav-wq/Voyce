@@ -1262,7 +1262,9 @@ The formats:
     topic label). Only a number the post states with its source; never a number you made up.
   "chart": dg_title = the CLAIM the numbers prove, as a sentence (max 12 words: "Those cutting SDRs
     are hiring SDRs", not "SDR hiring data") + dg_bars (2-6 of {"label": max 4 words, "value": exactly
-    as the post states it, e.g. "28%"}) + dg_pick (the bar the claim is about) + dg_source.
+    as the post states it, e.g. "28%"}) + dg_pick (zero-based index of the bar the claim is about,
+    -1 for a neutral comparison) + dg_source. Give one takeaway in the title, separate from the source.
+    Keep the period and units. Never infer a cause or conversion rate from counts alone.
   "line": dg_title = the CLAIM the change proves, as a sentence (max 12 words) + dg_points (3-8 of
     {"label": the date or period exactly as the post states it, max 3 words, e.g. "2021", "Q3", "Year 1";
     "value": exactly as the post states it, e.g. "Rs 60 Cr"}, oldest first) + dg_pick (the point the claim
@@ -2131,6 +2133,10 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
     title = (company or {}).get("designation", "")
     theme = _pick_card_theme(theme, company)
     t = _v2_look(_card_look(theme, company), company)
+    if content.get("chart_layout") and theme not in BRAND_LOOKS and not content.get("_explicit_theme"):
+        # Use a neutral report palette for data graphics. Retain a selected look or a brand kit.
+        t.update(bg=(255,255,255), ink=(24,38,64), muted=(70,87,117), rule=(222,229,242),
+                 body=(46,65,94), accent=_brand_accent(company) or (101,81,236))
     g = lambda k: content.get(k) or ""
     try:
         if kind == "steps" and len(g("dg_items")) >= 3:
@@ -2143,14 +2149,23 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
                                       name, title, avatar)
         elif kind == "chart" and len(g("dg_bars")) >= 2:
             bars = [(b["label"], b["value"], b["num"]) for b in g("dg_bars")]
-            pick = int(content.get("dg_pick") or 0)
-            img = designs.chart_card(t, g("dg_title"), bars, pick if 0 <= pick < len(bars) else 0, g("dg_source"),
-                                     name, title, avatar)
+            pick = content.get("dg_pick_any", content.get("dg_pick"))
+            pick = pick if type(pick) is int and 0 <= pick < len(bars) else -1
+            layout = g("chart_layout") or "bars"
+            img = designs.chart_card(t, g("dg_title"), bars, pick, g("dg_source"),
+                                     name, title, avatar, layout=layout)
         elif kind == "line" and len(g("dg_points")) >= 3:
             pts = [(p["label"], p["value"], p["num"]) for p in g("dg_points")]
             pick = content.get("dg_pick_any")
             pick = int(pick) if isinstance(pick, (int, float)) and 0 <= int(pick) < len(pts) else len(pts) - 1
-            img = designs.line_card(t, g("dg_title"), pts, pick, g("dg_source"), name, title, avatar)
+            if g("chart_layout") in ("area", "line"):
+                img = designs.chart_card(t, g("dg_title"), pts, pick, g("dg_source"),
+                                         name, title, avatar, layout=g("chart_layout"))
+            else:
+                img = designs.line_card(t, g("dg_title"), pts, pick, g("dg_source"), name, title, avatar)
+        elif kind == "share" and g("chart_layout") in ("ring", "grid") and content.get("dg_share_pct") is not None:
+            row = (g("dg_share_label"), g("dg_share_value"), float(content["dg_share_pct"]))
+            img = designs.chart_card(t, g("dg_title"), [row], 0, g("dg_source"), name, title, avatar, layout=g("chart_layout"))
         elif kind == "share" and content.get("dg_share_pct") is not None:
             img = designs.share_card(t, g("dg_title"), g("dg_share_value"), float(content["dg_share_pct"]),
                                      g("dg_share_label"), g("dg_rest_label") or "Everyone else", g("dg_source"),
@@ -2215,10 +2230,13 @@ screenshot."""
 
 
 def chart_from_data(data_text: str, image: bytes | None, post_text: str, company: dict | None = None,
-                    source: str = "") -> dict:
+                    source: str = "", layout: str = "auto") -> dict:
     """A diagram content dict (format "diagram", kind line|chart|share|stat) charting the author's own numbers, or
     {"error": "..."} saying why it can't. Every value must appear in what the author gave: the pasted numbers, or for a
     screenshot the transcript of it written first."""
+    from data_visuals import KINDS, validate
+    if layout != "auto" and layout not in KINDS:
+        return {"error": "Choose a supported visual."}
     from llm import look_json
     shot = " and the screenshot" if image else ""
     brief = f"""THE POST THE CHART GOES WITH (for the title only; its numbers are not data):
@@ -2233,21 +2251,26 @@ THE AUTHOR'S NUMBERS{' (pasted)' if (data_text or '').strip() else ''}:
    whole (a percentage, "1 in 3"); "chart" when 2-6 figures are compared side by side; "stat" when it is one
    number. Pick the one the post's point needs.
 3. dg_title: the claim these numbers prove, max 12 words, in the author's plain words and tied to the post's point:
-   a sentence ("Same team, four times the revenue in six years"), never a label ("Revenue data").
+   a sentence, never a label. For bars, quote only the supplied figures and units. Do not infer
+   causes or conversion rates. Keep the source separate from the headline.
 4. The fields for the kind, every value copied exactly from the transcript:
    line: dg_points (3-8 of {{"label": the date or period, "value": "..."}}, oldest first) and dg_pick (the index of
      the point the claim is about, usually the last).
-   chart: dg_bars (2-6 of {{"label": max 4 words, "value": "..."}}) and dg_pick (the bar the claim is about).
+   chart: dg_bars (2-6 of {{"label": max 4 words, "value": "..."}}) and dg_pick (zero-based index of the focal bar, -1 for a neutral comparison).
    share: dg_share_value ("68%", "1 in 3"), dg_share_label (who or what that share is, max 6 words), dg_rest_label
      (the rest, max 4 words).
    stat: dg_number and dg_line (what it means, max 12 words).
-5. dg_source: where the numbers come from in max 6 words: what the author says, else "Our own data".
+5. dg_source: the attribution provided by the author, including the year. Leave blank if absent.
 If the numbers can't make an honest chart (no numbers, units that can't be compared, too few points), return kind ""
 and say why in problem, in one plain sentence to the author.
 
 Return JSON: {{"transcript": "...", "kind": "line|chart|share|stat|", "dg_title": "...", "dg_points": [], "dg_bars": [],
 "dg_pick": 0, "dg_share_value": "", "dg_share_label": "", "dg_rest_label": "", "dg_number": "", "dg_line": "",
 "dg_source": "...", "problem": ""}}"""
+    if layout != "auto":
+        brief += (f"\nThe requested layout is {layout}. Use only kind {KINDS[layout]} or return a problem. "
+                  "Copy the labels exactly, preserve order and all values. Do not manufacture a missing target, "
+                  "baseline, denominator, or any other input. For a share, require an explicit part of a whole.")
     try:
         r = (look_json(brief, image, system=_DATA_CHART_SYSTEM) if image
              else generate_json(brief, system=_DATA_CHART_SYSTEM, max_tokens=1800, temperature=0.2)) or {}
@@ -2262,8 +2285,10 @@ Return JSON: {{"transcript": "...", "kind": "line|chart|share|stat|", "dg_title"
         pick = 0
     out = {"format": "diagram", "diagram_kind": kind, "forced": True, "post_text": post_text or "",
            "post_shape": {"line": "trend", "share": "share", "chart": "numbers", "stat": "stat"}.get(kind, ""),
-           "dg_title": " ".join(str(r.get("dg_title") or "").split()[:14]),
-           "dg_source": " ".join(str(r.get("dg_source") or source or "Our own data").split()[:8])}
+           "dg_title": str(r.get("dg_title") or "").strip(), "dg_source": (source or "").strip()}
+    attribution = str(r.get("dg_source") or "").strip()
+    if not out["dg_source"] and attribution.casefold() in basis.casefold():
+        out["dg_source"] = attribution
     ok = False
     if kind == "line":
         out["dg_points"] = _chart_points(r.get("dg_points"), basis)
@@ -2271,20 +2296,55 @@ Return JSON: {{"transcript": "...", "kind": "line|chart|share|stat|", "dg_title"
         ok = len(out["dg_points"]) >= 3
     elif kind == "chart":
         out["dg_bars"] = _chart_bars(r.get("dg_bars"), basis)
-        out["dg_pick"] = pick if 0 <= pick < len(out["dg_bars"]) else 0
+        out["dg_pick"] = pick if r.get("dg_pick") is not None and 0 <= pick < len(out["dg_bars"]) else -1
         ok = len(out["dg_bars"]) >= 2
     elif kind == "share":
         out.update(_chart_share(str(r.get("dg_share_value") or ""), str(r.get("dg_share_label") or ""),
                                 str(r.get("dg_rest_label") or ""), basis))
         ok = out.get("dg_share_pct") is not None
     elif kind == "stat":
-        num, line = str(r.get("dg_number") or "").strip()[:14], " ".join(str(r.get("dg_line") or "").split()[:16])
+        num, line = str(r.get("dg_number") or "").strip(), str(r.get("dg_line") or "").strip()
         out.update(dg_number=num, dg_line=line)
-        ok = bool(num and line and _number_in(num, basis))
+        ok = bool(0 < len(num) <= 14 and 0 < len(line.split()) <= 16 and _number_in(num, basis))
     if not ok or not out["dg_title"]:
         why = str(r.get("problem") or "").strip()
         return {"error": why or "Those numbers don't make an honest chart yet: give a few figures with what each one is "
                                 "(for a trend, the date of each)."}
+    # The user's pasted table is authoritative. Preserve every row and its order.
+    rows = out.get("dg_bars") or out.get("dg_points")
+    if rows and not image:
+        pairs = [line.rsplit(":", 1) for line in data_text.splitlines() if line.strip()]
+        if len(pairs) > 1 and all(len(pair)==2 and _MEASURE.fullmatch(pair[1].strip()) for pair in pairs):
+            expected = [(label.strip().casefold(), value.strip()) for label,value in pairs]
+            actual = [(row["label"].casefold(), row["value"]) for row in rows]
+            if actual != expected:
+                return {"error": "The labels, order or values changed. Check each row and try again."}
+    for m in _MEASURE.finditer(out["dg_title"] if kind != "stat" else out["dg_line"]):
+        if not _number_in(m[0], basis + "\n" + out["dg_source"]):
+            return {"error": "The headline contains a figure outside the supplied data. Check the values."}
+    if layout != "auto":
+        problem = validate(layout, out)
+        if problem:
+            return {"error": problem}
+        out["chart_layout"] = layout
+    elif kind == "chart":
+        # No invented order or denominator. Use compact columns only when the labels fit.
+        rows = out["dg_bars"]
+        if len(rows) <= 3 and all(len(b["label"]) <= 8 and len(b["value"]) <= 7 for b in rows):
+            out["chart_layout"] = "columns"
+        elif len(rows) >= 4 and all(b["num"] > 0 for b in rows):
+            out["chart_layout"] = "dots"
+        else:
+            out["chart_layout"] = "bars"
+    if layout == "auto" and kind in ("line", "share", "stat"):
+        out["chart_layout"] = {"line":"line", "share":"ring", "stat":"stat"}[kind]
+    if rows:
+        details = ", ".join(f"{row['label']} {row['value']}" for row in rows)
+    elif kind == "share":
+        details = f"{out['dg_share_value']} {out['dg_share_label']}"
+    else:
+        details = f"{out['dg_number']} {out['dg_line']}"
+    out["alt_text"] = ". ".join(part for part in (out["dg_title"], details, out["dg_source"]) if part)
     if kind == "stat":   # the stat card sets dg_title as a small label above the number: the claim lives in dg_line
         out["dg_title"] = ""
     return out
@@ -2401,7 +2461,7 @@ _NUMBER_SCALE = {unit: 10 ** power for power, names in (
 _MEASURE = re.compile(
     r"(?<![\w.$\u20b9\u2212+-])(?P<sign>[-+\u2212]?)"
     r"(?P<currency>\$|\u20b9|\u00a3|\u20ac|rs\.?|inr|usd)?\s*"
-    r"(?P<num>(?:\d{1,3}(?:,\d{2})*,\d{3}|\d+)(?:\.\d+)?)"
+    r"(?P<num>(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)(?:\.\d+)?)"
     r"(?:\s*(?P<scale>" + "|".join(_NUMBER_SCALE) + r")\b)?"
     r"(?:\s*(?P<unit>%|percent\b|x\b|\u00d7))?(?!\w|[.,]\d)", re.I)
 
@@ -2504,7 +2564,7 @@ def _chart_share(value: str, label: str, rest: str, text: str) -> dict:
         pct = float(m.group(1))
     elif r and int(r[2]) and re.search(r"(?<![\w.+\u2212-])" + re.escape(value) + r"(?!\w|[.,]\d)", text or "", re.I):
         pct = 100.0 * int(r.group(1)) / int(r.group(2))
-    if pct is None or not 0 < pct <= 100:
+    if pct is None or not 0 <= pct <= 100:
         return {"dg_share_value": "", "dg_share_pct": None, "dg_share_label": "", "dg_rest_label": ""}
     return {"dg_share_value": value, "dg_share_pct": pct,
             "dg_share_label": " ".join((label or "").split()[:6]), "dg_rest_label": " ".join((rest or "").split()[:4])}
@@ -2725,7 +2785,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "nb_style":      g("nb_style").lower() if g("nb_style").lower() in ("sections", "flow", "checklist") else "sections",
         "nb_footer":     " ".join(g("nb_footer").split()[:10]),
         "diagram_kind":  kind if kind in _DIAGRAM_KINDS else "",
-        "dg_title":      " ".join(g("dg_title").split()[:10]),
+        "dg_title":      g("dg_title") if kind == "chart" else " ".join(g("dg_title").split()[:10]),
         "dg_items":      _short_list(result.get("dg_items"), 7, 10),
         "dg_left_head":  " ".join(g("dg_left_head").split()[:4]),
         "dg_right_head": " ".join(g("dg_right_head").split()[:4]),
@@ -2737,11 +2797,11 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_pick":       pick if 0 <= pick <= 3 else 0,
         "dg_number":     (g("dg_number") if len(g("dg_number")) <= 12 else ""),
         "dg_line":       " ".join(g("dg_line").split()[:16]),
-        "dg_source":     g("dg_source")[:60],
+        "dg_source":     g("dg_source") if kind == "chart" else g("dg_source")[:60],
         "dg_bars":       _chart_bars(result.get("dg_bars"), raw_text),
         "dg_points":     _chart_points(result.get("dg_points"), raw_text),
         **_framework_parts(result.get("fw_name"), result.get("fw_parts"), raw_text),
-        "dg_pick_any":   pick,
+        "dg_pick_any":   pick if kind != "chart" or result.get("dg_pick") is not None else -1,
         **_chart_share(g("dg_share_value"), g("dg_share_label"), g("dg_rest_label"), raw_text),
         "dg_from":       " ".join(g("dg_from").split()[:4]),
         "dg_to":         " ".join(g("dg_to").split()[:4]),
@@ -3001,6 +3061,8 @@ def render_ai_image_options(content: dict, company: dict, author: dict | None = 
                 or (fmt == "your_photo" and photo is not None and YOUR_PHOTO_LINE)
                 or (fmt == "diagram" and content.get("diagram_kind")))
     out = []
+    if content.get("chart_layout") and (theme or n > 1):
+        content = {**content, "_explicit_theme": True}
     themes = _option_themes(theme, n, company) if designed else [theme]
     if fmt == "tweet_card" and TWEET_CARD_STYLE == "post":   # a post card comes in two looks: the house one first
         first = _post_mode(theme or _pick_card_theme("", company), company)
@@ -3115,6 +3177,8 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
         png = render_diagram_png(content, company, author=author, theme=theme, meta=meta)
         if png:
             return png
+        if content.get("chart_layout"):
+            raise ValueError("Chart labels do not fit")
         items = content.get("dg_items") or content.get("nb_items") or content.get("dg_right") or []
         if items:
             content = {**content, "card_points": items, "card_headline": content.get("dg_title") or content.get("key_line", "")}

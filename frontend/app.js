@@ -2715,6 +2715,92 @@ async function makeFormat(kind, el) {
 }
 
 // Chart from your numbers (30 Nov 2026): their own figures, pasted or in a screenshot, drawn exactly as given.
+const reportExample = "Title: Website performance\nPassed: 15\nTo review: 2\nUnmeasured: 1";
+const radarExample = "Metric | With rebuild | Original site\nPhone | 96 | 49\nFreshness | 89 | 40\nTrust | 94 | 67\nConversion | 90 | 52\nAI answers | 97 | 58\nStructured data | 95 | 32\nSearch | 48 | 27\nAccessibility | 54 | 35\nSpeed | 57 | 47";
+const chartHints = {
+  report: ["Enter counts first, then two scores per metric from 0 to 100. The first count sets the centre percentage. Omit totals.", reportExample + "\n\n" + radarExample],
+  radar: ["Compare two series on 4 to 10 metrics. Use whole scores from 0 to 100 on the same scale.", "Title: Website performance\n" + radarExample],
+  breakdown: ["Use 2 to 4 separate categories. The first count sets the centre percentage. Omit the total.", reportExample],
+  "auto": [
+    "Choose from the data",
+    "2023: 1200\n2024: 2050\n2025: 3900"
+  ],
+  "bars": [
+    "Compare 2 to 6 values with longer labels",
+    "First meetings: 25\nProposals sent: 5\nWins: 0"
+  ],
+  "columns": [
+    "Compare 2 to 6 values with short labels",
+    "East: 32\nNorth: 60\nWest: 42"
+  ],
+  "dots": [
+    "Compare 2 to 6 values on the same scale",
+    "Support: 81%\nSales: 68%\nEngineering: 90%"
+  ],
+  "tiles": [
+    "Show 2 to 6 related metrics in the same unit",
+    "Invited: 40\nJoined: 32\nFinished: 24"
+  ],
+  "slope": [
+    "Two comparable values in the order they happened",
+    "Before: 38%\nAfter: 57%"
+  ],
+  "line": [
+    "A trend over 3 to 8 equally spaced periods",
+    "Jan: 18\nFeb: 23\nMar: 14\nApr: 32"
+  ],
+  "area": [
+    "Volume over 3 to 8 equally spaced periods",
+    "Jan: 20\nFeb: 18\nMar: 27\nApr: 36"
+  ],
+  "funnel": [
+    "3 to 6 stages of the same group, in order",
+    "Applied: 140\nInterviewed: 45\nHired: 12"
+  ],
+  "target": [
+    "Label your numbers Actual and Target",
+    "Actual: 85\nTarget: 100"
+  ],
+  "ring": [
+    "One share of a whole, including fractional values",
+    "1 in 3 participants completed the course"
+  ],
+  "grid": [
+    "One whole percentage of a group",
+    "64% of participants completed the course"
+  ],
+  "stat": [
+    "One figure with its meaning",
+    "38 teams completed the workshop"
+  ]
+};
+function updateChartHint() {
+  const selected = document.querySelector('input[name="chart-layout"]:checked');
+  const [hint, example] = chartHints[selected?.value] || chartHints.auto;
+  document.getElementById("chart-hint").textContent = hint;
+  const ta = document.getElementById("chart-data");
+  const structured = ["report", "breakdown", "radar"].includes(selected?.value);
+  ta.placeholder = example;
+  ta.rows = structured ? Math.min(15, example.split("\n").length + 1) : 5;
+  document.getElementById("report-tools").hidden = !structured;
+  document.getElementById("report-size").hidden = selected?.value !== "report";
+  document.getElementById("chart-shot-label").hidden = structured;
+  document.getElementById("chart-shot").hidden = structured;
+  document.getElementById("report-example").disabled = !!ta.value.trim();
+}
+document.getElementById("chart-layouts")?.addEventListener("change", updateChartHint);
+
+document.getElementById("chart-data")?.addEventListener("input", () => {
+  document.getElementById("report-example").disabled = !!document.getElementById("chart-data").value.trim();
+});
+document.getElementById("report-example")?.addEventListener("click", () => {
+  const ta = document.getElementById("chart-data");
+  if (ta.value.trim()) return;
+  ta.value = ta.placeholder;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+});
+
 function openDataChart(el) {
   const f = document.getElementById("formats");
   if (!f || f.dataset.mode !== "make") {
@@ -2746,7 +2832,7 @@ function _fileAsBase64(file) {
 async function makeDataChart(btn) {
   const data = (document.getElementById("chart-data") || {}).value || "";
   const shotInput = document.getElementById("chart-shot");
-  const shot = shotInput && shotInput.files && shotInput.files[0];
+  const shot = shotInput && !shotInput.hidden && shotInput.files && shotInput.files[0];
   const source = (document.getElementById("chart-source") || {}).value || "";
   if (!data.trim() && !shot) { toast("Paste your numbers or add a screenshot first.", "warn"); return; }
   if (shot && shot.size > 10 * 1024 * 1024) { toast("That screenshot is over 10 MB: try a smaller one.", "warn"); return; }
@@ -2754,6 +2840,8 @@ async function makeDataChart(btn) {
   try {
     const before = _attachB64;
     const extra = { style: "data_chart", chart_data: data, chart_source: source,
+                    chart_layout: document.querySelector('input[name="chart-layout"]:checked')?.value || "auto",
+                    chart_wide: document.getElementById("chart-size")?.value === "wide",
                     chart_image_b64: shot ? await _fileAsBase64(shot) : "" };
     openPreview();   // the chart is drawn inside the post, like every other picture
     await attachGenerateImage(extra);

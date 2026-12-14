@@ -230,6 +230,23 @@ def _author_opens_long(company: dict | None) -> bool:
     return len(firsts) >= 3 and firsts[len(firsts) // 2] > 90
 
 
+_HOOK_FIGURE = re.compile(
+    r"(?i)(?:[-+\u2212]\s*)?(?:(?:[$\u20b9\u00a3\u20ac]|\b(?:inr|usd|rs\.?))\s*)?\d+(?:[.,]\d+)*"
+    r"(?:\s*(?:%|percent\b|[xX]\b|\u00d7|[KMBL]\b|cr\b|crores?\b|lakhs?\b|million\b|billion\b))?"
+)
+
+
+def _opening_only(original: str, edited: str) -> bool:
+    """A hook edit may spill onto line two. Preserve the body and the opening's figures."""
+    lead, _, tail = original.strip().partition("\n")
+    body = tail.strip()
+    if body:
+        if not edited.endswith("\n" + body):
+            return False
+        edited = edited[:-len(body)].strip()
+    return bool(edited) and _HOOK_FIGURE.findall(lead) == _HOOK_FIGURE.findall(edited)
+
+
 def fit_first_line(post: str, company: dict | None) -> str:
     """One pass when line 1 runs past FIRST_LINE_MAX characters; the post comes back unchanged otherwise or on doubt."""
     first = _first_line(post)
@@ -239,7 +256,8 @@ def fit_first_line(post: str, company: dict | None) -> str:
         out = (generate(f"Line 1 has {len(first)} characters.\n\nPost:\n\n{post}", system=_HOOK_PROMPT,
                         max_tokens=1200, temperature=0.4, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT) or "").strip()
         n, m = post_words(post), post_words(out)
-        if out and len(_first_line(out)) <= FIRST_LINE_MAX + 5 and n * 0.85 <= m <= n * 1.15 and "?" not in _first_line(out):
+        if (out and len(_first_line(out)) <= FIRST_LINE_MAX and n * 0.85 <= m <= n * 1.15
+                and "?" not in _first_line(out) and _opening_only(post, out)):
             return out
     except Exception:
         pass

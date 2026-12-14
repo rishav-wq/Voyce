@@ -851,7 +851,21 @@
     .fmt-extra { margin-top: 10px; } .fmt-extra[hidden] { display: none; }
     .fmt-more { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: #6d7482; }
     .data-chart { display: grid; gap: 8px; margin-top: 14px; padding: 16px; border: 1px solid #dfe3ea; border-radius: 10px; background: #fff; max-width: 560px; }
-    .data-chart[hidden] { display: none; }
+    .chart-layouts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; border: 0; margin: 4px 0; padding: 0; min-width: 0; }
+    .chart-layouts legend { font-size: 13px; font-weight: 600; color: #24365e; padding: 0; }
+    .chart-layouts label { position: relative; cursor: pointer; }
+    .chart-layouts label:first-of-type { grid-column: 1/-1; }
+    .chart-layouts label:first-of-type span { display: flex; justify-content: center; align-items: center; padding: 6px; }
+    .chart-layouts span { display: grid; place-items: center; gap: 5px; padding: 9px 0; color: #495779; border: 1px solid #d5dae3; border-radius: 8px; font-size: 12px; }
+    .chart-layouts input { opacity: 0; position: absolute; width: 1px; height: 1px; }
+    .chart-layouts span:hover, .chart-layouts input:checked + span { background: #eff4ff; border-color: #3759bd; color: #2046ae; }
+    .chart-layouts input:focus-visible + span { outline: 2px solid #2442ac; outline-offset: 2px; }
+    .chart-layouts svg { width: 40px; height: 24px; stroke: currentColor; stroke-width: 2; fill: none; }
+    .data-chart[hidden], .data-chart [hidden] { display: none; }
+    #report-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+    #report-tools[hidden] { display:none; }
+    #chart-size { font:inherit; color:inherit; padding:6px; border:1px solid #d5dae3; border-radius:6px; }
+    @media (min-width: 700px) { .chart-layouts { grid-template-columns: repeat(5,minmax(0,1fr)); } }
     .data-chart-hd { display: grid; gap: 2px; margin-bottom: 4px; }
     .data-chart-hd b { font-size: 15px; color: #16181d; }
     .data-chart-hd span, .data-chart-note { font-size: 12.5px; color: #6d7482; font-weight: 400; }
@@ -1309,10 +1323,36 @@
       </div>
       <!-- Chart from your numbers (30 Nov 2026): their own figures, pasted or as a screenshot, drawn exactly -->
       <div class="data-chart" id="data-chart" hidden>
-        <div class="data-chart-hd"><b>Chart from your numbers</b><span>Voyce draws them exactly as you give them, in your colours.</span></div>
+        <div class="data-chart-hd"><b>Chart from your numbers</b><span>Choose a format or let Auto match your data. Check the figures before posting.</span></div>
+        <fieldset class="chart-layouts" id="chart-layouts">
+          <legend>Visual format</legend>
+          <label title="Choose from the data"><input type="radio" name="chart-layout" value="auto" checked><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M19 2L22 9L29 12L22 15L19 22L16 15L9 12L16 9Z M31 1V7M28 4H34"/></svg>Auto</span></label>
+          <label title="Compare 2 to 6 values with longer labels"><input type="radio" name="chart-layout" value="bars"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 4H32V6H4Z M4 11H23V13H4Z M4 18H14V20H4Z"/></svg>Bars</span></label>
+          <label title="Compare 2 to 6 values with short labels"><input type="radio" name="chart-layout" value="columns"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M6 21V10H11V21Z M17 21V3H22V21Z M28 21V14H33V21Z"/></svg>Columns</span></label>
+          <label title="Compare 2 to 6 values on the same scale"><input type="radio" name="chart-layout" value="dots"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 5H37M3 12H37M3 19H37M12 2V8M30 9V15M18 16V22"/></svg>Dot plot</span></label>
+          <label title="Show 2 to 6 related metrics in the same unit"><input type="radio" name="chart-layout" value="tiles"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M5 3H18V11H5Z M22 3H35V11H22Z M5 14H18V22H5Z M22 14H35V22H22Z"/></svg>Number cards</span></label>
+          <label title="Two comparable values in the order they happened"><input type="radio" name="chart-layout" value="slope"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M6 18L34 5M4 15V21H9V15Z M31 2H36V8H31Z"/></svg>Before / after</span></label>
+          <label title="A trend over 3 to 8 equally spaced periods"><input type="radio" name="chart-layout" value="line"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 19L13 10L23 15L36 4"/></svg>Line</span></label>
+          <label title="Volume over 3 to 8 equally spaced periods"><input type="radio" name="chart-layout" value="area"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 21V15L12 7L22 13L36 3V21Z M10 15V20M16 13V20M22 16V20M28 13V20"/></svg>Area</span></label>
+          <label title="3 to 6 stages of the same group, in order"><input type="radio" name="chart-layout" value="funnel"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37L33 7H7Z M9 11H31L27 15H13Z M15 19H25L23 22H17Z"/></svg>Funnel</span></label>
+          <label title="Label your numbers Actual and Target"><input type="radio" name="chart-layout" value="target"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 9H36V16H3Z M4 12H21M26 4V21"/></svg>Target</span></label>
+          <label title="One share of a whole, including fractional values"><input type="radio" name="chart-layout" value="ring"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 2A10 10 0 1 0 30 12H20Z M24 2V8H30Z"/></svg>Ring</span></label>
+          <label title="One whole percentage of a group"><input type="radio" name="chart-layout" value="grid"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M7 4H33M7 9H33M7 14H33M7 19H33M10 2V21M17 2V21M24 2V21M31 2V21"/></svg>100 squares</span></label>
+          <label title="One figure with its meaning"><input type="radio" name="chart-layout" value="stat"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M10 4L6 8M10 4V20M6 20H14M19 5H34L23 20"/></svg>One number</span></label>
+          <label title="A segmented ring and two radar series"><input type="radio" name="chart-layout" value="report"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="9" cy="12" r="7"/><path d="M30 3L39 10L35 20H25L22 10Z M30 7L36 11L32 16L26 14Z"/></svg>Report</span></label>
+          <label title="Compare two sets of scores"><input type="radio" name="chart-layout" value="radar"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 2L31 9L27 21H13L9 9Z M20 6L26 11L25 18L17 15L12 10Z"/></svg>Radar</span></label>
+          <label title="Two to four categories that add up to a whole"><input type="radio" name="chart-layout" value="breakdown"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="20" cy="12" r="9" stroke-width="4" stroke-dasharray="32 2 12 2 7 2"/></svg>Breakdown</span></label>
+        </fieldset>
+        <div id="chart-hint" class="data-chart-note" aria-live="polite">Choose from the data</div>
+        <div id="report-tools" hidden>
+          <label id="report-size">Layout
+            <select id="chart-size"><option value="portrait">Portrait (4:5)</option><option value="wide">Side by side (wide)</option></select>
+          </label>
+          <button type="button" class="action-btn" id="report-example">Insert example</button>
+        </div>
         <label for="chart-data">Your numbers <span class="data-chart-note">one per line, each with what it is</span></label>
         <textarea id="chart-data" rows="5" placeholder="2023: 1,200 enquiries&#10;2024: 2,050 enquiries&#10;2025: 3,900 enquiries"></textarea>
-        <label for="chart-shot">Or a screenshot <span class="data-chart-note">your analytics, a results slide, a report</span></label>
+        <label for="chart-shot" id="chart-shot-label">Or a screenshot <span class="data-chart-note">your analytics, a results slide, a report</span></label>
         <input type="file" id="chart-shot" accept="image/png,image/jpeg,image/webp">
         <label for="chart-source">Where they come from <span class="data-chart-note">optional</span></label>
         <input type="text" id="chart-source" maxlength="60" placeholder="Our client data, 2023 to 2025">
@@ -1545,7 +1585,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=50"></script>
+  <script src="/static/app.js?v=52"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

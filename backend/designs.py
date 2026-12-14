@@ -1591,32 +1591,119 @@ def _source_line(d, t: dict, source: str, foot: int) -> int:
     return y - 24 * S
 
 
+def _chart_lines(d, title, font, full, focus):
+    """Balance short headlines without separating counts from the next word."""
+    tokens = _tokens(title, focus)
+    if not 1 <= len(tokens) <= 20:
+        return []
+    widths = [C._tw(d, word, font) for word, _ in tokens]
+    space = C._tw(d, " ", font)
+    from itertools import combinations
+    for count in range(1, min(3, len(tokens)) + 1):
+        choices = []
+        for cuts in combinations(range(1, len(tokens)), count - 1):
+            spans = list(zip((0,) + cuts, cuts + (len(tokens),)))
+            sizes = [sum(widths[i:j]) + (j-i-1) * space for i,j in spans]
+            if max(sizes) > full:
+                continue
+            if any(tokens[j-1][0][-1].isdigit() and tokens[j][0][0].isalpha() for j in cuts):
+                continue
+            cost = max(sizes) - min(sizes)
+            if count > 1 and spans[-1][1] - spans[-1][0] == 1:
+                cost += full
+            choices.append((cost, spans))
+        if choices:
+            return [tokens[i:j] for i,j in min(choices)[1]]
+    return []
+
+
 def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: str, author_title: str, avatar,
-               tag: str = "") -> Image.Image:
+               tag: str = "", layout: str = "bars") -> Image.Image:
     """A claim with the numbers behind it: horizontal bars, the one the claim is about in the accent, the rest grey,
-    each value at its bar's end. bars = [(label, shown value, number)]."""
+    each value aligned with its label. bars = [(label, shown value, number)]."""
     img, d = _page(t)
-    y = (_eyebrow(d, tag, M, M, t["accent"]) + 26 * S) if tag else M
-    y = _claim_title(d, t, title, y)
-    foot = _source_line(d, t, source, H - M - 130 * S)
-    bars = [b for b in bars if b and len(b) == 3][:6]
+    bars = [b for b in bars if b and len(b) == 3][:8 if layout in ("area", "line") else 6]
     n = max(1, len(bars))
-    top = max(b[2] for b in bars) if bars else 1
-    fl, fv = _body(38, semi=True), _display(60, t)
-    row = min((300 if n <= 3 else 260) * S, (foot - y) // n)
-    y += max(0, (foot - y) - n * row) // 3   # two or three bars sit in the middle of the page, not in its top half
-    bh = int(row * 0.34)
-    vw = max((C._tw(d, b[1], fv) for b in bars), default=0) + 24 * S
+    top = max((b[2] for b in bars), default=0)
+    if all(b[1].endswith("%") for b in bars):
+        top = max(top, 100)
+    full = W - 2 * M
+
+    def readable(colour, minimum):
+        for step in range(11):
+            mixed = C._mix(colour, t["ink"], step / 10)
+            if _contrast(mixed, t["bg"]) >= minimum:
+                return mixed
+        return t["ink"]
+
+    accent = readable(t["accent"], 4.5)
+    neutral = readable(C._mix(t["bg"], accent, 0.62), 3)
+    y = M
+    if tag:
+        y = _eyebrow(d, tag, M, y, accent) + 18*S
+    foot = H - M - 146*S
+    source = source.strip()
+    if source and source.casefold() != title.strip().casefold():
+        caption = "Source: " + source
+        font = _body(32)
+        wrapped = _wrap(d, caption, font, full)
+        if len(wrapped)>2 or any(_line_w(d, line, font)>full for line in wrapped):
+            raise ValueError("Source is too wide")
+        foot -= _block_h(d, caption, font, full, 4*S)
+        _write(d, caption, font, M, foot, full, readable(t["muted"], 4.5), 4*S)
+        foot -= 42*S
+    for size in (66, 62, 58, 54, 50, 46):
+        headline = _body(size, bold=True)
+        lines = _chart_lines(d, title, headline, full, "")
+        if (lines and foot-y-len(lines)*(_step(d,headline)+6*S)
+                >= ((n*114 if layout in ("bars","dots") else 410)+80)*S):
+            break
+    else:
+        raise ValueError("Chart claim would be clipped")
+    for line in lines:
+        d.text((M,y), " ".join(word for word,_ in line), font=headline, fill=t["ink"])
+        y += _step(d,headline)+6*S
+    y += 40*S
+    d.line([M,y,W-M,y],fill=t["rule"],width=2*S)
+    y += 40*S
+    if layout not in ("bars", "dots"):
+        from data_visuals import draw
+        draw(d, t, layout, bars, pick, y, foot, accent, neutral)
+        return _diagram_sign(img, d, t, name, author_title, avatar)
+    # Keep figures in one column, including zeros. A long amount never shortens the axis.
+    room = foot - y
+    row = min(320 * S, room // n)
+    y += max(0, room - n * row) // 3
+    for size in (44, 40, 36, 32):
+        fl, fv = _body(size, semi=True), _body(size + 6, bold=True)
+        line = max(_lh(d, fl), _lh(d, fv))
+        if line + 42 * S <= row and all(
+                C._tw(d, label, fl) + C._tw(d, shown, fv) + 36 * S <= full
+                for label, shown, val in bars):
+            break
+    else:
+        raise ValueError("Chart labels or values would be clipped")
+    bh = min(64 * S, (row - line - 20 * S) // 2)
     for i, (label, shown, val) in enumerate(bars):
         ry = y + i * row
         hot = i == pick
-        d.text((M, ry), C._fit_one_line(d, label, fl, W - 2 * M), font=fl, fill=t["ink"] if hot else t["body"])
-        by = ry + _lh(d, fl) + 12 * S
-        full = W - 2 * M - vw
+        ink = accent if hot else t["ink"]
+        d.text((M, ry), label, font=fl, fill=ink)
+        d.text((W - M, ry), shown, font=fv, anchor="ra", fill=ink)
+        by = ry + line + 14 * S
         bw = round(full * val / top) if top else 0
-        if bw > 0:
-            d.rectangle([M, by, M + bw, by + bh], fill=t["accent"] if hot else _grey(t))
-        d.text((M + bw + 18 * S, by + (bh - _lh(d, fv)) // 2), shown, font=fv, fill=t["accent"] if hot else t["ink"])
+        if layout == "dots":
+            r = min(20*S, (row-line-22*S)//2)
+            cy = by + r
+            left, right = M+r, W-M-r
+            x = left + round((right-left) * val/top) if top else left
+            d.line([left, cy, right, cy], fill=_grey(t, .28), width=4*S)
+            for j in range(5):
+                tick = left + (right-left)*j//4
+                d.line([tick, cy-7*S, tick, cy+7*S], fill=neutral, width=3*S)
+            d.ellipse([x-r, cy-r, x+r, cy+r], fill=accent if hot else neutral)
+        elif bw > 0:
+            d.rectangle([M, by, M + bw - 1, by + bh], fill=accent if hot else neutral)
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 
