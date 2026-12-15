@@ -3156,9 +3156,13 @@ UNANSWERED_PAUSE = 5
 
 def unanswered_streak(company_id: str) -> int:
     """How many drafts in a row went out without a tap (replaced or expired), back to the last one the author
-    approved, kept or skipped. Today's open draft is not counted either way."""
+    approved, kept or skipped. Today's open draft is not counted either way. Only drafts written since daily posting
+    was last turned on count (15 Dec 2026: Sujata, paused after 5 unanswered drafts, would have been paused again at
+    the very next run after a resume, before a single new draft, because the old streak still stood)."""
+    since = str((db.companies.find_one({"id": company_id}, {"_id": 0, "resumed_at": 1}) or {}).get("resumed_at") or "")
+    query = {"company_id": company_id, **({"created_at": {"$gte": since}} if since else {})}
     n = 0
-    for p in db.pending_posts.find({"company_id": company_id}, {"_id": 0, "status": 1}).sort("created_at", -1).limit(20):
+    for p in db.pending_posts.find(query, {"_id": 0, "status": 1}).sort("created_at", -1).limit(20):
         st = p.get("status")
         if st in ("superseded", "expired"):
             n += 1

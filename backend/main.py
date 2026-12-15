@@ -3056,7 +3056,7 @@ def toggle(company_id: str, request: ToggleRequest, x_token: str = Header(None))
             approval = True   # free drafts are always approved by the person; automatic posting is Pro
         if not approval and not request.auto_consent:
             raise HTTPException(status_code=400, detail=_CONSENT_DETAIL)
-        fields = {"approval_mode": approval}
+        fields = {"approval_mode": approval, "resumed_at": datetime.now().isoformat()}   # the unanswered count restarts
         if not approval:
             fields["auto_post_consent_at"] = datetime.now().isoformat()
         import growth_plan
