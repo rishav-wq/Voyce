@@ -33,8 +33,8 @@ def _jpeg(im) -> bytes:
     return buf.getvalue()
 
 
-def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> tuple[bytes, str, str]:
-    """(image bytes, picture_format, alt text) for the draft."""
+def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> tuple:
+    """(image bytes, picture_format, alt text, picture_kind) for the draft."""
     from PIL import Image
     import author_photos
     import autonomous
@@ -45,7 +45,7 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
         doc = db.author_photos.find_one({"company_id": company["id"], "id": photo_id}, {"_id": 0, "image": 1})
         if not doc:
             raise HTTPException(status_code=404, detail="That photo isn't in your photos any more.")
-        return _jpeg(C._portrait_crop(Image.open(io.BytesIO(base64.b64decode(doc["image"]))))), "your_photo", first
+        return _jpeg(C._portrait_crop(Image.open(io.BytesIO(base64.b64decode(doc["image"]))))), "your_photo", first, "photo"
     if mode == "upload":
         try:
             im = author_photos._decode(upload_b64)
@@ -54,20 +54,24 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
                 "too large": "That picture is too large: use one under 12 MB.",
                 "too small": "That picture is too small: use one at least 400 pixels across.",
             }.get(str(e), "That file isn't a picture we can read."))
-        return _jpeg(im), "upload", first
+        return _jpeg(im), "upload", first, ""
     # "make": drawn from the post the way the daily picture is (its job, no repeat of the last one, the weekly AI cap).
     # With the plan's AI pictures used up, the post's line on a handwritten note.
     info = auth_module.get_gen_info(pend.get("user_id", ""))
     ai_left = info.get("ai_limit", 0) == -1 or info.get("ai_used", 0) < info.get("ai_limit", 0)
-    pic = autonomous._daily_picture(text, company) if ai_left else None
+    # its post type (the draft stores the label), so the story and opinion rules apply as in the morning (15 Dec 2026)
+    key = next((k for k, v in autonomous.POST_TYPE_LABELS.items() if v == pend.get("post_type")), "")
+    pic = autonomous._daily_picture(text, company, key) if ai_left else None
     if pic:
         if pic.get("format") in autonomous._AI_DRAWN:
             auth_module.increment_ai_pics(pend.get("user_id", ""))
-        return pic["png"], pic.get("format", ""), pic.get("alt") or first
-    png = autonomous._tweet_card_for(text, company)
+        return pic["png"], pic.get("format", ""), pic.get("alt") or first, pic.get("kind", "")
+    meta: dict = {}
+    png = autonomous._tweet_card_for(text, company, meta)
     if not png:
         raise HTTPException(status_code=502, detail="Couldn't draw a picture for this post just now. Try again in a minute.")
-    return png, "note_card", first
+    # what was really drawn (the post-style card under the v2 routing, not a handwritten note)
+    return png, meta.get("format") or "note_card", first, meta.get("kind", "")
 
 
 def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> dict:
@@ -93,16 +97,18 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
     else:
         from PIL import Image
         from carousel import slide_previews
-        img, pic_fmt, alt = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
+        img, pic_fmt, alt, pic_kind = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
+        upd["picture_kind"] = pic_kind
         upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), extra_b64=[], alt_text=alt, picture_format=pic_fmt,
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))
     if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
         raise HTTPException(status_code=409, detail="This post isn't waiting for approval any more.")
     # Its log entry says which picture goes with it (4 Dec 2026: Maddiee swapped a work picture for his own photo and
-    # the log kept "work"); the picture variety and the weekly AI-picture count read it. The new picture's kind is
-    # unknown, so it's cleared rather than left describing the old one.
+    # the log kept "work"); the picture variety and the weekly AI-picture count read it, the kind too (15 Dec 2026:
+    # a redrawn compare was remembered as "editorial", so the no-repeat rule missed it).
     db.post_log.update_many({"pending_id": pend["id"]},
-                            {"$set": {"picture_format": upd.get("picture_format", ""), "picture_kind": ""}})
+                            {"$set": {"picture_format": upd.get("picture_format", ""),
+                                      "picture_kind": upd.get("picture_kind", "")}})
     return {"format": upd["format"], "slide_previews": upd.get("slide_previews", []), "post_text": text,
             "picture_format": upd.get("picture_format", "")}
 

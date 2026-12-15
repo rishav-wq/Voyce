@@ -45,6 +45,10 @@ EDITORIAL_PHOTO_CLEAN = os.getenv("EDITORIAL_PHOTO_CLEAN", "1") != "0"
 # (object_card.py, 2 Dec 2026: growth plan picture rank 5, "a quote on a real object, only when the line is a strong,
 # lived one"); it takes turns with the quote card. OBJECT_QUOTES=0 turns it off.
 OBJECT_QUOTES = os.getenv("OBJECT_QUOTES", "1") != "0"
+# Auto routing v2 (11 Dec 2026, autonomous.AUTO_ROUTE_V2): no AI sketch and no AI-photographed object quote in Auto
+# (AI pictures -14%, a photo with text on it -13%, quote cards -22%: MagicPost, 88,550 posts); both still draw when
+# asked for by name. AUTO_ROUTE=1 brings them back.
+AUTO_ROUTE_V2 = os.getenv("AUTO_ROUTE", "2").strip() != "1"
 
 # Small labels (eyebrow, site, column heads): 30 px caps at 1080 wide with 0.12 em tracking (11 Dec 2026: they were
 # 19-21 px, 6-7 px on a phone).
@@ -502,7 +506,7 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
         return "stat"
     # A real photo of them comes before the AI sketch (2 Dec 2026 growth plan: real photos 1.18-1.41x a creator's usual
     # post, AI pictures -14%): the explainer only when they have no photo, or the last posted picture was already one.
-    if (shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer"
+    if (not AUTO_ROUTE_V2 and shape == "mechanism" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2 and last != "explainer"
             and not (has_photo and last != "photo")):
         return "explainer"      # the one AI drawing kept (30 Nov 2026): a mechanism, drawn, judged at 7, else a card
     if shape in ("numbers", "trend", "share", "range", "overlap", "gap", "self_check", "options", "journey", "tradeoff"):
@@ -510,7 +514,7 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
     # claim, argument, mechanism, moment and anything else: the author, or a typographic card
     if has_photo and last != "photo":
         return "photo"
-    if shape == "claim" and OBJECT_QUOTES and last != "object":
+    if shape == "claim" and OBJECT_QUOTES and not AUTO_ROUTE_V2 and last != "object":
         return "object"         # the claim's line on a real object, the quote card next time
     # The line on the author's quote card. No poster in Auto any more (2 Dec 2026 growth plan: posters and text on a
     # colour background lost in every study, -26% to -28% in MagicPost's 88,550 posts); asked for by name it still draws.

@@ -1651,6 +1651,78 @@ _AI_DRAWN = ("concept", "explainer", "notebook", "scene")
 DAILY_AI_PICTURES = os.getenv("DAILY_AI_PICTURES", "1") != "0"
 DAILY_AI_PHOTO = os.getenv("DAILY_AI_PHOTO", "0") == "1"
 
+# Auto routing v2 (11 Dec 2026 card research; Rishav's go the same day). MagicPost's 88,550 posts, each measured
+# against the same creator's own posts: the KIND of picture moves reach more than its polish. Real proof wins (real
+# before/after +76%, a post screenshot +61%, +91% on opinion posts, a group photo +31%); text and quote cards lose
+# 22-26%, question cards 28%, AI pictures 14%; on a lived story a text card does 38% worse than no picture at all.
+# So in Auto: a story gets the author's real photo or nothing; no AI Idea picture or AI sketch (still made when asked
+# for by name, and Sam's own template is untouched); no line on a card (quote, note, object or post card): an opinion
+# gets their real photo when one fits, else goes out as text; and a drawn kind used in either of the last two drafts
+# (shown or posted) isn't drawn again. AUTO_ROUTE=1 brings back the routing before this.
+AUTO_ROUTE_V2 = os.getenv("AUTO_ROUTE", "2").strip() != "1"
+# The post-style card for opinions (OPINION_POST_CARD=1). Off: as drawn today it is a line of text on a plain page
+# (the -22% bucket), not the +61% screenshot of a real post; a "Picture" day still gets it.
+OPINION_POST_CARD = os.getenv("OPINION_POST_CARD", "0") == "1"
+_STORY_TYPES = ("personal_story", "origin_story", "behind_the_scenes", "client_result", "case_study", "lesson_learned")
+_REAL_PICTURES = ("photo", "your_photo", "work", "upload", "album", "moment", "client", "then_now", "sketch_banner")
+_LINE_KINDS = ("quote", "poster", "object", "quote_card", "statement_card", "note_card", "dark_note", "page_card",
+               "object_quote")
+ROTATE_LAST = 2
+
+
+def _kind_key(fmt: str, kind: str) -> str:
+    """One name per look: an editorial compare and a v2 compare diagram are the same picture to a reader."""
+    fmt, kind = str(fmt or ""), str(kind or "")
+    return kind if fmt in ("editorial", "diagram", "concept") and kind else fmt
+
+
+def _recent_kinds(company_id: str, n: int = ROTATE_LAST) -> list:
+    """The picture kinds of the author's last n drafts, newest first ("text" for one without a picture): posted, shown,
+    skipped, expired and held ones all count, since a person who never posts (CUSP seats approve by hand) still sees
+    each morning's picture (11 Dec 2026: Rajeev got a compare card on 6 of his last 7 drafts, 1-11 Dec, because only
+    posted pictures were remembered). A text draft moves the window on too (15 Dec 2026 audit: counting only pictured
+    drafts kept a kind blocked for good, so one compare card was followed by text every day after)."""
+    try:
+        rows = db.post_log.find({"company_id": company_id,
+                                 "status": {"$in": list(_DAILY_STATUSES) + ["held", "delivery_unknown", "publishing"]}},
+                                {"_id": 0, "picture_format": 1, "picture_kind": 1, "post_format": 1},
+                                sort=[("timestamp", -1)], limit=n)
+        return [_kind_key(r.get("picture_format"), r.get("picture_kind"))
+                or ("carousel" if r.get("post_format") == "carousel" else "text") for r in rows]
+    except Exception:
+        return []
+
+
+_OPINION_TYPES = ("hot_take", "prediction", "trend_reaction", "trend_commentary", "myth_vs_reality", "teardown",
+                  "open_question", "stat_reaction", "expert_insight", "expert_insight_p")
+
+
+def _is_question(line: str) -> bool:
+    return str(line or "").strip().rstrip("\"'”’").endswith("?")
+
+
+def _first_line_of(text: str) -> str:
+    return next((l.strip() for l in str(text or "").splitlines() if l.strip()), "")
+
+
+def _other_drawing(content: dict, company: dict, author, recent: list) -> tuple:
+    """(png, meta) for another exact drawing of the same post, one the last drafts didn't use, or (None, {})."""
+    import io
+    import editorial
+    for layout in ("list", "compare", "stat"):
+        if layout in recent:
+            continue
+        try:
+            img, got = editorial.render(content, company, author=author, layout=layout)
+        except Exception:
+            continue
+        if img is not None and got == layout:   # render falls back to a quote card when the post has no words for it
+            buf = io.BytesIO()
+            img.save(buf, format="PNG")
+            return buf.getvalue(), {"format": "editorial", "kind": layout, "theme": "",
+                                    "band": {"list": "paper", "compare": "paper", "stat": "dark"}[layout]}
+    return None, {}
+
 
 def _ai_pictures_this_week(company_id: str) -> int:
     """AI-drawn daily pictures in the last 7 days, from the run log (every run writes it; a profile that posts straight
@@ -1718,8 +1790,9 @@ def _notes_this_month(company_id: str) -> int:
                                         "status": {"$ne": "failed"}, "picture_format": "note_card"})
 
 
-def _daily_picture(post_text: str, company: dict) -> dict | None:
-    """{png, format, kind, alt} for today's post, or None: the post goes out as text (fail-open, never blocks a post)."""
+def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict | None:
+    """{png, format, kind, alt} for today's post, or None: the post goes out as text (fail-open, never blocks a post).
+    post_type: the day's type key (personal_story, hot_take...); a story type gets a real photo or nothing."""
     try:
         import carousel as C
         import author_photos
@@ -1805,6 +1878,8 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
         subject = {**company, "last_picture_format": last_fmt or company.get("last_picture_format", ""),
                    "last_picture_kind": last_kind if last_fmt else company.get("last_picture_kind", ""),
                    "recent_bands": _recent_bands(company.get("id", ""))}
+        if AUTO_ROUTE_V2 and post_type in _STORY_TYPES and not has_photos:
+            return None   # a story with no photo of them goes out as text: no planner call for it (15 Dec 2026 audit)
         content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos)
         if content.get("post_shape") == "journey":   # how they got here: then and now, when the library has both
             try:
@@ -1820,13 +1895,41 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
                             "alt": f"Then{f' ({year})' if year else ''} and now"}
             except Exception as e:
                 logger.warning(f"[Autonomous] then/now skipped: {e}")
-        story_only = content.get("post_shape") == "moment" and not has_photos
+        story = content.get("post_shape") == "moment" or (AUTO_ROUTE_V2 and post_type in _STORY_TYPES)
+        story_only = story and not has_photos
+        if AUTO_ROUTE_V2 and story:
+            if not has_photos:
+                return None   # a story with no photo of them goes out as text
+            # their photo, clean and full frame, or nothing: never a card or a drawing on a lived story
+            content.update(format="your_photo", _post_text=post_text)
+            meta: dict = {}
+            png = C.render_ai_image_png(content, company, author=li.author_for_profile(company, company.get("user_id", "")),
+                                        meta=meta)
+            if not png or meta.get("format") != "your_photo":
+                return None
+            first = next((l.strip() for l in post_text.splitlines() if l.strip()), "")
+            return {"line": "", "png": png, "format": "your_photo", "kind": "photo", "band": "photo",
+                    "alt": (meta.get("alt") or first or "photo")[:200]}
         if story_only:
             if not (DAILY_AI_PICTURES and DAILY_AI_PHOTO
                     and _ai_pictures_this_week(company.get("id", "")) < DAILY_AI_PER_WEEK):
                 return None   # a story: the author's real photo or nothing; a card adds nothing to a moment
             content["format"] = "scene"   # an AI photo of the story's moment, made from the post, or nothing
         fmt = content.get("format")
+        if AUTO_ROUTE_V2 and fmt in ("concept", "scene", "explainer", "notebook"):
+            # No AI picture in Auto (Idea picture, sketch or notebook): the same point drawn exactly on the editorial
+            # cards, a compare for two columns and a list for 3+ steps. The chooser reads the post's shape, so the
+            # shape is set to match (15 Dec 2026 audit: the plan was rewritten as a diagram the chooser never read,
+            # and a how-it-works post with two ready columns went out as text). Else a line card at most, which the
+            # rule below turns into text.
+            items = content.get("dg_items") or content.get("nb_items") or []
+            if len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2:
+                content.update(format="note_card", post_shape="contrast")
+            elif len(items) >= 3:
+                content.update(format="note_card", post_shape="list", dg_items=items[:6])
+            else:
+                content["format"] = "note_card"
+            fmt = content["format"]
         if fmt == "note_card" and _notes_this_month(company.get("id", "")) >= HANDWRITTEN_PER_MONTH:
             # the handwritten note is a rare signal in top creators' feeds (a median 3% of their pictures): at most
             # twice a month, then the dark typed note (22 Nov 2026 variety research)
@@ -1863,7 +1966,31 @@ def _daily_picture(post_text: str, company: dict) -> dict | None:
             png = C.render_ai_image_png(content, company, author=author, meta=meta)
         if not png:
             return None
-        if TEXT_ONLY_WHEN_WEAK and _weak_picture(meta, content):
+        if AUTO_ROUTE_V2:
+            got = _kind_key(meta.get("format"), meta.get("kind"))
+            if got not in _REAL_PICTURES:
+                recent = _recent_kinds(company.get("id", ""))
+                if got in _LINE_KINDS or got == "tweet_card":
+                    # a line on a card: only on an opinion, as the post-style card, never a question, never twice running
+                    opinion = ((content.get("post_shape") or "").lower() in ("claim", "argument")
+                               or post_type in _OPINION_TYPES)
+                    words = (content.get("tweet_text") or content.get("card_headline") or content.get("key_line") or "")
+                    if (not OPINION_POST_CARD or not opinion or _is_question(_first_line_of(words))
+                            or "tweet_card" in recent):
+                        logger.info(f"[Autonomous] {company.get('id')}: no card for this post ({got}); it goes out as text")
+                        return None
+                    if got != "tweet_card":
+                        meta = {}
+                        png = C.render_ai_image_png({**content, "format": "tweet_card", "forced": True}, company,
+                                                    author=author, meta=meta)
+                        if not png or meta.get("format") != "tweet_card":
+                            return None
+                elif got in recent:
+                    png, meta = _other_drawing(content, company, author, recent)
+                    if not png:
+                        logger.info(f"[Autonomous] {company.get('id')}: {got} again and nothing else to draw; text")
+                        return None
+        elif TEXT_ONLY_WHEN_WEAK and _weak_picture(meta, content):
             logger.info(f"[Autonomous] {company.get('id')}: only a text card for a {content.get('post_shape') or 'shapeless'} "
                         "post; it goes out as text")
             return None
@@ -1891,6 +2018,15 @@ def _tweet_card_for(post_text: str, company: dict, meta: dict | None = None):
             return None
         # The account it posts as: its LinkedIn name and photo, else the profile name
         author = li.author_for_profile(company, company.get("user_id", ""))
+        if AUTO_ROUTE_V2:
+            # the post-style card, never a quote card (11 Dec 2026 routing; see AUTO_ROUTE_V2), and never a question
+            # on it (question cards -28%): the post's first statement instead (15 Dec 2026 audit)
+            if _is_question(hook):
+                hook = next((l.strip() for l in post_text.splitlines()
+                             if 10 <= len(l.strip()) <= 180 and not _is_question(l)), hook)
+            m = {} if meta is None else meta
+            return C.render_ai_image_png({"format": "tweet_card", "card_headline": hook, "post_shape": "claim",
+                                          "forced": True}, company, author=author, meta=m)
         if C.CARD_FAMILY_EDITORIAL or (C.NOTE_CARD and len(hook.split()) <= 30):
             # editorial: the line on the author's quote card, or on their photo (30 Nov 2026)
             m = {} if meta is None else meta
@@ -2449,7 +2585,7 @@ def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
             label = POST_TYPE_LABELS.get(car_type, label)   # a carousel of a set type shows that type
         elif planned in POST_TYPE_LABELS:
             label = POST_TYPE_LABELS[planned]   # an explicit type is never a carousel
-            fmt = "card" if planned in TWEET_CARD_TYPES else "text"
+            fmt = "card" if planned in TWEET_CARD_TYPES and not AUTO_ROUTE_V2 else "text"
         else:
             slot_fmt = week_slot(company, d).get("format")
             if slot_fmt in ("carousel", "text", "picture"):   # the author's own week
@@ -2459,7 +2595,8 @@ def get_week_forecast(company: dict, days: int = 7) -> list[dict]:
             else:
                 car = d.weekday() in carousel_days(company, mode)
             fmt = "carousel" if car else ("picture" if slot_fmt == "picture" else "text" if slot_fmt == "text"
-                                          else ("card" if key_of.get(label) in TWEET_CARD_TYPES else "text"))
+                                          else ("card" if key_of.get(label) in TWEET_CARD_TYPES and not AUTO_ROUTE_V2
+                                                else "text"))
         if not (i == 0 and ran_today):
             last_car = fmt == "carousel"
         out.append({"date": d.isoformat(), "post_type": label, "format": fmt, "planned": planned})
@@ -2793,11 +2930,14 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             # A "Text" day in the author's week goes out without one; a "Picture" day always gets one (the hook
             # card when the post's picture can't be drawn, e.g. a story with no photo of them)
             want_pic = slot_fmt != "text"
-            pic = (_daily_picture(post_text, subject) if want_pic and (DAILY_PICTURES or slot_fmt == "picture")
+            pic = (_daily_picture(post_text, subject, post_type) if want_pic and (DAILY_PICTURES or slot_fmt == "picture")
                    and (report.get("passed", False) or report.get("unavailable")) else None)
             hook_meta: dict = {}
+            # v2 routing: no picture is a decision (a story with no photo, a question, a repeat), so the hook card
+            # only fills a "Picture" day
             card_png = pic["png"] if pic else (_tweet_card_for(post_text, subject, hook_meta)
-                                               if want_pic and (post_type in TWEET_CARD_TYPES or slot_fmt == "picture") else None)
+                                               if want_pic and ((post_type in TWEET_CARD_TYPES and not AUTO_ROUTE_V2)
+                                                                or slot_fmt == "picture") else None)
             if card_png:
                 # The text keeps its hook. On LinkedIn the text sits above the picture and its first lines
                 # are all anyone sees before "...see more"; with the hook moved onto the card, 8 of 13 such
@@ -2809,7 +2949,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                            "alt_text": (pic["alt"] if pic else (lines[first_idx].strip()[:120] if lines else "post card")),
                            "title": company["name"],
                            # what was drawn: the weekly AI-picture count and the no-repeat rule read it
-                           "picture_format": (pic["format"] if pic else
+                           "picture_format": (pic["format"] if pic else (hook_meta.get("format") or "tweet_card") if AUTO_ROUTE_V2 else
                                               "note_card" if __import__("carousel").NOTE_CARD else "tweet_card")}
                 card_kind = (pic or {}).get("kind") if (pic or {}).get("line") else hook_meta.get("kind", "")
                 if card_kind in ("quote", "object", "client"):   # words the review page can edit and redraw
