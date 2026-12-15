@@ -52,6 +52,8 @@ def parse(raw, layout):
 
 
 def render(raw, layout, source="", company=None, wide=False):
+    if len(raw or "") > 5000:   # 15 Dec 2026 audit: an uncapped paste could stall the server
+        raise ValueError("Paste up to 5,000 characters: just the rows you want drawn.")
     import carousel as c
     from designs import _contrast
     title, counts, series, metrics = parse(raw, layout)

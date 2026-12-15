@@ -2229,6 +2229,11 @@ round or estimate a number: every value is copied exactly as the author wrote it
 screenshot."""
 
 
+# The most "Your numbers" may hold (15 Dec 2026 audit: an uncapped 260 KB paste took 48 s in the number check and
+# blocked the server for everyone; the model only ever reads the first 3,000 characters anyway)
+CHART_DATA_MAX = 5000
+
+
 def chart_from_data(data_text: str, image: bytes | None, post_text: str, company: dict | None = None,
                     source: str = "", layout: str = "auto") -> dict:
     """A diagram content dict (format "diagram", kind line|chart|share|stat) charting the author's own numbers, or
@@ -2237,6 +2242,9 @@ def chart_from_data(data_text: str, image: bytes | None, post_text: str, company
     from data_visuals import KINDS, validate
     if layout != "auto" and layout not in KINDS:
         return {"error": "Choose a supported visual."}
+    if len(data_text or "") > CHART_DATA_MAX:
+        return {"error": f"That's more than one chart can show. Paste up to {CHART_DATA_MAX:,} characters: "
+                         "just the rows you want drawn."}
     from llm import look_json
     shot = " and the screenshot" if image else ""
     brief = f"""THE POST THE CHART GOES WITH (for the title only; its numbers are not data):
@@ -2521,8 +2529,10 @@ def _chart_series(rows, text, limit):
         if text is not None:  # Stored slides may be redrawn without the original source.
             name = re.escape(label)
             sep = r"\s*(?::|=|at|was|were|of|\u2014|\u2013)?\s*"
+            # the label sits right before or after the number: look 160 characters back, not at the whole text
+            # before it (that made the check quadratic in the paste's size)
             if not any(_measurement(hit) == (amount, unit) and (
-                    re.search(r"(?<!\w)" + name + sep + "$", text[:hit.start()], re.I)
+                    re.search(r"(?<!\w)" + name + sep + "$", text[max(0, hit.start() - 160):hit.start()], re.I)
                     or re.match(sep + name + r"(?!\w)", text[hit.end():], re.I))
                     for hit in _MEASURE.finditer(text)):
                 return []
