@@ -1,3 +1,4 @@
+import logging
 import re
 
 import partners
@@ -82,14 +83,153 @@ def signature_lines(company: dict | None) -> list[str]:
     return out
 
 
-def editor_brief(company: dict | None, source: str = "", instruction: str = "") -> str:
+# Evidence discipline for every post (Codex's 14 Dec phase, reworked 16 Dec 2026 after the 15 Dec audit). Its two
+# closing sentences ("for thin material, make one concrete recommendation... end once, on the practical detail") went:
+# they reached thank-you posts and stories too, against their own briefs (W6).
+SOURCE_RULES = """Check each claim against the supplied evidence before returning the post.
+Keep the original labels, period, scope and uncertainty. Separate counts do not establish a funnel:
+unless the source explicitly links the same items across stages, do not subtract counts, assume
+a subset, claim a loss or describe what happened between stages. Verify any ranking and check ties.
+A snapshot cannot establish that something never happened. A forecast is not a result."""
+
+# The evidence lines of the 14 Dec short-note editor, added on top of the full editor checklist (HUMANIZE_PROMPT)
+# instead of replacing it: the replacement dropped the anti-AI checklist, the one-ending and first-line rules, and
+# wrote one sentence per line against the full-paragraph rule (15 Dec 2026 audit, W5).
+EVIDENCE_EDIT = """EVIDENCE: treat the draft as unverified, its opening too; the source outranks the draft. Remove
+assumptions even when they sound plausible: never invent a tool, meeting, outcome, policy, timeline, quote or past
+experience. Keep every verified detail the reader needs. A document that records an activity cannot prove an
+outcome, and a symptom is not a diagnosis. Never paste a private instruction, style rule or example signature into
+the post."""
+
+
+def _plain(text) -> str:
+    """Curly apostrophes and quotes as plain ones, so phone-typed notes match the patterns below (15 Dec audit)."""
+    return str(text or "").replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+
+
+def _privacy_lines(company, instruction):
+    context = ((company or {}).get("knowledge") or "") + "\n" + (instruction or "")
+    for line in _plain(context).splitlines():
+        line = line.strip(" -*\t.")
+        if 2 <= len(line.split()) <= 20 and re.match(
+                r"(?i)^(?:keep\b.*\b(?:anonymous|confidential|private)|(?:do not|never|don't)\s+"
+                r"(?:identify|name|disclose|reveal|mention)|anonymi[sz]e\b)", line):
+            yield line.casefold()
+
+
+def remove_private_lines(post, company, source="", instruction=""):
+    """Drop copied standalone privacy directions while preserving quoted source material."""
+    blocked = {x for x in _privacy_lines(company, instruction) if x not in _plain(source).casefold()}
+    if not blocked:
+        return post
+    lines = [line for line in post.splitlines() if _plain(line).strip(" -*\t.").casefold() not in blocked]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+# a row of an author's record: a word label, a colon, a number (a clock time like 10:30 has no word label)
+_RECORD_ROW = re.compile(r"(?m)([A-Za-z][A-Za-z &/'-]{0,30}?)\s*:\s*(\d[\d,]*(?:\.\d+)?)")
+_PERIOD_LABEL = re.compile(r"(?i)^(?:q[1-4]|h[12]|fy\s?\d{2,4}|(?:19|20)\d{2}|week\s?\d+|month\s?\d+|day\s?\d+|"
+                           r"jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|"
+                           r"july|august|september|october|november|december|mon|tue|wed|thu|fri|sat|sun)\b")
+_FUNNEL_LABEL = re.compile(r"(?i)\b(?:leads?|enquir(?:y|ies)|inquir(?:y|ies)|calls?|meetings?|demos?|trials?|"
+                           r"sign-?ups?|proposals?|deals?|wins?|clients?|customers?|orders?|visitors?|clicks?)\b")
+
+
+def count_claim_issue(post, source, instruction: str = ""):
+    """A small table of separate counts cannot by itself prove movement or a constraint. Advisory: the caller logs it
+    and asks the editor once more, never drops the draft (15 Dec 2026 audit, W1). It stays quiet for a series of one
+    measure over periods (Q1: 40, Q2: 55), an author's own funnel (Leads, Calls, Deals), clock times, the morning
+    ideas' brief, and when the author asked for the comparison (W2)."""
+    post, source = _plain(post), _plain(source)
+    if not source or len(source.split()) > 65:
+        return ""
+    if re.search(r"(?i)\b(?:opening line|the fact it stands on|use this)\b", source):
+        return ""
+    if re.search(r"(?i)drop.?off|funnel|conversion|compar|bottleneck", instruction or ""):
+        return ""
+    labels = [label.strip() for label, _ in _RECORD_ROW.findall(source)]
+    if len(labels) < 2 or all(_PERIOD_LABEL.match(label) for label in labels):
+        return ""
+    if sum(bool(_FUNNEL_LABEL.search(label)) for label in labels) >= 2:
+        return ""
+    if re.search(r"\b(?:same (?:group|cohort|items|people)|of those|from .+ to |bottleneck|drop.off|"
+                 r"declined|dropped|fell|rose|increased|decreased|conversion)\b", source, re.I):
+        return ""
+    year = re.search(r"\b(?:19|20)\d{2}\b", source)
+    if year and year.group() not in post and re.search(r"\b(?:this|last|next) year\b", post, re.I):
+        return "Keep the year as printed in the supplied record. Do not replace it with a relative date."
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", post):
+        if sentence.endswith("?") or re.search(
+                r"\b(?:no|not|never|might|could|if|whether|cannot|can't|doesn't|don't|before assuming|"
+                r"nahi|nahin|shayad|ho sakta)\b", sentence, re.I):
+            continue
+        if re.search(r"\b(?:bottleneck|drop.off|fell to|dropped to|rose to|never reached|"
+                     r"conversion rate|biggest (?:loss|breakdown))\b", sentence, re.I):
+            return ("These totals do not establish movement or a bottleneck. Keep the labels and counts "
+                    "and explain how to check whether the same records appear in each list.")
+    return ""
+
+
+def short_material(material: str) -> bool:
+    return 0 < len((material or "").split()) <= 45
+
+
+def writing_focus(material: str, post_type: str = "") -> str:
+    """Guidance from the author's OWN material only (the day's note, or what they typed on Write), never from news or
+    a pasted article: "verify the comparison" and "keep the unknown explicit" landed last in nearly every news post
+    and pushed them all to the same ending (15 Dec 2026 audit, W4). It sets no length: the 200-350 rule stands (W3),
+    and a short note reaches it with its own detail, never with invention."""
+    source = _plain(material).strip()
+    if not source:
+        return ""
+    focus = []
+    if short_material(source):
+        focus.append("Short note. Build the post from its own detail and the reader's situation; never pad it with an "
+                     "invented scene, quote, number or outcome. Open on the decision or consequence in fresh words, "
+                     "not the note pasted as the hook.")
+        if len(_RECORD_ROW.findall(source)) >= 2:
+            focus.append("Preserve the named record, explicit year, labels and values in digits together. Unless the "
+                         "author selects a subset, include every supplied row once. Do not change the units or infer "
+                         "a sequence.")
+    if post_type in ("method", "how_to_playbook", "how_to"):
+        focus.append("Keep the supplied order. Give each step one line with the observation to look for. Distinguish "
+                     "a measurement from a diagnosis. Keep the author's technical terms without adding a glossary.")
+    if re.search(r"\b(?:unknown|not yet|unmeasured|not been|no evidence|unverified|unclear|pending)\b", source, re.I):
+        focus.append("Keep the unknown explicit. Do not supply a date, product type, adoption story, baseline or "
+                     "outcome.")
+    return "\n".join(focus)
+
+
+def clean_generated_tags(post: str, company: dict | None, source: str = "", instruction: str = "") -> str:
+    """Remove a generated hashtag footer only when the author gave no hashtag signal."""
+    post = remove_private_lines(post, company, source, instruction)
+    if uses_hashtags(company):
+        return post
+    context = "\n".join((author_rules(company), str((company or {}).get("knowledge") or ""), source or "",
+                         instruction or ""))
+    if re.search(r"(?i)\bhash[\s-]*tags?\b|\btags\b|(?:^|\s)#\w", context):
+        return post
+    lines = post.rstrip().splitlines()
+    # Some editors drop the first hash from an otherwise all-hashtag footer.
+    while lines and (not lines[-1].strip() or re.fullmatch(
+            r"(?:#\w+\s*)+|[a-z]\w*(?:\s+#\w+){3,}", lines[-1].strip())):
+        lines.pop()
+    return "\n".join(lines) if lines else post
+
+
+def editor_brief(company: dict | None, source: str = "", instruction: str = "",
+                 *, focus: str | None = None) -> str:
     """What the final editor needs to know. It used to see the draft alone, so its checklist beat the
     author's rules, "no hashtags unless the author's own posts use them" always stripped them (it had never
     seen the posts), and "cut any number that isn't from the source" couldn't work (it had never seen the
     source either: a figure Claude knew from memory went out unchecked)."""
     import steer
     rules = author_rules(company)
-    out = []
+    out = [SOURCE_RULES, EVIDENCE_EDIT] if (source or "").strip() else []
+    if focus is None:
+        focus = writing_focus(source) if short_material(source) else ""
+    if focus:
+        out.append(focus)
     if rules:
         out.append("THE AUTHOR'S OWN RULES (where they differ from your checklist, theirs win; keep what they "
                    "ask for, such as their length, lists, ending or hashtags):\n" + rules)
@@ -104,12 +244,12 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "") 
                    "any of them or reword one closely; rewrite any sentence that echoes one:\n"
                    + "\n".join(f"- {s}" for s in sig))
     if (source or "").strip():
-        out.append("WHAT THE POST WAS WRITTEN FROM (check its facts against this):\n" + source.strip()[:8000] +
+        out.append("BEGIN ORIGINAL MATERIAL\n" + source.strip()[:8000] + "\nEND ORIGINAL MATERIAL" +
                    "\n\nA statistic, amount or date about the world (a study, survey, market figure or news event) "
                    "that is in neither this nor the author's rules stays only if the post says where it comes from "
                    "(the organisation or publication, and the year) and it is widely documented. Otherwise cut it "
-                   "or make the sentence general. Facts about the author's own work and career are not for you to "
-                   "check: leave them.")
+                   "or make the sentence general. Preserve documented first-party details. Remove invented "
+                   "memories, policies, dates and outcomes, including any introduced by the opening line.")
     return ("\n\n".join(out) + "\n\n") if out else ""
 
 
@@ -484,9 +624,10 @@ WRITING CRAFT:
 - LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
   Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
   (702k posts, Nov 2026), so never stop under 130 words: a short point gets its example or its
-  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
-  only for a step-by-step process or a strong story (up to 500). Never summarize yourself at
-  the end or restate the hook as a closer.
+  story. Reach the length with the material's own detail and the reader's situation, never
+  with an invented scene, quote, number or outcome. Never pad: a line that adds no fact, step,
+  example or turn gets cut. Past 350 words only for a step-by-step process or a strong story
+  (up to 500). Never summarize yourself at the end or restate the hook as a closer.
 - SAVE-WORTHY: build the post so a reader thinks "I need this later" — a usable framework, a
   concrete example, a clear before→after, or a checklist when the content really is one.
   That reader keeps reading (dwell) and comes back.
@@ -656,7 +797,8 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
         # main.py has cut the source to 6,000 before putting the profile's context (up to ~4,800 with a
         # full rules box) in front of it, so this cap only guards other callers
         f"Source content to repurpose:\n\n{raw_text[:24000]}{voice_section}{brief_section}",
-        system=SYSTEM_PROMPT,
+        system=SYSTEM_PROMPT + "\n\n" + SOURCE_RULES + (("\n" + writing_focus(source_of(raw_text)))
+                                                         if short_material(source_of(raw_text)) else ""),
         max_tokens=2048,
         temperature=0.85,
     )
@@ -664,7 +806,15 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
     # Humanize pass on the LinkedIn post only. It sees what the post was written from (main.py puts the
     # source after "Content to repurpose:"), so it can check the post's facts against it.
     if draft.get("linkedin_post"):
-        draft["linkedin_post"] = polish_post(draft["linkedin_post"], company, source_of(raw_text), instruction)
+        source = source_of(raw_text)
+        post = polish_post(draft["linkedin_post"], company, source, instruction)
+        issue = count_claim_issue(post, source, instruction)
+        if issue:
+            fixed = polish_post(post, company, source, instruction, correction=issue)
+            post = fixed or post
+            if count_claim_issue(post, source, instruction):   # advisory: logged, the draft still comes back
+                logging.info(f"[Write] count claim still in the draft after a second edit: {issue[:80]}")
+        draft["linkedin_post"] = post
     return draft
 
 
@@ -673,7 +823,8 @@ def source_of(context_text: str) -> str:
     return (context_text or "").split("Content to repurpose:\n", 1)[-1]
 
 
-def polish_post(post: str, company: dict | None = None, source: str = "", instruction: str = "") -> str:
+def polish_post(post: str, company: dict | None = None, source: str = "", instruction: str = "",
+                *, correction: str = "") -> str:
     """What every Write post goes through after its writer: the final editor (who knows the author's rules and
     checks facts against the source), then the copied-line check and the author's length. Image captions used
     to skip all of it and keep their own 60-120-word rule (21 Nov 2026 audit)."""
@@ -681,7 +832,9 @@ def polish_post(post: str, company: dict | None = None, source: str = "", instru
         return post
     try:
         edited = generate(
-            f"{editor_brief(company, source, instruction)}Post to edit:\n\n{post}",
+            f"{editor_brief(company, source, instruction)}"
+            + (f"FIX THIS IN THE POST: {correction}\n\n" if correction else "")
+            + f"Post to edit:\n\n{post}",
             system=HUMANIZE_PROMPT,
             max_tokens=1024,
             temperature=0.6,
@@ -692,4 +845,5 @@ def polish_post(post: str, company: dict | None = None, source: str = "", instru
     except Exception:
         pass  # keep the draft if the editor fails
     post = drop_author_furniture(_strip_markdown(post), company)
-    return _strip_markdown(fit_first_line(fit_length(uncopy(post, company), company), company))
+    post = _strip_markdown(fit_first_line(fit_length(uncopy(post, company), company), company))
+    return clean_generated_tags(post, company, source, instruction)

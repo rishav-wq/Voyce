@@ -5,7 +5,9 @@ from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
 
 from llm import generate as llm_generate
-from generator import (FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown, drop_author_furniture, author_rules, editor_brief,
+from generator import (count_claim_issue, writing_focus, SOURCE_RULES, _plain,
+                       clean_generated_tags, FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown,
+                       drop_author_furniture, author_rules, editor_brief,
                        RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length, fit_first_line)
 from llm import CLAUDE_EDIT_MODEL, CLAUDE_EDIT_EFFORT
 import analytics
@@ -420,8 +422,9 @@ QUALITY RULES (non-negotiable):
   Most sentences under 12 words. If a sentence needs a second read, rewrite it.
 - LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
   Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
-  (702k posts, Nov 2026), so never stop under 130 words: a short point gets its example or its
-  story. Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
+  (702k posts, Nov 2026), so never stop under 130 words. Reach the length with the material's own
+  detail and the reader's situation, never with an invented scene, quote, number or outcome.
+  Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
   only for a step-by-step process or a strong story (up to 500). Never summarize yourself at
   the end or restate the hook as a closer. Never end on a generic question ("What do you think?", "Agree?",
   "Thoughts?": it cost 7% of total engagement across 134,522 posts); end on the line that hands the point to
@@ -1605,14 +1608,21 @@ def get_post_type_info(company: dict) -> dict:
     }
 
 
-def _revise_post(draft: str, industry: str, company: dict | None = None, source: str = "") -> str:
+# For company pages only (Codex's 14 Dec phase, kept after the 15 Dec 2026 audit).
+COMPANY_EVIDENCE = """A single reported event cannot establish an ongoing company policy,
+habit or process. Do not attribute one to the organisation unless the author documented it.
+A recommendation for what to measure next is fine. Keep it separate from what the team does."""
+
+
+def _revise_post(draft: str, industry: str, company: dict | None = None, source: str = "",
+                 *, focus: str | None = None) -> str:
     """Humanizer pass: strip AI tells, vary rhythm, keep voice and facts. It sees the author's own rules and
     the news the post was written from (generator.editor_brief), so its checklist no longer undoes the rules
     and it can check figures. Same model as the Write page's editor (Sonnet, low effort: better and cheaper
     than Opus there, 2 Nov 2026 test). Then sentences copied from the author's past posts are rewritten."""
     try:
         revised = llm_generate(
-            f"{editor_brief(company, source)}Industry: {industry}\n\nPost to edit:\n\n{draft}",
+            f"{editor_brief(company, source, focus=focus)}Industry: {industry}\n\nPost to edit:\n\n{draft}",
             system=HUMANIZE_PROMPT,
             max_tokens=1024,
             temperature=0.6,
@@ -1622,7 +1632,8 @@ def _revise_post(draft: str, industry: str, company: dict | None = None, source:
     except Exception:
         post = draft  # fall back to original if revision fails
     fixed = fit_first_line(fit_length(uncopy(post, company), company), company)
-    return _format_linkedin_post(fixed) if fixed != post else post
+    result = _format_linkedin_post(fixed) if fixed != post else post
+    return clean_generated_tags(result, company, source)
 
 
 # Claim-shaped post types automatically ship with a card of their hook line (deterministic
@@ -2202,7 +2213,15 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     prompt += _avoid_block(openings)
     prompt += _variety_block(company)
     prompt += _recent_ideas_block(company)
-    prompt += _today_block(company)
+    # The author's own note only: focus built from news pushed every news post to the same "verify the comparison"
+    # ending (15 Dec 2026 audit, W4).
+    material = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS] if note else ""
+    # not on the monthly thank-you: "the reader's situation" pulled an advice line onto its end, against THANKS_BRIEF
+    # (16 Dec 2026 pilot)
+    focus = "" if company.get("_thanks") else writing_focus(material, post_type)
+    prompt += _today_block(company) + "\n\n" + SOURCE_RULES + ("\n" + focus if focus else "")
+    if not is_personal:
+        prompt += "\n" + COMPANY_EVIDENCE
 
     draft = _format_linkedin_post(
         llm_generate(prompt, max_tokens=1024, temperature=0.85)
@@ -2223,15 +2242,17 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     # Keep it separate from external evidence for the reviewer's history checks.
     editor_source = facts
     if note:
-        editor_source = notes_mod.prompt_block(note).strip()
+        editor_source = "The author's note (their own words, real):\n" + material
         if facts:
-            editor_source += "\n\nExternal context:\n" + facts
-    post = _revise_post(draft, industry, company, editor_source)
+            editor_source += "\n\nExternal context (not the author's experience):\n" + facts
+    if not is_personal:
+        focus = (focus + "\n" + COMPANY_EVIDENCE).strip()
+    post = _revise_post(draft, industry, company, editor_source, focus=focus)
 
     # VALUE GATE: unattended posts must earn their place in someone's feed. One brutal
     # reader-judge scores the post; a fail triggers exactly one feedback-fed rewrite.
     author = _author_record(company, note)
-    day_text = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS] if note else None
+    day_text = material if note else None
     verdict = _value_gate(post, industry, facts, author_context=author, day_note=day_text)
     chosen, chosen_v = post, verdict
     if not verdict.get("passes") and not verdict.get("unavailable"):
@@ -2244,7 +2265,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
             "not in TODAY'S MATERIAL and tell that one story fully instead."
         )
         post2 = _revise_post(_format_linkedin_post(
-            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, editor_source)
+            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, editor_source, focus=focus)
         v2 = _value_gate(post2, industry, facts, author_context=author, day_note=day_text)
         if v2.get("passes") or v2.get("score", 0) >= verdict.get("score", 0):
             chosen, chosen_v = post2, v2
@@ -2354,6 +2375,31 @@ def _author_record(company: dict, day_note: dict | None = None) -> str:
     return "\n".join(parts)
 
 
+_RELEASE_TIME = re.compile(r"\b(today|yesterday|this morning|last night|this week|last week)\b", re.I)
+_RELEASE_ACTION = re.compile(r"\b(?:shipped|launched|released|deployed|rolled out|went live|go live|"
+                             r"pushed live|published|unveiled)\b", re.I)
+# Hinglish markers (aaj = today, kal = yesterday/tomorrow): such a note dates things its own way, so the English check
+# stays out of it
+_HINDI_TIME = re.compile(r"\b(?:aaj|kal|parso|abhi|hafte|mahine|kiya|kiye|humne|maine)\b", re.I)
+
+
+def _unsupported_release_time(post: str, evidence: str) -> str:
+    """A release the post dates ("we launched it yesterday") that the author's note never dates. The note's timing
+    words count from anywhere in it, so "Shipped the new flow yesterday" (no subject), "We’ve launched" (curly
+    apostrophe) and "Rolled it out. Took all of last week." all stand. A Hinglish note is skipped (15 Dec 2026 audit,
+    W7)."""
+    post, evidence = _plain(post), _plain(evidence)
+    if not evidence.strip() or _HINDI_TIME.search(evidence):
+        return ""
+    known = {m.group().casefold() for m in _RELEASE_TIME.finditer(evidence)}
+    for clause in re.split(r"[.!?;\n]", post):
+        if _RELEASE_ACTION.search(clause):
+            for match in _RELEASE_TIME.finditer(clause):
+                if match.group().casefold() not in known:
+                    return match.group().casefold()
+    return ""
+
+
 def _value_gate(post: str, industry: str, news_context: str = "",
                 author_context: str | None = None, day_note: str | None = None) -> dict:
     """Score a finished post as a busy reader would AND catch unverifiable stats before they
@@ -2365,6 +2411,16 @@ def _value_gate(post: str, industry: str, news_context: str = "",
     material, wrong post (Thahseen, 26 Nov 2026: three experiences in one post, "for the
     audience it would be not understandable"). Unavailable checks hold the draft for review."""
     from llm import generate_json
+    if not post.strip():
+        return {"score": 1, "passes": False, "reason": "Write a post using only the supplied facts."}
+    if day_note:
+        issue = count_claim_issue(post, day_note)
+        if issue:
+            return {"score": 1, "passes": False, "reason": issue}
+        unsupported = _unsupported_release_time(post, day_note)
+        if unsupported:
+            return {"score": 1, "passes": False,
+                    "reason": f"The author's note does not date the release to '{unsupported}'. Remove that timing."}
     history_axis, history_rule = "", ""
     story_axis, story_rule = "", ""
     if day_note and day_note.strip():
@@ -2400,15 +2456,22 @@ who also fact-checks reflexively.
 POST:
 {post}
 
-SOURCE NEWS the post was allowed to draw from (the ONLY place checkable facts may come from):
+SOURCE NEWS for external claims. Author material and the selected note can support first-party claims:
 {news_context or "(none provided)"}
 {history_axis}{story_axis}
+{SOURCE_RULES}
+{COMPANY_EVIDENCE}
+Fail unsupported deductions even when all raw numbers appear in the source. Invented operating
+practices and promises are factual claims even in the present tense. A recommendation framed as
+a possible next step is different from a claim about what a company routinely does.
 Judge on {"FOUR" if story_rule else ("THREE" if history_rule else "TWO")} axes:
 1. VALUE — does it teach, reveal, or argue something specific a busy pro is glad they read?
-   Generic filler, vague motivation, or obvious advice = fail.
+   Generic filler, vague motivation, or obvious advice = fail. For a short note, reward one usable
+   action. Flag an unsupported diagnosis, a prescription unrelated to the evidence, or an invented
+   setting (such as calling an unspecified change a software release).
 2. FACTUAL SAFETY — does it state any specific checkable fact (a named company's financials,
    a precise percentage like "92%", a funding number, a product version, a study) that is NOT
-   present in the source news above? If yes, that is an automatic FAIL — those are fabrications
+   supported by the relevant source above? If yes, that is an automatic FAIL — those are fabrications
    on the author's real profile. A fact from the news stated MORE strongly than the news
    states it (dropping "up to", "expected" or "will", turning a plan into a done deal) is a
    fabrication too.{history_rule}{story_rule}
