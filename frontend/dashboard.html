@@ -2076,8 +2076,8 @@
         headers: {"Content-Type": "application/json", "x-token": getToken()},
         body: JSON.stringify({ post_type: chosenType }) });
       const data = await res.json();
-      if (res.status === 409 && String(data.detail || "").startsWith("WAITING:")) {
-        toast(data.detail.slice("WAITING:".length), "warn");
+      if (res.status === 409 && /^(WAITING|UNCONFIRMED):/.test(String(data.detail || ""))) {
+        toast(data.detail.replace(/^(WAITING|UNCONFIRMED):/, ""), "warn");
         showView("today");
         return;
       }
@@ -3811,7 +3811,7 @@
         if (res.ok) items = await res.json();
       } catch (e) { /* leave hidden */ }
       // Profiles with a draft waiting: a fresh answer can rewrite it now ("use it today", 22 Nov 2026)
-      window._draftWaiting = new Set((Array.isArray(items) ? items : []).filter(x => x && x.format !== "diy_video").map(x => x.company_id));
+      window._draftWaiting = new Set((Array.isArray(items) ? items : []).filter(x => x && x.format !== "diy_video" && x.status !== "delivery_unknown").map(x => x.company_id));
       // A skip needs the draft's profile afterwards, to offer a different post for today
       window._pendingById = Object.fromEntries((Array.isArray(items) ? items : []).filter(x => x && x.id).map(x => [x.id, x]));
       // Sidebar badge: the whole point of Today is that this number is visible.
@@ -3859,6 +3859,12 @@
             <div id="diy-prompt-${p.id}" style="white-space:pre-wrap;font-size:12.5px;color:#555;line-height:1.5;max-height:140px;overflow-y:auto;">${_escHtml(p.gen_prompt || "")}</div>
           </div>` : "";
         const isHeld = p.status === "held";
+        // LinkedIn didn't confirm it (15 Dec 2026): the author checks, and answers here; Voyce never re-sends on its own
+        const isUnknown = p.status === "delivery_unknown";
+        const unknownNote = isUnknown ? `
+          <div style="font-size:13px;color:#7a4b00;background:#fff4dc;border:1px solid #f0d58a;border-radius:8px;padding:9px 11px;margin-bottom:10px;line-height:1.5;">
+            <b>Check LinkedIn.</b> Voyce sent this post, but LinkedIn didn't confirm it, so it may already be live. Look at your LinkedIn activity, then tell us below. Voyce won't send it again on its own, so it can't appear twice.
+          </div>` : "";
         // Save for later: a button and the posting days as one-tap choices (5 Dec 2026: the "Post it: now" box beside
         // Approve went unnoticed, and a draft a seat meant for Monday was replaced instead)
         const hasDays = (p.hold_days || []).length > 0;
@@ -3871,7 +3877,9 @@
               ? "That morning it comes back here and we email you, so you can approve it. Until then you can still change or skip it."
               : `At ${_escHtml(p.post_time || "your usual time")} that day. It goes out without another tap, and you can still change or skip it here until then.`}</span>
           </div>` : "";
-        const actions = isHeld ? `
+        const actions = isUnknown ? `
+            <button class="act-btn primary" onclick="answerLinkedInCheck('${p.id}', true, this)">✓ It's live on LinkedIn</button>
+            <button class="act-btn" onclick="answerLinkedInCheck('${p.id}', false, this)">It's not there, post it</button>` : isHeld ? `
             <span class="up-pick" style="align-self:center;">${_approvalOnly()
               ? `Saved for ${_escHtml(_holdLabel(p.publish_on))} · back here for your OK that morning`
               : `Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}`}</span>
@@ -3897,19 +3905,20 @@
             <span data-until="${p.id}">${_expiresChip(p)}</span>
           </div>
           ${held}
+          ${unknownNote}
           ${p.emailed_at ? `<details class="pend-mail pc-mail"><summary><span class="pc-chip">${_PC_IC.mail}Emailed ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><span class="pc-q">Can't find it?</span></summary><span class="pc-tip">Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</span></details>` : ""}
           <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
-          ${isDiy ? "" : _cardEditorApp(p)}
-          <div id="diy-caption-${p.id}" class="pend-text" contenteditable="true" spellcheck="true"
+          ${isDiy || isUnknown ? "" : _cardEditorApp(p)}
+          <div id="diy-caption-${p.id}" class="pend-text" contenteditable="${isUnknown ? "false" : "true"}" spellcheck="true"
                oninput="markPendingEdited('${p.id}')" onblur="_flushPendText('${p.id}')">${_escHtml(p.post_text)}</div>
-          <div id="edit-hint-${p.id}" class="pc-edit${p.edited ? " saved" : ""}">${_PC_IC.pen}<span>${p.edited ? "Your edits are saved. This version waits here until you post, save or skip it." : "Tap the text to change it. Changes save as you type."}</span></div>
+          <div id="edit-hint-${p.id}" class="pc-edit${p.edited ? " saved" : ""}"${isUnknown ? ' style="display:none"' : ""}>${_PC_IC.pen}<span>${p.edited ? "Your edits are saved. This version waits here until you post, save or skip it." : "Tap the text to change it. Changes save as you type."}</span></div>
           ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button><div id="pend-lip-${p.id}" hidden></div>`}
           ${srcLine}
           ${igLine}
           ${diyBlock}
           <div class="pend-actions">${actions}</div>
           ${keepDays}
-          ${isDiy ? "" : _styleRow(p)}
+          ${isDiy || isUnknown ? "" : _styleRow(p)}
         </div>`;
       }).join("");
     }
@@ -3955,7 +3964,7 @@
       document.querySelectorAll("[data-until]").forEach(el => { const p = (window._pendingById || {})[el.dataset.until]; if (p) el.innerHTML = _expiresChip(p); });
     }
     function _expiresChip(p) {
-      if (p.format === "diy_video" || p.status === "held") return "";
+      if (p.format === "diy_video" || p.status === "held" || p.status === "delivery_unknown") return "";
       if (p.kept)   // edited or brought back: the next draft doesn't replace it and it doesn't expire (5 Dec 2026)
         return `<span class="pend-exp pc-until kept" title="You edited or kept this draft, so the next one doesn't replace it">${_PC_IC.pen}Saved · waits for you</span>`;
       if (!p.expires_at) return "";
@@ -4167,6 +4176,11 @@
           connectLinkedIn();
           return;
         }
+        if (res.status === 409) {   // LinkedIn didn't confirm it: the card becomes "Check LinkedIn"
+          toast(data.detail || "LinkedIn didn't confirm the post. Check your LinkedIn activity.", "warn");
+          loadPending(); loadLog();
+          return;
+        }
         if (!res.ok) throw new Error(data.detail || "Publish failed — the post is still in your queue.");
         const card = document.getElementById(`pending-${id}`);
         if (card && data.status === "posted") {
@@ -4184,6 +4198,29 @@
       } catch (err) {
         toast(err.message, "error");
         if (btn) { btn.disabled = false; btn.textContent = restore; }
+      }
+    }
+
+    async function answerLinkedInCheck(id, live, btn) {
+      if (!live && !(await voyceConfirm("Post it now? Only do this if you checked your LinkedIn activity and the post isn't there.",
+          { title: "Post it again", confirmText: "It's not there, post it" }))) return;
+      if (btn) btn.disabled = true;
+      try {
+        const r = await fetch(`/pending/${encodeURIComponent(id)}/linkedin-check`, { method: "POST", headers: ah(),
+          body: JSON.stringify({ live }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.detail || "Couldn't save that. Try again.");
+        if (live) {
+          toast("Marked as posted.", "success");
+          loadPending(); loadLog();
+          return;
+        }
+        await loadPending();   // it waits in Today again as a normal draft; post it straight away
+        const again = document.querySelector(`#pending-${CSS.escape(id)} .act-btn.primary`);
+        await approvePending(id, again);
+      } catch (e) {
+        toast(e.message, "error");
+        if (btn) btn.disabled = false;
       }
     }
 

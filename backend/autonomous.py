@@ -2877,7 +2877,11 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             log_entry["status"] = "delivery_unknown"
         log_entry["error"] = str(e)
         logger.error(f"[Autonomous] Failed for {company['name']}: {e}")
-        if notify_user:
+        if notify_user and isinstance(e, li.DeliveryUnknown):
+            # the payload exists: an unknown delivery can only come from the publish step, after it was built
+            notify.delivery_check(company, (locals().get("payload") or {}).get("publish_text", ""),
+                                  key=f"unknown:{company.get('id')}:{local_today.isoformat()}", in_today=False)
+        elif notify_user:
             notify.post_failed(company, str(e), local_today.isoformat())
 
     _append_log(log_entry)
@@ -3114,6 +3118,11 @@ def release_held_posts() -> None:
                 logger.warning(f"[Held] {pend['id']} did not publish: {result['error']}")
         except li.DeliveryUnknown:
             logger.warning("[Held] Delivery unconfirmed for %s. Automatic retry stopped.", pend["id"])
+            try:
+                notify.delivery_check(company, pend.get("publish_text") or pend.get("post_text", ""),
+                                      key=f"unknown:{pend['id']}")
+            except Exception:
+                logger.exception(f"[Held] the check-LinkedIn email for {pend['id']} failed")
         except Exception:
             # Back on hold for the next pass; after three failures it waits in the queue for a tap instead.
             logger.exception(f"[Held] publishing {pend['id']} failed")
@@ -3159,8 +3168,12 @@ def list_pending_posts(user_id: str) -> list:
         db.pending_posts.update_many({"id": {"$in": stale}}, {"$set": {"status": "expired"}})
         db.post_log.update_many({"pending_id": {"$in": stale}, "status": "pending_approval"},
                                 {"$set": {"status": "expired"}})
+    # A post LinkedIn didn't confirm stays in Today for a week as "Check LinkedIn", until the author says whether it
+    # went out (15 Dec 2026 audit: it left Today with no way to approve it again or bring it back)
+    week = (datetime.now() - timedelta(days=UNKNOWN_SHOWN_DAYS)).isoformat()
     items = list(db.pending_posts.find(
-        {"user_id": user_id, "status": {"$in": ["pending", "held"]}},
+        {"user_id": user_id, "$or": [{"status": {"$in": ["pending", "held"]}},
+                                     {"status": "delivery_unknown", "unknown_at": {"$gte": week}}]},
         {"_id": 0, "asset_b64": 0, "approve_token": 0}).sort("created_at", -1))
     companies = {}
     for p in items:
@@ -3265,7 +3278,7 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         result = _publish_payload(conn, pend, mentions=_tags.for_company(company))
     except li.DeliveryUnknown:
         db.pending_posts.update_one({"id": pending_id, "status": "publishing"},
-                                    {"$set": {"status": "delivery_unknown"}})
+                                    {"$set": {"status": "delivery_unknown", "unknown_at": datetime.now().isoformat()}})
         db.post_log.update_many(
             {"pending_id": pending_id},
             {"$set": {"status": "delivery_unknown", "error": li.DELIVERY_MESSAGE,
@@ -3367,6 +3380,43 @@ def save_pending_text(pending_id: str, user_id: str, text: str) -> dict:
     db.post_log.update_many({"pending_id": pending_id, "status": {"$in": ["pending_approval", "held"]}},
                             {"$set": {"post_text": text}})
     return {"status": "saved", "first": first}
+
+
+UNKNOWN_SHOWN_DAYS = 7
+
+
+def resolve_unknown(pending_id: str, user_id: str, live: bool) -> dict:
+    """The author's answer for a post LinkedIn didn't confirm (Voyce can't read their posts back without a restricted
+    LinkedIn scope, so they check). live: it's on LinkedIn, so it counts as posted. Not live: back in Today, kept, as
+    a waiting draft with its picture, and its "possible post" no longer blocks the day."""
+    pend = db.pending_posts.find_one({"id": pending_id, "user_id": user_id, "status": "delivery_unknown"},
+                                     {"_id": 0, "id": 1})
+    if not pend:
+        return {"error": "not_found"}
+    now = datetime.now().isoformat()
+    if live:
+        if not db.pending_posts.update_one({"id": pending_id, "status": "delivery_unknown"},
+                                           {"$set": {"status": "approved", "approved_at": now, "confirmed_by_author": True},
+                                            "$unset": {"asset_b64": "", "extra_b64": ""}}).modified_count:
+            return {"error": "not_found"}
+        db.post_log.update_many({"pending_id": pending_id, "status": "delivery_unknown"},
+                                {"$set": {"status": "posted", "error": "", "confirmed_by_author": True}})
+        logger.info(f"[Approval] {pending_id}: the author confirmed it is on LinkedIn")
+        return {"status": "posted"}
+    if not db.pending_posts.update_one({"id": pending_id, "status": "delivery_unknown"},
+                                       {"$set": {"status": "pending", "kept": True, "restored_at": now}}).modified_count:
+        return {"error": "not_found"}
+    db.post_log.update_many({"pending_id": pending_id, "status": "delivery_unknown"},
+                            {"$set": {"status": "pending_approval", "error": ""}})
+    logger.info(f"[Approval] {pending_id}: not on LinkedIn, back in Today")
+    return {"status": "pending"}
+
+
+def unconfirmed_recently(company_id: str, hours: int = 20) -> bool:
+    """A post LinkedIn didn't confirm in the last `hours` that the author hasn't checked yet."""
+    cutoff = (datetime.now() - timedelta(hours=hours)).isoformat()
+    return bool(db.post_log.find_one({"company_id": company_id, "status": "delivery_unknown",
+                                      "timestamp": {"$gte": cutoff}}, {"_id": 1}))
 
 
 def restore_pending(pending_id: str, user_id: str) -> dict:

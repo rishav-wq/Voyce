@@ -3261,6 +3261,24 @@ def save_pending_text_route(pending_id: str, request: PendingTextRequest, x_toke
     return {"status": result["status"]}
 
 
+class LinkedInCheckRequest(BaseModel):
+    live: bool   # True: the post is on LinkedIn; False: it isn't, so it goes back to Today
+
+
+@app.post("/pending/{pending_id}/linkedin-check")
+def linkedin_check_route(pending_id: str, request: LinkedInCheckRequest, x_token: str = Header(None)):
+    """The author's answer for a post LinkedIn didn't confirm (15 Dec 2026): it's live, or it isn't and waits in
+    Today again (the page then approves it)."""
+    user = _require_user(x_token)
+    _rate_limit(f"pendcheck:{user['id']}", 20)
+    from autonomous import resolve_unknown
+    result = resolve_unknown(pending_id, user["id"], request.live)
+    if result.get("error"):
+        raise HTTPException(status_code=404, detail="This post isn't waiting for a check any more.")
+    analytics.capture(user["id"], "delivery_checked", {"live": request.live})
+    return result
+
+
 @app.post("/pending/{pending_id}/restore")
 def restore_pending_route(pending_id: str, x_token: str = Header(None)):
     """From Post history: a replaced, expired or skipped draft back in Today."""
@@ -3452,7 +3470,9 @@ def put_tags(req: TagListRequest, x_token: str = Header(None)):
 
 
 _APPROVE_DONE = {
-    "delivery_unknown": ("Check LinkedIn", li.DELIVERY_MESSAGE),
+    "delivery_unknown": ("Check LinkedIn", "LinkedIn didn't confirm this post, so it may or may not be live. Check your "
+                                            "LinkedIn activity: if it's there, you're done. If it isn't, open Today in "
+                                            "Voyce and tap \"It's not there, post it\". Voyce won't send it twice on its own."),
     "approved":   ("Already posted", "This post was approved and is live on LinkedIn."),
     "publishing": ("Posting now", "This post is being published. Check LinkedIn in a minute."),
     "discarded":  ("Skipped", "You skipped this post, so it won't go out."),
@@ -4234,7 +4254,8 @@ def approve_from_link(token: str, request: Request, text: str = Form(""), publis
     try:
         result = approve_pending_post(pend["id"], pend["user_id"], edited_text=(text or "").strip()[:6000])
     except li.DeliveryUnknown:
-        return _approve_shell("Check LinkedIn", f"<p>{li.DELIVERY_MESSAGE}</p>")
+        return _approve_shell("Check LinkedIn", f'<p style="color:#444;line-height:1.6;">{_APPROVE_DONE["delivery_unknown"][1]}</p>'
+                              f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup", primary=True)}</p>')
     except Exception as e:
         logging.exception("link approve failed")
         # Publish errors are already written for people ("…reconnect LinkedIn from the sidebar").
@@ -4617,6 +4638,12 @@ def run_company_now(company_id: str, request: RunNowRequest | None = None,
     if not company or company.get("user_id") != user["id"]:
         raise HTTPException(status_code=404, detail="Not found")
     override = (request.post_type if request else "") or ""
+    from autonomous import unconfirmed_recently
+    if unconfirmed_recently(company_id):
+        # a post LinkedIn didn't confirm may be live: a new one now could make two (15 Dec 2026 audit)
+        raise HTTPException(status_code=409, detail=(
+            "UNCONFIRMED:LinkedIn didn't confirm your last post, so it may already be live. Check your LinkedIn "
+            "activity first, then answer on its card in Today."))
     if company.get("approval_mode", True):
         waiting = db.pending_posts.find_one({"company_id": company_id, "status": "pending"}, {"_id": 0, "created_at": 1})
         from autonomous import is_expired

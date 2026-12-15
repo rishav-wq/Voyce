@@ -464,6 +464,32 @@ def post_failed(company: dict, error: str, local_day: str) -> bool:
     return send(uid, f"failed:{company.get('id')}:{local_day}", "post_failed", subject, text, body)
 
 
+def delivery_check(company: dict, post_text: str = "", key: str = "", in_today: bool = True) -> bool:
+    """LinkedIn didn't confirm a post Voyce sent (it may or may not be live). Ask the author to check, never "try
+    again": a second send could post it twice (15 Dec 2026 audit: a held post said nothing, and an automatic one got
+    the "didn't go out, use Post now" email). in_today: the draft waits in Today with its two buttons; else (an
+    automatic post, no draft) the text is in the email to post by hand if it's missing."""
+    name = company.get("name", "your profile")
+    partner = partners.for_company(company)
+    url = app_url(partner) + "/setup"
+    subject = f"Check LinkedIn: did today's post for {name} go out?"
+    intro = (f"Voyce sent today's post for {html.escape(name)}, but LinkedIn didn't confirm it, so we can't tell "
+             "whether it went out.")
+    nxt = ("Open your LinkedIn activity. If the post is there, you're done. If it isn't, open Today in Voyce and tap "
+           "<strong>It's not there, post it</strong>." if in_today else
+           "Open your LinkedIn activity. If the post is there, you're done. If it isn't, copy it from below and post "
+           "it on LinkedIn yourself.")
+    why = "Voyce won't send it again on its own, so it can't appear twice."
+    preview = (post_text or "").strip()[:600]
+    nxt_text = html.unescape(nxt).replace("<strong>", '"').replace("</strong>", '"')
+    text = (f"{html.unescape(intro)}\n\n{nxt_text} {why}"
+            + (f"\n\n{preview}" if preview else "") + f"\n\nOpen Voyce: {url}")
+    body = _layout("Check LinkedIn for today's post", [intro, nxt + " " + why], button=("Open Voyce", url),
+                   quote=preview, partner=partner)
+    return send(company.get("user_id", ""), key or f"unknown:{company.get('id')}", "delivery_check", subject, text,
+                body, cc=also_emails(company))
+
+
 def client_connected(company: dict, li_name: str = "") -> bool:
     """Someone connected their LinkedIn to one of the owner's profiles."""
     uid = company.get("user_id", "")
