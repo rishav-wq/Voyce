@@ -2314,19 +2314,28 @@ Return JSON: {{"transcript": "...", "kind": "line|chart|share|stat|", "dg_title"
         num, line = str(r.get("dg_number") or "").strip(), str(r.get("dg_line") or "").strip()
         out.update(dg_number=num, dg_line=line)
         ok = bool(0 < len(num) <= 14 and 0 < len(line.split()) <= 16 and _number_in(num, basis))
+    # The user's pasted table is authoritative: drawn as pasted, every row in its order (15 Dec 2026)
+    table = _pasted_rows(data_text) if not image and kind in ("chart", "line") else None
+    if table:
+        key, limit = ("dg_bars", 6) if kind == "chart" else ("dg_points", 8)
+        if len(table) > limit:
+            return {"error": f"You pasted {len(table)} rows. A {'bar chart' if kind == 'chart' else 'trend line'} "
+                             f"shows at most {limit} clearly: keep the ones that matter and try again."}
+        drawn = _chart_series([{"label": lab, "value": val} for lab, val in table], basis, limit)
+        if not drawn:
+            return {"error": "Each row needs one label and one number, all in the same unit (all %, all \u20b9 or all "
+                             "counts). Check the rows and try again."}
+        out[key] = drawn
+        ok = len(drawn) >= (2 if kind == "chart" else 3)
+        if kind == "chart":
+            out["dg_pick"] = out["dg_pick"] if 0 <= out["dg_pick"] < len(drawn) else -1
+        else:
+            out["dg_pick_any"] = out["dg_pick_any"] if 0 <= out["dg_pick_any"] < len(drawn) else len(drawn) - 1
     if not ok or not out["dg_title"]:
         why = str(r.get("problem") or "").strip()
         return {"error": why or "Those numbers don't make an honest chart yet: give a few figures with what each one is "
                                 "(for a trend, the date of each)."}
-    # The user's pasted table is authoritative. Preserve every row and its order.
     rows = out.get("dg_bars") or out.get("dg_points")
-    if rows and not image:
-        pairs = [line.rsplit(":", 1) for line in data_text.splitlines() if line.strip()]
-        if len(pairs) > 1 and all(len(pair)==2 and _MEASURE.fullmatch(pair[1].strip()) for pair in pairs):
-            expected = [(label.strip().casefold(), value.strip()) for label,value in pairs]
-            actual = [(row["label"].casefold(), row["value"]) for row in rows]
-            if actual != expected:
-                return {"error": "The labels, order or values changed. Check each row and try again."}
     for m in _MEASURE.finditer(out["dg_title"] if kind != "stat" else out["dg_line"]):
         if not _number_in(m[0], basis + "\n" + out["dg_source"]):
             return {"error": "The headline contains a figure outside the supplied data. Check the values."}
@@ -2482,9 +2491,70 @@ def _measurement(m):
     return (-value if m["sign"] in ("-", "\u2212") else value), (currency, unit)
 
 
+_VALUE_TAIL = re.compile(r"(?:\u2605|\+|/\s?\d+(?:\.\d+)?|[A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,2})", re.I)
+_RANGE = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(?:-|\u2013|\u2014|to)\s*(\d[\d,]*(?:\.\d+)?)\s*(%|percent\b|x\b)", re.I)
+_CURRENCY_WORD = re.compile(r"\s*(?:rupees?|rs\b|inr\b|dollars?|usd\b|euros?|pounds?)", re.I)
+
+
+def _norm_figures(text: str) -> str:
+    """The text as figures are matched in it: "per cent" as "percent", and each end of a range ("12-15%") as a figure
+    of its own, so "15%" from it can be checked."""
+    text = re.sub(r"\bper\s+cent\b", "percent", text or "", flags=re.I)
+    ends = [f" {a}{u} {b}{u} " for a, b, u in _RANGE.findall(text)]
+    return text + ("\n" + "".join(ends) if ends else "")
+
+
+def _split_value(num: str):
+    """(the number as _MEASURE reads it, what follows it) for a card value: "7 years", "4.9\u2605", "50+", "4.9/5",
+    "\u20b91.5 Cr"; None when the value isn't one number with at most a short word or symbol after it."""
+    s = " ".join(str(num or "").split())
+    m = _MEASURE.match(s)
+    if not m:
+        return None
+    tail = s[m.end():].strip()
+    return (m, tail) if not tail or _VALUE_TAIL.fullmatch(tail) else None
+
+
+def _tail_follows(tail: str, after: str) -> bool:
+    """The card's word or symbol after its number is in the text after the same number ("7 years", "4.9 stars")."""
+    after = after[:40].lstrip().lower()
+    t = tail.lower()
+    if t == "\u2605":
+        return after.startswith(("\u2605", "star"))
+    if t == "+":
+        return after.startswith(("+", "plus"))
+    if t.startswith("/"):
+        n = t[1:].strip()
+        return re.match(r"(?:/\s?|out\s+of\s+)" + re.escape(n) + r"(?!\d)", after) is not None
+    first = t.split()[0]
+    base = first[:-1] if first.endswith("s") and len(first) > 3 else first
+    return re.match(re.escape(base) + r"(?:s|es)?(?!\w)", after) is not None
+
+
+def _same_figure(card, found, text_after: str) -> bool:
+    """The card's figure and one in the text are the same amount in the same unit. A currency on one side only is
+    fine when the card drops it, or when the text names the currency in words ("1.5 crore rupees")."""
+    (cv, (cc, cu)), (fv, (fc, fu)) = card, found
+    if cv != fv or cu != fu:
+        return False
+    return cc == fc or not cc or (not fc and _CURRENCY_WORD.match(text_after[:20]) is not None)
+
+
 def _number_in(num: str, text: str) -> bool:
-    wanted = _MEASURE.fullmatch(str(num).strip())
-    return bool(wanted and any(_measurement(m) == _measurement(wanted) for m in _MEASURE.finditer(text or "")))
+    """A card's figure appears in the author's text with the same meaning (15 Dec 2026 audit: the exact-match check
+    turned away "7 years", "22 managers", "4.9\u2605", "50+", "15%" from "12-15%" and "\u20b91.5 Cr" against "1.5 crore
+    rupees", so stat cards and number slides quietly fell back)."""
+    split = _split_value(num)
+    if not split:
+        return False
+    wanted, tail = split
+    card = _measurement(wanted)
+    text = _norm_figures(text)
+    for m in _MEASURE.finditer(text):
+        after = text[m.end():]
+        if _same_figure(card, _measurement(m), after) and (not tail or _tail_follows(tail, after)):
+            return True
+    return False
 
 
 def _timeline_events(events, text: str) -> list:
@@ -2508,6 +2578,64 @@ def _plot_value(value: str) -> float | None:
     return float(_measurement(m)[0]) if m else None
 
 
+_CLAUSE_END = re.compile(r"[!?;\n]|\.(?!\d)")
+
+
+def _label_pattern(label: str) -> str:
+    words = label.split()
+    last = words[-1]
+    last = (re.escape(last[:-1]) + "s?") if last.lower().endswith("s") and len(last) > 3 else re.escape(last) + "(?:s|es)?"
+    return r"(?<!\w)" + "".join(re.escape(w) + r"\s+" for w in words[:-1]) + last + r"(?!\w)"
+
+
+def _label_binds(label: str, figure: tuple, text: str) -> bool:
+    """The label goes with this figure in the text: the figure is in the label's clause and is the number nearest the
+    label ("Team A closed 40%", "\u20b92 Cr in 2022", "we trained 22 managers"). A swapped pairing fails: in "25 calls
+    and 5 wins", "calls" is nearest 25, so a chart saying 5 calls is turned away (14 Dec 2026). Only the 160
+    characters either side are read, so a long paste stays fast (15 Dec 2026)."""
+    for lm in re.finditer(_label_pattern(label), text, re.I):
+        lo, hi = max(0, lm.start() - 160), min(len(text), lm.end() + 160)
+        start = max((b.end() for b in _CLAUSE_END.finditer(text, lo, lm.start())), default=lo)
+        stop = next((b.start() for b in _CLAUSE_END.finditer(text, lm.end(), hi)), hi)
+        hits = [h for h in _MEASURE.finditer(text, start, stop) if h.end() <= lm.start() or h.start() >= lm.end()]
+        if not hits:
+            continue
+        def dist(h):   # characters between them, and a list comma between them counts as a long way
+            a, z = (h.end(), lm.start()) if h.end() <= lm.start() else (lm.end(), h.start())
+            return (z - a) + 40 * len(re.findall(r",(?!\d)", text[a:z]))
+        best = min(dist(h) for h in hits)
+        nearest = [h for h in hits if dist(h) == best]
+        if all(_measurement(h) == figure for h in nearest):
+            return True
+    return False
+
+
+def _pasted_rows(data_text: str):
+    """[(label, value)] when every line of a paste is one label and one number ("2023: 1,200 enquiries", "Pune - 140",
+    "Jan 18", "Q1 FY24 40"), else None. Such a table is drawn as pasted: every row, in its order (15 Dec 2026 audit:
+    the model's rows were checked only for "label: bare number" lines, so rows could drop, swap or shift)."""
+    rows = []
+    for line in (data_text or "").splitlines():
+        line = " ".join(line.split()).strip(" ,;")
+        if not line:
+            continue
+        m = re.match(r"(?P<label>.+?)\s*(?::|=|\s[-\u2013\u2014]\s)\s*(?P<rest>.+)$", line)
+        if m and _MEASURE.match(m["rest"]):
+            v = _MEASURE.match(m["rest"])
+            label, tail = m["label"], m["rest"][v.end():].strip()
+        else:
+            hits = list(_MEASURE.finditer(line))
+            if not hits:
+                return None
+            v = hits[-1]
+            label, tail = line[:v.start()], line[v.end():].strip()
+        label = label.strip(" :=-\u2013\u2014")
+        if not label or (tail and not re.fullmatch(r"[A-Za-z][\w' -]{0,30}", tail)):
+            return None
+        rows.append((label, v[0].strip()))
+    return rows if len(rows) >= 2 else None
+
+
 def _chart_series(rows, text, limit):
     """Reject a misleading series as a whole, preserving the highlighted row index."""
     if not isinstance(rows, list) or len(rows) > limit:
@@ -2526,16 +2654,8 @@ def _chart_series(rows, text, limit):
         labels.add(label.casefold())
         if amount < 0 or len(units) > 1:
             return []
-        if text is not None:  # Stored slides may be redrawn without the original source.
-            name = re.escape(label)
-            sep = r"\s*(?::|=|at|was|were|of|\u2014|\u2013)?\s*"
-            # the label sits right before or after the number: look 160 characters back, not at the whole text
-            # before it (that made the check quadratic in the paste's size)
-            if not any(_measurement(hit) == (amount, unit) and (
-                    re.search(r"(?<!\w)" + name + sep + "$", text[max(0, hit.start() - 160):hit.start()], re.I)
-                    or re.match(sep + name + r"(?!\w)", text[hit.end():], re.I))
-                    for hit in _MEASURE.finditer(text)):
-                return []
+        if text is not None and not _label_binds(label, (amount, unit), text):   # stored slides may be redrawn
+            return []                                                              # without the original source
         out.append({"label": label, "value": value, "num": float(amount)})
     return out
 
