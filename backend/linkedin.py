@@ -379,13 +379,30 @@ class DeliveryUnknown(RuntimeError):
 DELIVERY_MESSAGE = "LinkedIn did not confirm delivery. Check your LinkedIn activity before posting again."
 
 
+def _never_sent(exc: Exception) -> bool:
+    """The request certainly never reached LinkedIn: the connection was never made (DNS failure, refused, connect
+    timeout). A read timeout or a dropped connection after sending stays unknown (15 Dec 2026 audit: every network
+    error counted as a possible live post, so a DNS hiccup stranded the draft where it couldn't be approved again)."""
+    if isinstance(exc, requests.exceptions.ConnectTimeout):
+        return True
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        from urllib3.exceptions import NewConnectionError
+        if exc.args and isinstance(getattr(exc.args[0], "reason", None), NewConnectionError):
+            return True
+        return bool(re.search(r"Failed to resolve|Name or service not known|getaddrinfo failed|"
+                              r"Temporary failure in name resolution|Connection refused", str(exc)))
+    return False
+
+
 def _submit_post(url, **kwargs):
     # Only the final creation step can leave a live post behind on a lost response.
     try:
         response = requests.post(url, **kwargs)
     except (requests.RequestException, TimeoutError) as exc:
+        if _never_sent(exc):
+            raise ValueError("Couldn't reach LinkedIn just now. Nothing was posted; try again in a minute.") from exc
         raise DeliveryUnknown(DELIVERY_MESSAGE) from exc
-    if response.status_code == 408 or response.status_code >= 500:
+    if response.status_code == 408 or response.status_code >= 500:   # LinkedIn may have made the post: never retry blind
         raise DeliveryUnknown(DELIVERY_MESSAGE)
     return response
 
