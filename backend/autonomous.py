@@ -2113,7 +2113,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
         if v2.get("passes") or v2.get("score", 0) >= verdict.get("score", 0):
             chosen, chosen_v = post2, v2
     if report is not None:
-        report.update({"passed": bool(chosen_v.get("passes")),
+        report.update({"passed": bool(chosen_v.get("passes")), "unavailable": bool(chosen_v.get("unavailable")),
                        "score": chosen_v.get("score"), "reason": chosen_v.get("reason", ""),
                        "note_id": note["id"] if note else ""})
     if note and company.get("id"):
@@ -2284,6 +2284,11 @@ unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no s
             verdict = generate_json(prompt, max_tokens=300, temperature=0.2)
             score = verdict.get("score")
             passed = verdict.get("passes")
+            if not isinstance(score, bool) and isinstance(score, (int, float, str)):
+                try:   # 7.5 or "8" from the reviewer is still a score
+                    score = int(round(float(score)))
+                except (TypeError, ValueError):
+                    score = None
             if type(score) is int and 1 <= score <= 10 and isinstance(passed, bool):
                 return {"score": score, "passes": passed and score >= 7,
                         "reason": str(verdict.get("reason") or "")[:200]}
@@ -2567,6 +2572,8 @@ def _strings_in(obj) -> list[str]:
 
 
 def _held_reason(verdict: dict) -> str:
+    if verdict.get("unavailable"):   # 15 Dec 2026 audit: this read "didn't pass", telling the author the post failed
+        return "Voyce couldn't run its fact check today"
     why = (verdict.get("reason") or "").strip()
     if len(why) > 160:
         why = why[:160].rstrip() + "…"
@@ -2764,7 +2771,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             # demands named companies and numbers. Check every slide's text.
             v = _value_gate("\n".join(_strings_in(content)), subject["industry"], gate_context,
                             author_context=_author_record(subject))
-            report.update({"passed": bool(v.get("passes")), "reason": v.get("reason", "")})
+            report.update({"passed": bool(v.get("passes")), "reason": v.get("reason", ""),
+                           "unavailable": bool(v.get("unavailable"))})
             previews: list = []
             try:   # their name and photo on the cover and the last slide; a deck without them still posts
                 author = li.author_for_profile(company, company.get("user_id", "")) or None
@@ -2786,7 +2794,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
             # card when the post's picture can't be drawn, e.g. a story with no photo of them)
             want_pic = slot_fmt != "text"
             pic = (_daily_picture(post_text, subject) if want_pic and (DAILY_PICTURES or slot_fmt == "picture")
-                   and report.get("passed", False) else None)
+                   and (report.get("passed", False) or report.get("unavailable")) else None)
             hook_meta: dict = {}
             card_png = pic["png"] if pic else (_tweet_card_for(post_text, subject, hook_meta)
                                                if want_pic and (post_type in TWEET_CARD_TYPES or slot_fmt == "picture") else None)
@@ -2830,6 +2838,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         # approval mode off and even on a manual run: it waits for a human.
         held_reason = "" if report.get("passed", False) else _held_reason(report)
         payload["held_reason"] = held_reason
+        if report.get("unavailable"):
+            log_entry["review_unavailable"] = True
         if job:
             payload["job"] = job   # shown on the draft: the email, Today, the roadmap
         log_entry["model"] = report.get("model", "")   # which model wrote it (29 Nov 2026: a silent fallback was invisible)
