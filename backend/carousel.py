@@ -1254,6 +1254,27 @@ The formats:
     works") + dg_left / dg_right (3 rows each, max 6 words, row 1 left answers row 1 right). Both columns are
     things people DO, each row the same situation done two ways ("Push them onto a bigger stage" / "Name the
     trigger first"), never a feeling or symptom on the left ("Freezing up" is not something anyone does).
+  For EVERY contrast post also fill the compare card's own fields (16 Dec 2026 compare-card research: the compare
+  cards that stop the scroll show ONE sharp mirrored pair, one task done at two levels, or a belief corrected; a
+  3-5 row grid does none of these):
+    compare_kind: "levels" when the post shows the SAME task or moment handled at two levels of skill or seniority
+      (first-time vs seasoned manager, junior consultant vs partner, my first workshop vs my hundredth); "myth" when
+      it corrects a belief the post's readers already hold, with the author's own evidence; else "turn".
+    turn_a / turn_b, ALWAYS (any compare_kind): two mirrored sentences, 6-12 words each (max 70 characters), that
+      share at least half their words, so the 1-4 words that differ carry the turn: "A good workshop ends with a
+      feedback form." / "A great workshop ends with a change on Monday." turn_a is the weaker side or the common
+      practice, turn_b the stronger. turn_wins = false only when both sides hold (a tension, not a winner). Build
+      them from the post's own first line or its sharpest pair. Never "Stop X / Start Y", never "It's not X, it's
+      Y", never a question, and never "you" on the weaker side (a past self, "most teams" or the common practice).
+    levels: lv_title (max 8 words: "Same Monday. Two managers.") + lv_heads (the two levels, earlier one first,
+      1-3 words each: "First-time manager", "Seasoned manager") + lv_rows (exactly 3 of {"situation": the moment
+      both levels meet, 2-5 words, "a": what the earlier level does, "b": what the later level does, 3-7 words
+      each, the same verb structure}) + lv_verdict (optional, the principle, max 10 words). The earlier level is a
+      stage the reader has been through, never mocked.
+    myth: mr_myth (the belief as readers would say it, max 12 words) + mr_reality (the correction the post shows,
+      max 15 words) + mr_why (optional, why the belief sticks, max 14 words) + mr_reality_label / mr_myth_label
+      (optional, 2-5 words from the post, "What 40 proposals showed"; empty gives REALITY / MYTH).
+    A number on any of these only when the post states it.
   "matrix": dg_title + dg_x / dg_y (each axis's name, max 5 words, low to high) + dg_cells (4 cells,
     max 4 words each, in order top left, top right, bottom left, bottom right) + dg_pick (0-3: the
     cell the post argues for).
@@ -2738,6 +2759,52 @@ def _short_list(xs, n: int, words: int) -> list:
     return out[:n]
 
 
+_FIGURE = re.compile(r"[₹$€£]?\s?\d+(?:[.,]\d+)*(?:\s?%|\s?(?:x|k|K|L|lakhs?|cr|Cr|crores?|M|bn)\b)?")
+
+
+def _figures_stated(text: str, raw_text: str) -> bool:
+    """Every number in a card line is one the post states (a whole field goes when one isn't)."""
+    return all(_number_in(m.group().strip(), raw_text) for m in _FIGURE.finditer(text or "") if m.group().strip())
+
+
+def _compare_fields(result: dict, raw_text: str) -> dict:
+    """The compare card's fields (16 Dec 2026): the Turn's mirrored pair, the Levels rows and the Myth/Reality
+    correction, each kept whole or dropped whole (a cut sentence reads as a mistake on a card), with numbers only from
+    the post. editorial.choose_layout picks the card from what is left."""
+    def line(key, words, chars=0):
+        v = " ".join(str(result.get(key) or "").split())
+        if not v or len(v.split()) > words or (chars and len(v) > chars) or not _figures_stated(v, raw_text):
+            return ""
+        return v
+    kind = str(result.get("compare_kind") or "").strip().lower()
+    a, b = line("turn_a", 16, 100), line("turn_b", 16, 100)
+    if not (a and b) or a.endswith("?") or b.endswith("?") or a.lower() == b.lower():
+        a = b = ""
+    wins = result.get("turn_wins", True)
+    wins = not (wins is False or str(wins).strip().lower() in ("false", "no", "0"))
+    heads = [" ".join(str(x).split()) for x in (result.get("lv_heads") or []) if str(x).strip()][:2]
+    heads = heads if len(heads) == 2 and all(len(h.split()) <= 4 for h in heads) else []
+    rows = []
+    for r in result.get("lv_rows") or []:
+        if not isinstance(r, dict):
+            continue
+        sit, ra, rb = (" ".join(str(r.get(k) or "").split()) for k in ("situation", "a", "b"))
+        if (ra and rb and len(sit.split()) <= 6 and len(ra.split()) <= 9 and len(rb.split()) <= 9
+                and _figures_stated(" ".join((sit, ra, rb)), raw_text)):
+            rows.append({"situation": sit, "a": ra, "b": rb})
+    rows = rows[:4] if len(rows) >= 3 and heads else []
+    myth, reality = line("mr_myth", 14), line("mr_reality", 18)
+    if not (myth and reality):
+        myth = reality = ""
+    return {"compare_kind": kind if kind in ("turn", "levels", "myth") else "",
+            "turn_a": a, "turn_b": b, "turn_wins": wins,
+            "lv_title": line("lv_title", 10), "lv_heads": heads, "lv_rows": rows,
+            "lv_verdict": line("lv_verdict", 12),
+            "mr_myth": myth, "mr_reality": reality, "mr_why": line("mr_why", 16) if reality else "",
+            "mr_reality_label": line("mr_reality_label", 6) if reality else "",
+            "mr_myth_label": line("mr_myth_label", 6) if reality else ""}
+
+
 # ── variety: the background of each picture (22 Nov 2026 variety research) ──────────────────────────────────────
 # Keep the author's identity (hand, ink, accent, signature), change the form: never two paper pictures in a row and
 # at least 3 of the backgrounds in any 5 posts. A picture's background ("band"): photo, paper, light, dark, art.
@@ -2858,6 +2925,9 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "dg_from": "...", "dg_to": "...", "dg_stops": ["..."], "dg_a": "...", "dg_b": "...", "dg_overlap": "...",
 "dg_top": "...", "dg_bottom": "...", "dg_gap": "...", "dg_before_num": "...", "dg_after_num": "...", "dg_num_label": "...",
 "dg_bands": ["..."], "dg_cols": ["..."], "dg_rows": ["..."], "dg_marks": ["..."], "dg_events": [{{"when": "...", "what": "..."}}],
+"compare_kind": "turn|levels|myth (contrast posts)", "turn_a": "...", "turn_b": "...", "turn_wins": true,
+"lv_title": "...", "lv_heads": ["...", "..."], "lv_rows": [{{"situation": "...", "a": "...", "b": "..."}}], "lv_verdict": "...",
+"mr_myth": "...", "mr_reality": "...", "mr_why": "...", "mr_reality_label": "...", "mr_myth_label": "...",
 "alt_text": "...", "key_line": "...", "post_text": "..."}}"""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
 
@@ -2954,6 +3024,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_rows":       _short_list(result.get("dg_rows"), 6, 5),
         "dg_marks":      _short_list(result.get("dg_marks"), 24, 2),
         "dg_events":     _timeline_events(result.get("dg_events"), raw_text),
+        **_compare_fields(result, raw_text),
         "dg_levels":     _short_list(result.get("dg_levels"), 5, 14),
         "dg_pairs":      _pairs(result.get("dg_pairs")),
         "dg_pairs_title": " ".join(g("dg_pairs_title").split()[:6]),
@@ -3002,7 +3073,8 @@ Return ONLY JSON: {{"post_text": "..."}}""",
             kind = {"contrast": "compare", "tradeoff": "matrix", "stat": "stat", "numbers": "chart", "trend": "line",
                     "share": "share", "range": "spectrum", "overlap": "venn", "gap": "gap", "self_check": "scorecard",
                     "options": "table", "journey": "timeline"}[shape]
-            ready = {"compare": out["dg_left"] and out["dg_right"], "matrix": len(out["dg_cells"]) == 4,
+            ready = {"compare": (out["dg_left"] and out["dg_right"]) or (out["turn_a"] and out["turn_b"]),
+                     "matrix": len(out["dg_cells"]) == 4,
                      "scorecard": len(out["dg_items"]) >= 3,
                      "table": len(out["dg_cols"]) >= 2 and len(out["dg_rows"]) >= 2
                               and len(out["dg_marks"]) >= len(out["dg_cols"]) * len(out["dg_rows"]),
@@ -3265,7 +3337,8 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             if img is not None:
                 meta.update(format="editorial", kind=layout, theme="",
                             band={"photo": "photo", "object": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
-                                  "list": "paper", "stat": "dark"}.get(layout, "paper"))
+                                  "list": "paper", "stat": "dark", "turn": "paper", "levels": "paper",
+                                  "myth": "dark"}.get(layout, "paper"))
                 if layout == "photo":
                     meta["alt"] = _photo_alt(img, brand)
                 buf = io.BytesIO()

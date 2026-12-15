@@ -1720,7 +1720,8 @@ def _other_drawing(content: dict, company: dict, author, recent: list) -> tuple:
     """(png, meta) for another exact drawing of the same post, one the last drafts didn't use, or (None, {})."""
     import io
     import editorial
-    for layout in ("list", "compare", "stat"):
+    compare = ("compare",) if editorial.COMPARE_CARDS == "2" else editorial.COMPARE_V3   # 16 Dec 2026 compare cards
+    for layout in ("list",) + compare + ("stat",):
         if layout in recent:
             continue
         try:
@@ -1731,7 +1732,7 @@ def _other_drawing(content: dict, company: dict, author, recent: list) -> tuple:
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             return buf.getvalue(), {"format": "editorial", "kind": layout, "theme": "",
-                                    "band": {"list": "paper", "compare": "paper", "stat": "dark"}[layout]}
+                                    "band": {"stat": "dark", "myth": "dark"}.get(layout, "paper")}
     return None, {}
 
 
@@ -1934,7 +1935,8 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
             # and a how-it-works post with two ready columns went out as text). Else a line card at most, which the
             # rule below turns into text.
             items = content.get("dg_items") or content.get("nb_items") or []
-            if len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2:
+            if ((len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)
+                    or (content.get("turn_a") and content.get("turn_b"))):     # 16 Dec 2026: the compare cards' pair
                 content.update(format="note_card", post_shape="contrast")
             elif len(items) >= 3:
                 content.update(format="note_card", post_shape="list", dg_items=items[:6])

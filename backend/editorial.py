@@ -35,6 +35,11 @@ W, H = C.SLIDE_W * S, C.SLIDE_H * S
 M = 80 * S
 _FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 LAYOUTS = ("photo", "quote", "poster", "compare", "list", "stat")
+COMPARE_V3 = ("turn", "levels", "myth")
+# The compare cards (16 Dec 2026, reports/LinkedIn compare card design.md): a contrast post gets the Turn, the Levels
+# sheet or Myth/Reality from the writer's compare fields, and the old two-column grid only when none was written.
+# COMPARE_CARDS=2 brings the grid back for every contrast post.
+COMPARE_CARDS = os.getenv("COMPARE_CARDS", "3").strip()
 CARD_FAMILY = os.getenv("CARD_FAMILY", "editorial").strip().lower()
 EDITORIAL_JUDGE = os.getenv("EDITORIAL_JUDGE", "0") != "0"      # the vision judge on code-drawn cards (cost: one Sonnet look)
 # The "photo" layout posts their photo clean, full frame (2 Dec 2026 studies: a real photo of the author scored
@@ -484,6 +489,28 @@ def _framework(content: dict) -> list:
     return [" ".join(str(x).split()) for x in v if str(x).strip()][:7] if len(v) >= 3 else []
 
 
+def _compare_card(content: dict, words_only: bool = False) -> str:
+    """The compare card the writer's fields can fill, its own pick first: Levels for one task at two levels (6 of 7
+    above their author's usual in the research sample), Myth/Reality for a belief corrected, else the Turn. words_only
+    (the profile prefers words to grids): the Turn or Myth/Reality, the author's own lines set large, never the
+    Levels grid."""
+    if COMPARE_CARDS == "2":
+        return ""
+    has_turn = all(_turn_pair(content))
+    has_myth = bool(str(content.get("mr_reality") or "").strip() and str(content.get("mr_myth") or "").strip())
+    kind = str(content.get("compare_kind") or "").lower()
+    if words_only:
+        return "myth" if kind == "myth" and has_myth else ("turn" if has_turn else "")
+    has_levels = len(_level_rows(content)) >= 3 and len(content.get("lv_heads") or []) == 2
+    if kind == "levels" and has_levels:
+        return "levels"
+    if kind == "myth" and has_myth:
+        return "myth"
+    if has_turn:
+        return "turn"
+    return "levels" if has_levels else ("myth" if has_myth else "")
+
+
 def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: str = "") -> str:
     """The layout for this post, from its shape, with the author's last card kept different. prefer "words" (a profile
     setting, 1 Dec 2026): the author's line on a quote or photo card instead of the compare and list grids."""
@@ -493,6 +520,8 @@ def choose_layout(content: dict, has_photo: bool, last_kind: str = "", prefer: s
     left, right = content.get("dg_left") or [], content.get("dg_right") or []
     if _framework(content):
         return "list"       # the author's own method, drawn as their method: its parts, in order, in their words
+    if shape == "contrast" and _compare_card(content, words_only=(prefer == "words")):
+        return _compare_card(content, words_only=(prefer == "words"))
     if prefer == "words":
         shape = "" if shape in ("contrast", "list") else shape
     if shape == "contrast" and len(left) >= 2 and len(right) >= 2:
@@ -693,6 +722,271 @@ def _compare_layout(content, company, L, author, avatar):
         y += h + row_gap // 2
         d.line([(xl, y), (xr + col_w, y)], fill=t["rule"], width=max(1, S // 2))
         y += row_gap - row_gap // 2
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+# ── compare cards, v3 (16 Dec 2026 compare-card research, reports/LinkedIn compare card design.md) ─────────────────
+# The old two-column grid sat in the middle top creators skip: 3-5 rows, 30 px heads (11 px on a phone), sides told
+# apart only by a small x against a dot. Three replacements, each drawn only when asked for by name until routing
+# picks them: the Turn (one mirrored pair at poster size), the Sheet in Levels mode (one task at two levels, 3-6
+# situations) and Myth/Reality (the reality first and largest). Emphasis is the accent as text colour plus a weight
+# step (option A: no highlighter box behind words). Every side is told apart by more than one channel: words,
+# weight, a lightness gap, position, and a drawn tick or cross where one side is wrong.
+
+def _no_rupee_face(f) -> bool:
+    return os.path.basename(getattr(f, "path", "")).startswith(_NO_RUPEE)
+
+
+def _rs_for(text: str, f) -> str:
+    return _rs(text) if _no_rupee_face(f) else text
+
+
+def _tick(d, x: int, y: int, size: int, fill, width: int):
+    """A drawn tick in a size x size box (fonts differ on whether they hold one)."""
+    d.line([(x + size * 0.06, y + size * 0.55), (x + size * 0.38, y + size * 0.86), (x + size * 0.96, y + size * 0.16)],
+           fill=fill, width=width, joint="curve")
+
+
+def _cross(d, x: int, y: int, size: int, fill, width: int):
+    i = size * 0.14
+    d.line([(x + i, y + i), (x + size - i, y + size - i)], fill=fill, width=width)
+    d.line([(x + size - i, y + i), (x + i, y + size - i)], fill=fill, width=width)
+
+
+def _glyph_label(d, text: str, x: int, y: int, f, ink, glyph: str = "", tracking: float = 0.06) -> int:
+    """✓ or ✗ drawn at the label's cap height, then the label in tracked caps. Returns the width used."""
+    cap = d.textbbox((0, 0), "H", font=f)
+    gh = cap[3] - cap[1]
+    gx = x
+    if glyph:
+        (_tick if glyph == "tick" else _cross)(d, x, y + cap[1], gh, ink, max(3, int(gh * 0.16)))
+        gx = x + gh + int(gh * 0.45)
+    return gx - x + _spaced(d, text, gx, y, f, ink, tracking)
+
+
+def _norm_word(w: str) -> str:
+    return w.strip('.,!?;:"\'\u201c\u201d\u2018\u2019()').lower()
+
+
+def _diff_words(a: str, b: str) -> tuple:
+    """Each sentence as [(word, differs)]: the words the two sentences do not share carry the turn. When they share
+    under a third of their words they are not a mirrored pair, and nothing is marked."""
+    import difflib
+    wa, wb = a.split(), b.split()
+    na, nb = [_norm_word(w) for w in wa], [_norm_word(w) for w in wb]
+    sm = difflib.SequenceMatcher(a=na, b=nb, autojunk=False)
+    same_a, same_b = set(), set()
+    for blk in sm.get_matching_blocks():
+        same_a.update(range(blk.a, blk.a + blk.size))
+        same_b.update(range(blk.b, blk.b + blk.size))
+    if len(same_b) < max(2, len(wb) / 3):
+        return [(w, False) for w in wa], [(w, False) for w in wb]
+    return [(w, i not in same_a) for i, w in enumerate(wa)], [(w, i not in same_b) for i, w in enumerate(wb)]
+
+
+def _turn_pair(content: dict) -> tuple:
+    a, b = " ".join(str(content.get("turn_a") or "").split()), " ".join(str(content.get("turn_b") or "").split())
+    return _smart(a), _smart(b)
+
+
+def _turn_layout(content, company, L, author, avatar):
+    """One mirrored pair at poster size: two sentences of 6-14 words that share most of their words; the differing
+    words carry the turn. One side wins (turn_wins, the default): the first sentence regular in a muted ink, the
+    second semibold in ink with its differing words in the accent. Both hold: both in ink, both turns in the accent.
+    113 px when each sentence is 9 words or fewer, else 96, never under 85 (16 px in the two-up feed)."""
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    a, b = _turn_pair(content)
+    wins = content.get("turn_wins", True) is not False
+    _mark(d, t, L, M, px=32)
+    max_w = W - 2 * M
+    top, bottom = 160 * S, 1150 * S - 40 * S
+    each = max(len(a.split()), len(b.split()))
+    fit = None
+    # 85 px reads in the two-up feed; 80 and 76 only so a long pair still gets its card (16 Dec 2026: two 11-word
+    # sentences took 4 lines each at 85)
+    for px in ((113, 104, 96, 90, 85, 80) if each <= 9 else (96, 90, 85, 80, 76)):
+        fa = sans(px, "regular" if wins else "semi", L["font"])
+        fb = sans(px, "semi", L["font"])
+        wa, wb = _diff_words(_rs_for(a, fa), _rs_for(b, fb))
+        gap = int(px * S * 0.06)
+        ha = _measure_rich(d, wa, max_w, fa, fa, gap)[1]
+        hb = _measure_rich(d, wb, max_w, fb, fb, gap)[1]
+        between = int(px * S * 0.9)
+        if ha + hb + between <= bottom - top:
+            fit = (fa, fb, wa, wb, gap, ha + hb + between, between)
+            break
+    if not fit:
+        return None
+    fa, fb, wa, wb, gap, total, between = fit
+    y = top + (bottom - top - total) // 2
+    loser = t["muted"] if wins else t["ink"]
+    y = _draw_rich(d, wa, M, y, max_w, fa, fa, loser, loser if wins else t["accent"], gap)
+    _draw_rich(d, wb, M, y + between - gap, max_w, fb, fb, t["ink"], t["accent"], gap)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+def _level_rows(content: dict) -> list:
+    out = []
+    for r in content.get("lv_rows") or []:
+        if isinstance(r, dict):
+            sit, a, b = r.get("situation") or "", r.get("a") or r.get("left") or "", r.get("b") or r.get("right") or ""
+        elif isinstance(r, (list, tuple)) and len(r) >= 2:
+            sit, a, b = (r[0], r[1], r[2]) if len(r) >= 3 else ("", r[0], r[1])
+        else:
+            continue
+        if str(a).strip() and str(b).strip():
+            out.append(tuple(_smart(" ".join(str(x).split())) for x in (sit, a, b)))
+    return out[:6]
+
+
+def _levels_layout(content, company, L, author, avatar):
+    """The Sheet in Levels mode: one task or situation handled at two levels (a first-time manager and a seasoned
+    one), 3-6 rows. The research's one mid-size card that earned its rows (6 of 7 above their author's usual, 11.9x
+    median). No tick or cross: the first level is a stage, not an error. The level words, a lightness gap between
+    the head bands and position (the later level on the right) tell the sides apart."""
+    t = L["light"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    rows = _level_rows(content)
+    with_sit = all(sit for sit, _, _ in rows)
+    rows = rows[:4] if with_sit else rows
+    heads = [str(x) for x in (content.get("lv_heads") or [])][:2]
+    lh_txt, rh_txt = (heads + ["", ""])[:2]
+    lh_txt, rh_txt = lh_txt or "Then", rh_txt or "Now"
+    head = _smart(" ".join(str(content.get("lv_title") or "").split()) or _headline(content))
+    fs = serif(85)
+    head = _rs_for(head, fs)
+    words = [(w, False) for w in head.split()]
+    site = (L["site"] or "").replace("https://", "").replace("http://", "").replace("www.", "").strip("/")
+    mark_w = _spaced_w(d, site, sans(LABEL_PX, "semi", L["font"]), LABEL_TRACK) if site else 0
+    head_w = W - 2 * M - (mark_w + 40 * S if 0 < mark_w <= 380 * S else 0)
+    if 0 < mark_w <= 380 * S:     # the site up here, so the byline keeps the author's whole title (16 Dec 2026)
+        _mark(d, t, L, M)
+    fp, fh, gap, hh = _fit_rich(d, words, head_w, (85, 78, 72, 64), lambda p: serif(p), lambda p: serif(p), 2, 0.02)
+    y = _draw_rich(d, words, M, M - 10 * S, head_w, fp, fh, t["ink"], t["ink"], gap)
+    seam = 40 * S
+    col_w = (W - 2 * M - seam) // 2
+    xl, xr = M, M + col_w + seam
+    deep = L["dark"]["bg"]
+    lose_fill = C._mix(t["bg"], t["ink"], 0.09)
+    win_tint = C._mix(deep, t["bg"], 0.9)
+    lose_ink = _legible(t["muted"], lose_fill, t["ink"])
+    # level heads: 64 px bold caps, down to 44 on two lines before a label is cut
+    pad = 22 * S
+    band_top = max(y + 56 * S, 270 * S)
+    for px in (64, 58, 52, 48, 44):
+        fl = sans(px, "bold", L["font"])
+        def lines_of(txt):
+            return _wrap(d, [(w, False) for w in txt.upper().split()], lambda h: fl, col_w - 2 * pad)
+        ll, rl = lines_of(lh_txt), lines_of(rh_txt)
+        if max(len(ll), len(rl)) <= (1 if px >= 58 else 2) and all(
+                _spaced_w(d, " ".join(w for w, _ in ln), fl, 0.06) <= col_w - 2 * pad for ln in ll + rl):
+            break
+    n_lines = max(len(ll), len(rl))
+    cap = d.textbbox((0, 0), "H", font=fl)
+    line_h = (cap[3] - cap[1]) + int(fl.size * 0.28)
+    band_h = n_lines * line_h - int(fl.size * 0.28) + 2 * pad
+    band_bot = band_top + band_h
+    bottom = 1150 * S - 40 * S
+    d.rectangle([xl, band_top, xl + col_w, band_bot], fill=lose_fill)
+    d.rectangle([xr, band_top, xr + col_w, band_bot], fill=deep)
+    for lines, x0, ink in ((ll, xl, lose_ink), (rl, xr, L["dark"]["ink"])):
+        yy = band_top + pad + (n_lines - len(lines)) * line_h // 2 - cap[1]
+        for ln in lines:
+            _spaced(d, " ".join(w for w, _ in ln), x0 + pad, yy, fl, ink, 0.06)
+            yy += line_h
+    # rows: the largest cell size that fits, never under 40 px; past that a row is left off (the post still says it)
+    y0 = band_bot + 28 * S
+    cw = col_w - 2 * pad
+    f_sit = sans(34, "semi", L["font"])
+    def cell_lines(txt, f):
+        return len(_wrap(d, [(w, False) for w in txt.split()], lambda h: f, cw))
+    sit_h = (_lh(d, f_sit) + 18 * S) if with_sit else 0
+    while True:
+        for px in (44, 42, 40, 38, 36):
+            fa, fb = sans(px, "regular", L["font"]), sans(px, "semi", L["font"])
+            lines = [max(cell_lines(a, fa), cell_lines(b, fb)) for _, a, b in rows]
+            hs = [n * (_lh(d, fa) + 6 * S) - 6 * S for n in lines]
+            row_pad = 24 * S
+            if max(lines) <= 3 and sum(hs) + (sit_h + row_pad * 2) * len(rows) <= bottom - y0:
+                break
+        else:
+            if len(rows) > 3:
+                rows = rows[:-1]
+                continue
+        break
+    extra = max(0, (bottom - y0) - sum(hs) - (sit_h + row_pad * 2) * len(rows))
+    row_pad += min(extra // max(1, 2 * len(rows)), 26 * S)
+    y = y0 - 28 * S
+    for i, ((sit, a, b), h) in enumerate(zip(rows, hs)):
+        if with_sit:
+            y += row_pad
+            _spaced(d, _cut_label(d, sit, f_sit, W - 2 * M - 2 * pad, 0.06), xl + pad, y, f_sit, t["muted"], 0.06)
+            y += _lh(d, f_sit) + 18 * S - row_pad // 2
+        cell_top = y
+        y += row_pad if not with_sit else row_pad // 2 + 6 * S
+        d.rectangle([xr, cell_top, xr + col_w, y + h + row_pad], fill=win_tint)
+        _plain(d, _rs_for(a, fa), xl + pad, y, cw, fa, t["body"], 6 * S, max_lines=3)
+        _plain(d, _rs_for(b, fb), xr + pad, y, cw, fb, t["ink"], 6 * S, max_lines=3)
+        y += h + row_pad
+        if i < len(rows) - 1:
+            d.line([(xl, y), (xl + col_w, y)], fill=t["rule"], width=max(2, S // 2))
+    verdict = _smart(" ".join(str(content.get("lv_verdict") or "").split()))
+    fv = sans(44, "semi", L["font"])
+    if verdict and y + 30 * S + _lh(d, fv) <= bottom:
+        _plain(d, _rs_for(verdict, fv), M, y + 30 * S, W - 2 * M, fv, t["ink"], 0, max_lines=1)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    return img
+
+
+def _myth_layout(content, company, L, author, avatar):
+    """Myth/Reality: the reality first and largest on a deep field, the myth once, small and struck through below.
+    For a belief the audience already holds. Labels come from the post; REALITY / MYTH only as a fallback (myth-vs-
+    reality cards beat their author's usual in 10 of 11 in the research sample, myth-vs-fact 4 of 8)."""
+    t, dk = L["light"], L["dark"]
+    img, d = _page(t)
+    name, title = _who(company, author)
+    fact = _smart(" ".join(str(content.get("mr_reality") or "").split()))
+    myth = _smart(" ".join(str(content.get("mr_myth") or "").split()))
+    why = _smart(" ".join(str(content.get("mr_why") or "").split()))
+    fact_label = " ".join(str(content.get("mr_reality_label") or "Reality").split())
+    myth_label = " ".join(str(content.get("mr_myth_label") or "Myth").split())
+    fl = sans(46, "bold", L["font"])
+    words = _split_emph(fact, content.get("card_emphasis", ""))
+    words = [(w, h and bool(content.get("card_emphasis"))) for w, h in words]
+    top = M + _lh(d, fl) + 60 * S
+    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (96, 90, 85, 78, 72), lambda p: sans(p, "semi", L["font"]),
+                                lambda p: sans(p, "semi", L["font"]), 4, 0.06)
+    zone = min(760 * S, max(620 * S, top + hh + 80 * S))
+    d.rectangle([0, 0, W, zone], fill=dk["bg"])
+    _glyph_label(d, fact_label, M, M, fl, dk["accent"], "tick")
+    _mark(d, dk, L, M + int(fl.size * 0.18))     # the site up here, so the byline keeps the whole title
+    words = [(_rs_for(w, fp), h) for w, h in words]
+    y = top + max(0, (zone - 70 * S - top - hh) // 2)
+    _draw_rich(d, words, M, y, W - 2 * M, fp, fh, dk["ink"], dk["accent"], gap)
+    # the myth, once, struck through
+    lose = t["muted"]
+    fm_l = sans(42, "bold", L["font"])
+    y = zone + 56 * S
+    _glyph_label(d, myth_label, M, y, fm_l, lose, "cross")
+    y += _lh(d, fm_l) + 24 * S
+    fm = sans(54 if len(myth.split()) <= 8 else 50, "regular", L["font"])
+    lines = _wrap(d, [(w, False) for w in _rs_for(myth, fm).split()], lambda h: fm, W - 2 * M)[:2]
+    xb = d.textbbox((0, 0), "x", font=fm)
+    for ln in lines:
+        txt = " ".join(w for w, _ in ln)
+        d.text((M, y), txt, font=fm, fill=lose)
+        mid = y + (xb[1] + xb[3]) // 2
+        d.line([(M - 4 * S, mid), (M + _tw(d, txt, fm) + 4 * S, mid)], fill=lose, width=6 * S)
+        y += _lh(d, fm) + 10 * S
+    fw = sans(40, "regular", L["font"])
+    n_why = len(_wrap(d, [(w, False) for w in _rs_for(why, fw).split()], lambda h: fw, W - 2 * M)) if why else 0
+    if why and n_why <= 2 and y + 22 * S + n_why * (_lh(d, fw) + 8 * S) <= 1125 * S:     # whole, or not at all
+        _plain(d, _rs_for(why, fw), M, y + 22 * S, W - 2 * M, fw, t["body"], 8 * S)
     _byline(img, d, t, L, name, title, H - M, avatar=avatar)
     return img
 
@@ -914,7 +1208,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
     import author_photos
     cid = (company or {}).get("id", "")
     has_photo = photo is not None or (bool(cid) and author_photos.count(cid) > 0)
-    layout = layout if layout in LAYOUTS + ("explainer", "object") else choose_layout(
+    layout = layout if layout in LAYOUTS + ("explainer", "object") + COMPARE_V3 else choose_layout(
         content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""),
         prefer=str((company or {}).get("card_prefer") or ""))
     if layout == "photo" and photo is None:
@@ -959,13 +1253,26 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         layout = "quote"
     if layout == "stat" and not str(content.get("dg_number") or "").strip():
         layout = "quote"
+    if layout == "turn" and not all(_turn_pair(content)):
+        layout = "quote"
+    if layout == "levels" and len(_level_rows(content)) < 3:
+        layout = "turn" if all(_turn_pair(content)) else "quote"
+    if layout == "myth" and not (str(content.get("mr_reality") or "").strip() and str(content.get("mr_myth") or "").strip()):
+        layout = "quote"
     draw = {"photo": lambda: _photo_layout(content, company, L, author, photo),
             "quote": lambda: _quote_layout(content, company, L, author, avatar),
             "poster": lambda: _poster_layout(content, company, L, author, avatar),
             "compare": lambda: _compare_layout(content, company, L, author, avatar),
             "list": lambda: _list_layout(content, company, L, author, avatar),
-            "stat": lambda: _stat_layout(content, company, L, author, avatar)}[layout]
-    img = _done(draw())
+            "stat": lambda: _stat_layout(content, company, L, author, avatar),
+            "turn": lambda: _turn_layout(content, company, L, author, avatar),
+            "levels": lambda: _levels_layout(content, company, L, author, avatar),
+            "myth": lambda: _myth_layout(content, company, L, author, avatar)}[layout]
+    drawn = draw()
+    if drawn is None:     # the Turn's pair would need type under 85 px: the line on the quote card
+        layout = "quote"
+        drawn = _quote_layout(content, company, L, author, avatar)
+    img = _done(drawn)
     if EDITORIAL_JUDGE:
         try:
             score = C._craft_score(img)
