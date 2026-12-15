@@ -1,5 +1,5 @@
 """
-search.py — Tavily-powered real-time industry news search.
+search.py — real-time industry news search: Tavily while its month's free searches last, then Firecrawl.
 
 Key improvements:
 - Post-type-aware queries: each post type gets a different search angle
@@ -14,12 +14,18 @@ import os
 import random
 import re
 import requests
+import time
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 
 load_dotenv()
 
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")
+# Firecrawl reads the lead article (fetch_article) and takes over the searches when Tavily refuses (_search).
+# FIRECRAWL_API_KEY="" switches both off.
+FIRECRAWL_API_KEY = os.getenv("FIRECRAWL_API_KEY", "").strip()
+# auto: Tavily first, Firecrawl when Tavily refuses; firecrawl: Firecrawl only; tavily: never fall back
+SEARCH_PROVIDER = (os.getenv("SEARCH_PROVIDER", "auto") or "auto").strip().lower()
 
 # ── Per-post-type search angle templates ─────────────────────────────────────
 # Each produces a different news angle so runs on the same day stay diverse.
@@ -220,8 +226,9 @@ def tavily_usage() -> tuple[int, int]:
 
 
 def tavily_watch() -> None:
-    """Daily: warn the team at 90% of the month's searches, and again when they are gone."""
-    if not TAVILY_API_KEY:
+    """Daily: warn the team at 90% of the month's searches, and again when they are gone. Only when nothing stands
+    behind Tavily: with Firecrawl covering (auto), a used-up Tavily is expected every month and needs no action."""
+    if not TAVILY_API_KEY or _firecrawl_covers():
         return
     used, limit = tavily_usage()
     if not limit or used < 0.9 * limit:
@@ -236,16 +243,70 @@ def tavily_watch() -> None:
                          if out else "At about 70 searches a day it runs out within days. Set a new key or plan on Render before it does.")))
 
 
-def _tavily_down(reason: str) -> None:
+def _tavily_down(reason: str, code: int = 0) -> None:
     import notify
-    day = datetime.now(timezone.utc).date().isoformat()
-    notify.ops_alert(f"tavily:down:{day}", "Tavily search is failing: daily posts have no news",
+    if code in (401, 403):   # the key itself is refused: that needs a new key, not waiting for the month
+        notify.ops_alert(f"tavily:key:{_today()[:7]}", "Tavily's key is refused" + (": Firecrawl runs the news searches"
+                         if _firecrawl_covers() else ": daily posts have no news"),
+                         f"Tavily refused the key ({reason}). " + ("Firecrawl runs every news search meanwhile (2 credits "
+                         "each). Set a working TAVILY_API_KEY on Render, or leave Firecrawl to carry them."
+                         if _firecrawl_covers() else "Posts are written without news until TAVILY_API_KEY (or "
+                         "FIRECRAWL_API_KEY) on Render works."))
+        return
+    if _firecrawl_covers():   # once a month, for information: nothing stops
+        notify.ops_alert(f"tavily:moved:{_today()[:7]}", "Tavily is used up: news searches moved to Firecrawl",
+                         f"Tavily refused a search ({reason}). Firecrawl now runs the news searches (2 credits each) "
+                         "until Tavily's month resets; Tavily is tried again each day. Nothing to do unless Firecrawl "
+                         "runs low, which has its own alert.")
+        return
+    notify.ops_alert(f"tavily:down:{_today()}", "Tavily search is failing: daily posts have no news",
                      f"Tavily refused a search ({reason}). Posts are written without news until it is fixed: "
                      "check the plan's usage and TAVILY_API_KEY on Render.")
 
 
+def _today() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _firecrawl_covers() -> bool:
+    return bool(FIRECRAWL_API_KEY) and SEARCH_PROVIDER != "tavily"
+
+
+# A refusal (a dead key, a used-up plan, a rate limit), not a bad query. A rate limit (429) is retried once and then
+# hands over only that search; a dead key or a used-up month hands over the rest of the day (15 Dec 2026 audit)
+REFUSED = (401, 403, 429, 432)
+DAY_OUT = (401, 403, 432)
+# The day Tavily last refused: Firecrawl takes the rest of that day's searches, and Tavily is tried again the next day
+_TAVILY_OUT = {"day": ""}
+
+
+def tavily_available() -> bool:
+    return bool(TAVILY_API_KEY) and SEARCH_PROVIDER != "firecrawl" and _TAVILY_OUT["day"] != _today()
+
+
+def mark_tavily_out(reason: str) -> None:
+    if _firecrawl_covers():
+        _TAVILY_OUT["day"] = _today()
+        logging.warning(f"[News] Tavily refused ({reason}); Firecrawl takes the searches for the rest of today")
+
+
 def _tavily(query: str, depth: str, num_results: int, **filters) -> dict:
-    response = requests.post(
+    for attempt in range(2):
+        response = _tavily_post(query, depth, num_results, **filters)
+        if response.status_code != 429 or attempt:
+            break
+        time.sleep(2)   # busy, not refused: one more try before this search goes to Firecrawl
+    if response.status_code in DAY_OUT:   # a dead key or a used-up month, not a bad query
+        try:
+            _tavily_down(f"HTTP {response.status_code}: {response.text[:160]}", response.status_code)
+        except Exception:
+            pass
+    response.raise_for_status()
+    return response.json()
+
+
+def _tavily_post(query: str, depth: str, num_results: int, **filters):
+    return requests.post(
         "https://api.tavily.com/search",
         json={
             "api_key": TAVILY_API_KEY,
@@ -258,13 +319,139 @@ def _tavily(query: str, depth: str, num_results: int, **filters) -> dict:
         },
         timeout=12,
     )
-    if response.status_code in (401, 403, 429, 432):   # a dead key or a used-up plan, not a bad query
+
+
+# ── Firecrawl search (10 Dec 2026) ───────────────────────────────────────────────────────────────────────────
+# The free Tavily plan (1,000 searches a month) runs out about two weeks into each month, and every daily post
+# after that was written with no news (14 Nov, 27 Nov, 9 Dec). Firecrawl's search costs 2 credits, and its key
+# already reads the lead article, so it takes over when Tavily refuses. The answer comes back in Tavily's shape,
+# so the filters and the checks below treat both the same.
+_TBS = {"day": "qdr:d", "week": "qdr:w", "month": "qdr:m", "year": "qdr:y"}
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def _fc_text(s, title: str = "") -> str:
+    """Firecrawl's snippets are the top of a page's markdown ("# Title\\n![](data:image…)"): its plain words, without
+    the title repeated at the start."""
+    t = str(s or "")
+    t = re.sub(r"!\[[^\]]*\]\([^)]*\)?", " ", t)               # images, a cut-off one too
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)?", r"\1", t)            # links -> their text
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"(?m)^\s*(#{1,6}|[-*>|])\s+", "", t)
+    t = re.sub(r"\*\*|__|#{2,}", "", t)
+    t = " ".join(t.split())
+    tt = " ".join(str(title or "").split())
+    if tt and t.lower().startswith(tt.lower()):
+        t = t[len(tt):].lstrip(" .:-|")
+    return t
+
+
+def _fc_date(s) -> str:
+    """'3 days ago', 'yesterday', 'Dec 5, 2026', '5 December 2026', '2026-12-05' → '2026-12-05'; '' when unreadable."""
+    s = str(s or "").strip().lower()
+    if not s:
+        return ""
+    now = datetime.now(timezone.utc)
+    from datetime import timedelta
+    m = re.match(r"(\d+|an?|one)\s+(minute|min|hour|day|week|month|year)s?\s+ago", s)
+    if m or s in ("yesterday", "today", "just now"):
+        n = 1 if not m or m.group(1) in ("a", "an", "one") else int(m.group(1))
+        unit = (m.group(2) if m else ("day" if s == "yesterday" else "minute"))
+        days = {"minute": n / 1440, "min": n / 1440, "hour": n / 24, "day": n, "week": 7 * n, "month": 30 * n, "year": 365 * n}[unit]
+        if s in ("today", "just now"):
+            days = 0
+        return (now - timedelta(days=days)).date().isoformat()
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        return m.group(0)
+    m = re.search(r"\b([a-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})", s) or re.search(r"\b(\d{1,2})\s+([a-z]{3})[a-z]*\.?,?\s+(\d{4})", s)
+    if m:
+        a, b, y = m.groups()
+        mon, day = (a, b) if a.isalpha() else (b, a)
+        if mon in _MONTHS:
+            try:
+                return datetime(int(y), _MONTHS[mon], int(day)).date().isoformat()
+            except ValueError:
+                return ""
+    return ""
+
+
+def _firecrawl_down(reason: str) -> None:
+    try:
+        import notify
+        notify.ops_alert(f"firecrawl:down:{_today()}", "Firecrawl is refusing requests: posts may have no news",
+                         f"Firecrawl refused a request ({reason}). The lead article's text, and the news searches "
+                         "whenever Tavily is used up, stop until it is fixed: check the credits and FIRECRAWL_API_KEY "
+                         "on Render.")
+    except Exception:
+        pass
+
+
+# Firecrawl searches like Google: every word must match, so the templates' padding ("breaking news … 2026 business
+# workplace") found nothing where "executive coaching India" found eight stories (10 Dec 2026). The date window
+# does the job of "latest" and the year.
+_FC_FILLER = {"breaking", "news", "latest", "recent", "biggest", "new", "this", "week", "month", "today", "development",
+              "announcement", "announcements", "update", "updates", "business", "workplace"}
+
+
+def _fc_query(q: str) -> str:
+    words = [w for w in str(q or "").split() if w.lower().strip(",.") not in _FC_FILLER and not re.fullmatch(r"(19|20)\d\d", w)]
+    return " ".join(words) or str(q or "")
+
+
+def _firecrawl_search(query: str, num_results: int, **filters) -> dict:
+    """Tavily's arguments in, Tavily's answer shape out: {"results": [{title, url, content, published_date}]}."""
+    if not FIRECRAWL_API_KEY:
+        raise RuntimeError("no FIRECRAWL_API_KEY")
+    doms = list(filters.get("include_domains") or [])
+    # Firecrawl's news search returns nothing with a site: filter (tested 10 Dec), so a search kept to the author's
+    # sites is a web search over the same dates
+    news = filters.get("topic") == "news" and not doms
+    body = {"query": _fc_query(query) + (" " + " OR ".join(f"site:{d}" for d in doms) if doms else ""),
+            "limit": max(1, min(int(num_results or 5), 20)), "timeout": 20000}
+    if news:
+        body["sources"] = [{"type": "news"}]
+    tbs = _TBS.get(filters.get("time_range") or "")
+    if tbs:
+        body["tbs"] = tbs
+    for attempt in range(2):   # the key allows about 15-25 requests a minute; 09:00 runs several profiles at once
+        r = requests.post("https://api.firecrawl.dev/v2/search", headers={"Authorization": f"Bearer {FIRECRAWL_API_KEY}"},
+                          json=body, timeout=15)
+        if r.status_code != 429 or attempt:
+            break
+        time.sleep(4 + 4 * random.random())
+    if r.status_code in (401, 402, 403):
+        _firecrawl_down(f"search: HTTP {r.status_code}: {r.text[:160]}")
+    r.raise_for_status()
+    data = (r.json() or {}).get("data") or {}
+    items = data if isinstance(data, list) else (data.get("news") if news else data.get("web")) or []
+    out = []
+    for it in items:
+        title = _fc_text(it.get("title"))
+        if not title or not it.get("url"):   # a bare link with no headline isn't a story the writer can cite
+            continue
+        out.append({"title": title, "url": it.get("url") or "",
+                    "content": _fc_text(it.get("snippet") or it.get("description") or "", title),
+                    "published_date": _fc_date(it.get("date")),
+                    "windowed": bool(tbs)})   # the search kept to the dates itself, even where a result shows none
+    return {"results": out}
+
+
+def _search(query: str, depth: str, num_results: int, **filters) -> dict:
+    """One search: Tavily while it answers, then Firecrawl (SEARCH_PROVIDER). A Tavily refusal hands the rest of
+    the day to Firecrawl; a Tavily timeout or server error hands over this one search."""
+    if tavily_available():
         try:
-            _tavily_down(f"HTTP {response.status_code}: {response.text[:160]}")
-        except Exception:
-            pass
-    response.raise_for_status()
-    return response.json()
+            return _tavily(query, depth, num_results, **filters)
+        except Exception as e:
+            if not _firecrawl_covers():
+                raise
+            code = getattr(getattr(e, "response", None), "status_code", 0)
+            if code in DAY_OUT:
+                mark_tavily_out(f"HTTP {code}")
+    if not _firecrawl_covers():
+        raise RuntimeError("no search provider: TAVILY_API_KEY and FIRECRAWL_API_KEY are unset or switched off")
+    return _firecrawl_search(query, num_results, **filters)
 
 
 def search_industry_news(
@@ -283,7 +470,7 @@ def search_industry_news(
     phrases written for this topic the way headlines word it (autonomous.topic_queries); one is
     used as it is, without the templates, region or context, which turned a topic like "Hyperscaler
     and marketplace co-sell" into job ads and workplace reports."""
-    if not TAVILY_API_KEY:
+    if not (TAVILY_API_KEY or FIRECRAWL_API_KEY):
         return []
 
     year = datetime.now(timezone.utc).year
@@ -331,7 +518,8 @@ def search_industry_news(
             body = (r.get("content") or r.get("snippet") or "")[:700].lower()
             if anchors and not (any(a in title for a in anchors) or sum(a in body for a in anchors) >= 2):
                 continue
-            if news_only and not r.get("published_date"):   # a "this week" search: an undated page isn't this week's news
+            # a "this week" search: an undated page isn't this week's news, unless the search engine kept to the dates
+            if news_only and not (r.get("published_date") or r.get("windowed")):
                 continue
             key = " ".join(re.findall(r"[a-z0-9]+", title)[:7])
             if key in seen:                                   # one story, syndicated to several sites
@@ -342,20 +530,20 @@ def search_industry_news(
 
     def gather(q: str) -> list:
         try:
-            data = _tavily(q, "advanced", fetch, **window)
+            data = _search(q, "advanced", fetch, **window)
             if news_only and len(usable(data, q)) < 2:
                 # A quiet week in a small niche: widen to the month rather than
                 # drop the date limit.
-                data = _tavily(q, "advanced", fetch, topic="news", time_range="month")
+                data = _search(q, "advanced", fetch, topic="news", time_range="month")
             elif fresh and len(usable(data, q)) < 2:
                 # A take with too little from the past month: the past year, and only then anything
-                data = _tavily(q, "advanced", fetch, time_range="year")
+                data = _search(q, "advanced", fetch, time_range="year")
                 if len(usable(data, q)) < 2:
-                    data = _tavily(q, "advanced", fetch)
+                    data = _search(q, "advanced", fetch)
         except Exception:
             # Fallback: a simpler query, still recent
             try:
-                data = _tavily(f"{industry} latest news {year}", "basic", fetch, time_range="month")
+                data = _search(f"{industry} latest news {year}", "basic", fetch, time_range="month")
             except Exception:
                 return []
         return _screen(industry, q, usable(data, q))
@@ -367,9 +555,9 @@ def search_industry_news(
     doms = clean_domains(sites)
     if doms:
         try:
-            d = _tavily(query, "advanced", fetch, include_domains=doms, **window)
+            d = _search(query, "advanced", fetch, include_domains=doms, **window)
             if not usable(d, query) and window:
-                d = _tavily(query, "advanced", fetch, include_domains=doms, time_range="month")
+                d = _search(query, "advanced", fetch, include_domains=doms, time_range="month")
             found = _screen(industry, query, usable(d, query))
         except Exception:
             found = []
@@ -415,7 +603,6 @@ def format_news_context(results: list[dict]) -> str:
 # Firecrawl key, the first article of a search is fetched once (one credit), cached a week for every profile that
 # meets it, and the writer and the fact check see up to NEWS_ARTICLE_CHARS of it. Without a key, or on any
 # failure, nothing changes: the snippet alone, as before. FIRECRAWL_API_KEY="" switches it off.
-FIRECRAWL_API_KEY = os.getenv("FIRECRAWL_API_KEY", "").strip()
 NEWS_ARTICLE_CHARS = int(os.getenv("NEWS_ARTICLE_CHARS", "4000") or 4000)
 _ARTICLE_SKIP = re.compile(r"\.(pdf|png|jpe?g|gif|mp4|zip)(\?|$)|linkedin\.com|facebook\.com|x\.com|twitter\.com|youtube\.com", re.I)
 
@@ -457,7 +644,7 @@ def fetch_article(url: str) -> str:
         hit = None
     text = ""
     try:
-        r = requests.post("https://api.firecrawl.dev/v1/scrape",
+        r = requests.post("https://api.firecrawl.dev/v2/scrape",   # v1 answers 410 for newer keys (15 Dec 2026)
                           headers={"Authorization": f"Bearer {FIRECRAWL_API_KEY}"},
                           json={"url": url, "formats": ["markdown"], "onlyMainContent": True, "timeout": 15000},
                           timeout=20)
@@ -466,8 +653,13 @@ def fetch_article(url: str) -> str:
             text = _article_text(data.get("markdown") or "", NEWS_ARTICLE_CHARS)
         else:
             logging.warning(f"[News] article fetch {r.status_code} for {url[:80]}")
+            if r.status_code in (401, 402, 403, 410):   # the key or the API, not the page: from 4 Dec 2026 every
+                _firecrawl_down(f"article: HTTP {r.status_code}: {r.text[:160]}")   # fetch failed unseen
+            if r.status_code in (401, 402, 403, 408, 410, 429) or r.status_code >= 500:
+                return ""   # not the page's fault: try it again next time instead of caching nothing for a week
     except Exception as e:
         logging.warning(f"[News] article fetch failed for {url[:80]}: {e}")
+        return ""
     try:
         import db
         db.news_pages.update_one({"url": url}, {"$set": {"url": url, "text": text, "fetched_at": datetime.now(timezone.utc)}},
@@ -486,3 +678,79 @@ def enrich_lead(results: list[dict]) -> list[dict]:
                 r["body"] = body
             break
     return results
+
+
+def read_pages(urls: list[str], cap: int = 30000) -> dict:
+    """{url: the page's text, at most cap characters} through Firecrawl, 1 credit a page, three at a time. Pages that
+    fail, PDFs and social posts are left out; {} without a key. For the morning ideas' fact check when Tavily's
+    extract is used up."""
+    urls = [u for u in dict.fromkeys(urls or []) if str(u or "").startswith("http") and not _ARTICLE_SKIP.search(u)]
+    if not urls or not FIRECRAWL_API_KEY:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(u: str):
+        try:
+            r = requests.post("https://api.firecrawl.dev/v2/scrape", headers={"Authorization": f"Bearer {FIRECRAWL_API_KEY}"},
+                              json={"url": u, "formats": ["markdown"], "onlyMainContent": True, "timeout": 15000}, timeout=25)
+            if r.status_code in (401, 402, 403, 410):
+                _firecrawl_down(f"page read: HTTP {r.status_code}: {r.text[:160]}")
+            if r.status_code == 200:
+                md = ((r.json() or {}).get("data") or {}).get("markdown") or ""
+                md = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", md)          # images
+                md = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", md)      # links -> their text (a URL's digits are not a source's numbers)
+                return u, md[:cap]
+        except Exception:
+            logging.warning(f"[News] page read failed for {u[:80]}")
+        return u, ""
+
+    with ThreadPoolExecutor(3) as ex:
+        return {u: t for u, t in ex.map(one, urls) if t}
+
+
+# ── Credits watch ──────────────────────────────────────────────────────────────────────────────────────────────
+# The live Firecrawl key ran out around 4 Dec 2026 and nothing said so: every article read failed for six days.
+FIRECRAWL_LOW = int(os.getenv("FIRECRAWL_LOW_CREDITS", "1000") or 1000)
+
+
+def firecrawl_credits() -> int | None:
+    """Credits left on the Firecrawl key (a free call); None when it can't be read."""
+    return _firecrawl_credit_check()[0]
+
+
+def _firecrawl_credit_check() -> tuple:
+    """(credits left or None, HTTP status or 0 when the call itself failed)."""
+    try:
+        r = requests.get("https://api.firecrawl.dev/v2/team/credit-usage",
+                         headers={"Authorization": f"Bearer {FIRECRAWL_API_KEY}"}, timeout=12)
+    except Exception:
+        return None, 0
+    try:
+        return int(((r.json() or {}).get("data") or {}).get("remainingCredits")), r.status_code
+    except Exception:
+        return None, r.status_code
+
+
+def firecrawl_watch() -> None:
+    """Daily: warn the team when Firecrawl's credits fall below FIRECRAWL_LOW."""
+    if not FIRECRAWL_API_KEY:
+        return
+    left, status = _firecrawl_credit_check()
+    import notify
+    if status in (401, 402, 403):   # the key is refused: say so every day until it's fixed (15 Dec 2026 audit)
+        notify.ops_alert(f"firecrawl:key:{_today()}", "Firecrawl's key is refused: news searches and article reads fail",
+                         f"Firecrawl answered HTTP {status} for the FIRECRAWL_API_KEY on Render. With Tavily also out, "
+                         "every daily post is written without news. Set a working key on Render.")
+        return
+    if left is None or left >= FIRECRAWL_LOW:
+        return
+    notify.ops_alert(f"firecrawl:low:{_today()}", f"Firecrawl credits low: {left} left",
+                     f"The Firecrawl key has {left} credits left. A news search costs 2 and an article read 1: about "
+                     "200-500 a day with Firecrawl running every search. Top it up, or set another key as "
+                     "FIRECRAWL_API_KEY on Render, before it runs out.")
+
+
+def search_watch() -> None:
+    """Daily, before the 09:00 IST runs: Firecrawl's credits, and Tavily's month when nothing stands behind it."""
+    firecrawl_watch()
+    tavily_watch()

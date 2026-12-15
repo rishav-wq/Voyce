@@ -796,13 +796,13 @@ def startup():
         id="morning_ideas",
         replace_existing=True,
     )
-    # Tavily's monthly searches: warn the team at 90% and when they are gone (search.tavily_watch), before the
-    # 09:00 IST runs each day
-    from search import tavily_watch
+    # The news search's credits, before the 09:00 IST runs each day (search.search_watch): Firecrawl's running low,
+    # and Tavily's month running out when Firecrawl isn't there to take over
+    from search import search_watch
     scheduler.add_job(
-        tavily_watch,
+        search_watch,
         trigger=CronTrigger(hour=2, minute=30, timezone="UTC"),
-        id="tavily_watch",
+        id="search_watch",
         replace_existing=True,
     )
     # The same catch-up every half hour (4 Dec 2026): a run killed mid-way (a redeploy, a crash) is retried once its

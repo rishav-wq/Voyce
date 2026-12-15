@@ -19,6 +19,7 @@ import requests
 
 import llm
 from autonomous import news_search_args, profile_topics, topic_queries
+import search
 from search import TAVILY_API_KEY, search_industry_news
 
 logger = logging.getLogger(__name__)
@@ -34,18 +35,22 @@ _SCORES = ("specific", "timely", "theirs", "hook", "useful")
 
 def _full_text(urls: list[str]) -> dict:
     """The articles' own text, so a number from the second half of a story isn't taken for an
-    invention (the search only returns ~600 characters of each). {url: text}; {} on failure."""
+    invention (the search only returns ~600 characters of each). {url: text}; {} on failure.
+    Tavily's extract while its month lasts, then Firecrawl (1 credit a page)."""
     urls = [u for u in dict.fromkeys(urls) if u][:10]
-    if not urls or not TAVILY_API_KEY:
+    if not urls:
         return {}
-    try:
-        r = requests.post("https://api.tavily.com/extract",
-                          json={"api_key": TAVILY_API_KEY, "urls": urls, "extract_depth": "basic"}, timeout=40)
-        r.raise_for_status()
-        return {x.get("url"): (x.get("raw_content") or "")[:30000] for x in r.json().get("results") or []}
-    except Exception:
-        logger.exception("[Ideas] could not read the articles")
-        return {}
+    if search.tavily_available():
+        try:
+            r = requests.post("https://api.tavily.com/extract",
+                              json={"api_key": TAVILY_API_KEY, "urls": urls, "extract_depth": "basic"}, timeout=40)
+            if r.status_code in search.DAY_OUT:   # a dead key or a used-up month, not a busy minute
+                search.mark_tavily_out(f"extract HTTP {r.status_code}")
+            r.raise_for_status()
+            return {x.get("url"): (x.get("raw_content") or "")[:30000] for x in r.json().get("results") or []}
+        except Exception:
+            logger.warning("[Ideas] Tavily could not read the articles; trying Firecrawl")
+    return search.read_pages(urls)
 
 
 def _norm(s: str) -> str:
