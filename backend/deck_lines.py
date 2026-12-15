@@ -313,33 +313,36 @@ def _page(t: dict):
 
 
 def _mark(d, t: dict, num: int, total: int, key: str):
-    d.text((M, 56 * S), f"{num} / {total}", font=_body(26, key, "semi"), fill=t["muted"])
+    d.text((M, 56 * S), f"{num} / {total}", font=_body(30, key, "semi"), fill=t["muted"])   # 30 px floor (16 Dec 2026)
 
 
 def _name_bar(img, d, t: dict, name: str, title: str, avatar, key: str):
-    size = 60 * S
+    """The author on the cover and the last slide. 16 Dec 2026: name 36 and title 32 px with an 84 px photo, as on the
+    cards (they were 30 and 24, about 11 and 9 px on a phone)."""
+    size = 84 * S
     y = H - 64 * S - size
     try:
         import designs
         designs._photo(img, avatar, name, M, y, size, {**t, "accent": t["accent"]}, ring=False)
     except Exception:
         d.ellipse([M, y, M + size, y + size], fill=t["accent"])
-    fn, ft = _body(30, key, "semi"), _body(24, key)
-    x = M + size + 20 * S
+    fn, ft = _body(36, key, "semi"), _body(32, key)
+    x = M + size + 22 * S
     if title:
-        d.text((x, y + 2 * S), C._fit_one_line(d, name, fn, CW - size), font=fn, fill=t["ink"])
-        d.text((x, y + size // 2 + 4 * S), C._fit_one_line(d, title, ft, CW - size), font=ft, fill=t["muted"])
+        top = y + (size - (_lh(d, fn) + 4 * S + _lh(d, ft))) // 2
+        d.text((x, top), C._fit_one_line(d, name, fn, CW - size), font=fn, fill=t["ink"])
+        d.text((x, top + _lh(d, fn) + 4 * S), C._fit_one_line(d, title, ft, CW - size), font=ft, fill=t["muted"])
     else:
         d.text((x, y + (size - _lh(d, fn)) // 2), C._fit_one_line(d, name, fn, CW - size), font=fn, fill=t["ink"])
 
 
 def _source(d, t: dict, text: str, key: str):
     if text:
-        f = _body(26, key)
+        f = _body(32, key)   # 32 px floor (16 Dec 2026; it was 26)
         d.text((M, H - 64 * S - _lh(d, f)), C._fit_one_line(d, text, f, CW), font=f, fill=t["muted"])
 
 
-def _title(d, t: dict, text: str, key: str, y: int, sizes=(84, 76, 68, 62)) -> int:
+def _title(d, t: dict, text: str, key: str, y: int, sizes=(84, 76, 70, 64)) -> int:   # 64+ reads two-up
     f, lines, h = _fit(d, text, sizes, lambda p: _disp(p, key), CW, 260 * S, 3)
     return _draw_lines(d, lines, f, M, y, t["ink"]) + 30 * S
 
@@ -415,10 +418,10 @@ def _bars(s, t, key, num, total):
 def _steps(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
-    y0 = _title(d, t, s["title"], key, 170 * S, (76, 68, 62))
+    y0 = _title(d, t, s["title"], key, 170 * S, (76, 70, 64))
     items, room = s["items"], H - 150 * S - y0
     r = 40 * S
-    for px, npx in ((48, 34), (44, 32), (40, 30), (36, 28)):
+    for px, npx in ((48, 36), (44, 34), (40, 32), (36, 32)):
         ft, fn = _body(px, key, "semi"), _body(npx, key)
         blocks = []
         for it in items:
@@ -465,7 +468,7 @@ def _chips(s, t, key, num, total):
 def _compare(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
-    y = _title(d, t, s["title"], key, 170 * S, (76, 68, 62)) + 30 * S
+    y = _title(d, t, s["title"], key, 170 * S, (76, 70, 64)) + 30 * S
     colw, g = (CW - 28 * S) // 2, 28 * S
     fh, fi = _body(42, key, "bold"), _body(36, key, "semi")
     cols = [(s["left"], M, t["panel"], t["muted"], t["rule"]), (s["right"], M + colw + g, t["marker"], t["ink"], None)]
@@ -488,7 +491,7 @@ def _compare(s, t, key, num, total):
 def _check(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
-    y = _title(d, t, s["title"], key, 170 * S, (76, 68, 62)) + 20 * S
+    y = _title(d, t, s["title"], key, 170 * S, (76, 70, 64)) + 20 * S
     for px in (46, 42, 38):
         f = _body(px, key, "semi")
         blocks = [C._wrap(d, it, f, CW - 90 * S)[:2] for it in s["items"]]
