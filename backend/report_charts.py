@@ -58,7 +58,7 @@ def render(raw, layout, source="", company=None, wide=False):
     from designs import _contrast
     title, counts, series, metrics = parse(raw, layout)
     both = bool(counts and metrics)
-    wide = both and wide
+    wide = False   # 15 Dec 2026 audit: the 1600x860 layout showed its text at 6-7 px on a phone; portrait only
     w, h = (1600, 860) if wide else (1080, 1350 if both else 1080)
     s = 2
     img = Image.new("RGB",(w*s,h*s),"white")
@@ -70,14 +70,21 @@ def render(raw, layout, source="", company=None, wide=False):
     if _contrast(primary,(255,255,255)) < 3:
         primary = c._mix(primary,navy,.4)
     teal = (0,135,128) if math.dist(primary,(0,135,128)) > 105 else violet
-    colors = [primary,(242,164,56),(181,195,219),teal]
+
+    def readable(col, need=3.0):   # every segment at 3:1 or better on white (its orange was 2.07, its grey 1.78)
+        for k in range(11):
+            mixed = c._mix(col, navy, k/10)
+            if _contrast(mixed, (255,255,255)) >= need:
+                return mixed
+        return navy
+    colors = [primary, readable((242,164,56)), readable((181,195,219)), readable(teal)]
     rule = (222,229,242)
 
     @lru_cache(None)
     def font(px,weight):
         return c._font(px*s,bold=weight==2,semi=weight==1)
 
-    def label(x,y,txt,px,limit,col=navy,align="m",weight=0,minimum=24):
+    def label(x,y,txt,px,limit,col=navy,align="m",weight=0,minimum=30):   # 30 px floor (11 Dec craft rules)
         while px >= minimum:
             f=font(px,weight)
             if d.textlength(txt,font=f) <= limit*s:
@@ -170,14 +177,14 @@ def render(raw, layout, source="", company=None, wide=False):
             y+=39*(y-cy)/r
             space=(min(w-pad-x,x-(740 if wide else pad))*2 if not side else
                    w-pad-x if side==1 else x-(740 if wide else pad))
-            if d.textlength(key,font=font(27,0))>space*s and " " in key:
+            if d.textlength(key,font=font(32,0))>space*s and " " in key:
                 words=key.split()
                 split=min(range(1,len(words)),key=lambda j:abs(len(" ".join(words[:j]))-len(" ".join(words[j:]))))
                 parts=[" ".join(words[:split])," ".join(words[split:])]
             else:
                 parts=[key]
             for j,part in enumerate(parts):
-                label(x,y+(j-(len(parts)-1)/2)*32,part,28,space,navy,{-1:"r",0:"m",1:"l"}[side])
+                label(x,y+(j-(len(parts)-1)/2)*36,part,32,space,navy,{-1:"r",0:"m",1:"l"}[side])
         for column,color in ((1,primary),(2,teal)):
             pts=[point(i,m[column]/100) for i,m in enumerate(metrics)]
             polygon(pts,tuple(color)+(40 if column==1 else 16,))
@@ -187,23 +194,34 @@ def render(raw, layout, source="", company=None, wide=False):
                 circle(x,y,7,color)
                 if column==2:
                     circle(x,y,3,(255,255,255))
-        items=[d.textlength(key,font=font(28,1))/s+80 for key in series]
+        items=[d.textlength(key,font=font(30,1))/s+80 for key in series]
         if sum(items)+52>(740 if wide else 950):
             raise ValueError("Shorten the two series names.")
         left=cx-(sum(items)+52)/2
         for idx,text in enumerate(series):
             line((left,legend_y),(left+59,legend_y),primary if idx==0 else teal,5,idx==1)
-            label(left+75,legend_y,text,28,items[idx]-70,navy,"l",1)
+            label(left+75,legend_y,text,30,items[idx]-70,navy,"l",1)
             left+=items[idx]+52
         alt.append("Scores out of 100 for "+series[0]+" and "+series[1])
         alt.extend(f"{k} {a} and {b}" for k,a,b in metrics)
     line((pad,h-94),(w-pad,h-94),rule)
     name=str((company or {}).get("name") or "")
     detail="Scores out of 100" if metrics else f"{total:,} total"
-    info="   /   ".join(x for x in [source.strip(),detail] if x)
+    # The footer at 30 px (11 Dec floors): the name with the full line if it fits, else the name with the source,
+    # else the line without the name, else the source alone (15 Dec 2026: sources over ~36 characters were refused)
+    fits = lambda txt, room: d.textlength(txt, font=font(30,0)) <= room*s
+    src = source.strip()
+    for who, parts in ((name, [src, detail]), (name, [src]), ("", [src, detail]), ("", [src])):
+        info = "   /   ".join(x for x in parts if x)
+        room = w-2*pad-(w*.34 if who else 0)
+        if info and fits(info, room):
+            name = who
+            break
+    else:
+        raise ValueError("The source is too long for this layout: keep it to about 40 characters.")
     if name:
-        label(pad,h-49,name,26,w*.32,navy,"l",1,22)
-    label(w-pad,h-49,info,25,w-2*pad-(w*.34 if name else 0),muted,"r",0,21)
+        label(pad,h-49,name,30,w*.32,navy,"l",1,30)
+    label(w-pad,h-49,info,30,room,muted,"r",0,30)
     buf=io.BytesIO()
     img.resize((w,h),Image.Resampling.LANCZOS).save(buf,"PNG")
     return buf.getvalue(),title,". ".join(alt+[source] if source else alt)

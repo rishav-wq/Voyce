@@ -1635,7 +1635,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
     bars = [b for b in bars if b and len(b) == 3][:8 if layout in ("area", "line") else 6]
     n = max(1, len(bars))
     top = max((b[2] for b in bars), default=0)
-    if all(b[1].endswith("%") for b in bars):
+    if all(b[1].endswith("%") for b in bars) and top >= 30:   # small shares keep a scale they can be read on
         top = max(top, 100)
     full = W - 2 * M
 
@@ -1658,7 +1658,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
         font = _body(32)
         wrapped = _wrap(d, caption, font, full)
         if len(wrapped)>2 or any(_line_w(d, line, font)>full for line in wrapped):
-            raise ValueError("Source is too wide")
+            raise ValueError("The source is too long for the chart: keep it to one short line, like 'Client survey, 2026'.")
         foot -= _block_h(d, caption, font, full, 4*S)
         _write(d, caption, font, M, foot, full, readable(t["muted"], 4.5), 4*S)
         foot -= 42*S
@@ -1669,7 +1669,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
                 >= ((n*114 if layout in ("bars","dots") else 410)+80)*S):
             break
     else:
-        raise ValueError("Chart claim would be clipped")
+        raise ValueError("This chart has too many rows for its headline: use fewer rows, or try again.")
     for line in lines:
         d.text((M,y), " ".join(word for word,_ in line), font=headline, fill=t["ink"])
         y += _step(d,headline)+6*S

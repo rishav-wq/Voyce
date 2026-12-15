@@ -2207,8 +2207,11 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
                                         pick if 0 <= pick < len(g("dg_events")) else len(g("dg_events")) - 1, name, title, avatar)
         else:
             return None
-    except Exception:
+    except Exception as e:
         logging.exception("[Image] diagram failed")
+        # the drawing's own reason, written for the author, reaches the Write page (15 Dec 2026 audit: every failure
+        # said "Shorten them or try horizontal bars", even when Bars was chosen or the source was the problem)
+        content["_draw_error"] = str(e) if isinstance(e, ValueError) and str(e).endswith(".") else ""
         return None
     if meta is not None:
         meta.update(format="diagram", theme=theme, kind=kind)
@@ -2697,7 +2700,7 @@ def _chart_share(value: str, label: str, rest: str, text: str) -> dict:
     if pct is None or not 0 <= pct <= 100:
         return {"dg_share_value": "", "dg_share_pct": None, "dg_share_label": "", "dg_rest_label": ""}
     return {"dg_share_value": value, "dg_share_pct": pct,
-            "dg_share_label": " ".join((label or "").split()[:6]), "dg_rest_label": " ".join((rest or "").split()[:4])}
+            "dg_share_label": " ".join((label or "").split()[:10]), "dg_rest_label": " ".join((rest or "").split()[:4])}
 
 
 def _pairs(xs, n: int = 6, words: int = 4) -> list:
@@ -3308,7 +3311,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
         if png:
             return png
         if content.get("chart_layout"):
-            raise ValueError("Chart labels do not fit")
+            raise ValueError(content.get("_draw_error") or "Chart labels do not fit")
         items = content.get("dg_items") or content.get("nb_items") or content.get("dg_right") or []
         if items:
             content = {**content, "card_points": items, "card_headline": content.get("dg_title") or content.get("key_line", "")}

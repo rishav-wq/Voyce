@@ -2370,7 +2370,8 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             try:
                 opts = render_ai_image_options(content, chart_profile, author=author,
                                                theme=request.theme, n=request.options)
-            except ValueError:
+            except ValueError as exc:
+                why = str(exc) if str(exc).endswith(".") else ""   # the drawing's own reason, for the author
                 if request.chart_layout == "auto" and content.get("diagram_kind") == "chart":
                     content["chart_layout"] = "bars"
                     try:
@@ -2381,7 +2382,9 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 else:
                     opts = []
             if not opts or any(o.get("format") != "diagram" for o in opts):
-                raise HTTPException(status_code=400, detail="CHART_DATA:These labels do not fit. Shorten them or try horizontal bars.")
+                why = locals().get("why") or content.get("_draw_error") or ""
+                raise HTTPException(status_code=400, detail="CHART_DATA:" + (why or "These labels do not fit. Shorten them "
+                                                                                     "or try horizontal bars."))
             png_bytes = opts[0]["png"]
             headline = content.get("dg_title", "") or content.get("dg_line", "")
             if shot:
