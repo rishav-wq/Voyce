@@ -1513,6 +1513,16 @@ def stat_card(t: dict, number: str, line: str, source: str, name: str, author_ti
     """One number as the picture: as large as fits, what it means under it, where it comes from."""
     img, d, y, foot = _diagram_top(t, "", tag)
     mw = W - 2 * M
+    num_col = t["accent"]
+    try:
+        import editorial
+        # 15 Dec 2026 audit: a light house colour drew the number at 1.6:1 on white; darken it to 3:1, and write
+        # ₹ in the line as "Rs" when the serif has no rupee sign (it printed as an empty box)
+        num_col = editorial._legible(t["accent"], t["bg"], t["ink"], need=3.0)
+        if os.path.basename(getattr(_display(40, t), "path", "")).startswith(editorial._NO_RUPEE):
+            line = editorial._rs(line)
+    except Exception:
+        pass
     fnum = _fit(d, number, (340, 300, 260, 230, 200, 170, 140), lambda z: _display(z, t), mw, 1)
     fl = _fit(d, line, (70, 64, 58, 52, 46, 42), lambda z: _display(z, t), mw, 4, even=True)
     fs = _body(32)
@@ -1524,9 +1534,9 @@ def stat_card(t: dict, number: str, line: str, source: str, name: str, author_ti
         import editorial
         if editorial.number_w(d, number, fnum) > mw:
             fnum = _display(int(fnum.size / S * mw / editorial.number_w(d, number, fnum)), t)
-        editorial.draw_number(d, M, yy, number, fnum, t["accent"])
+        editorial.draw_number(d, M, yy, number, fnum, num_col)
     except Exception:
-        d.text((M, yy), number, font=fnum, fill=t["accent"])
+        d.text((M, yy), number, font=fnum, fill=num_col)
     yy = _write(d, line, fl, M, yy + hn + 40 * S, mw, t["ink"], 10 * S)
     if src:
         d.text((M, yy + 40 * S), C._fit_one_line(d, src, fs, mw), font=fs, fill=t["muted"])
