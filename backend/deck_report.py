@@ -467,6 +467,20 @@ def _photo_box(img, d, t, pic, box, focus=(0.5, 0.4)):
     d.rectangle(box, outline=t["rule"], width=2 * S)
 
 
+def _load(p, kind: str = ""):
+    """A figure's photo: a work_media id (as the writer gives it), a path or an image; None when it can't be read."""
+    if not isinstance(p, str) or not p.startswith("wm_"):
+        return p
+    try:
+        import base64, io
+        import db
+        doc = db.work_media.find_one({"id": p}, {"_id": 0, "image": 1, "kind": 1})
+        im = Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB")
+        return {"image": im, "kind": doc.get("kind") or kind}
+    except Exception:
+        return None
+
+
 def _figure(s, t, num, total, fig=1, **kw):
     """The author's own work pictures as a report figure: one or two photos, a "Fig." caption and the source.
     A line above them when the slide makes a point (the photos are the proof of it)."""
@@ -476,7 +490,10 @@ def _figure(s, t, num, total, fig=1, **kw):
     if s.get("text"):
         f, ls, _h = _fit_bal(d, s["text"], (70, 64, 58), lambda p: _serif(p, "medium"), CW, 260 * S, 3, 1.08)
         y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.08) + 40 * S
-    pics = s["photos"][:2]
+    pics = [_load(p, k) for p, k in zip(s["photos"][:2], (s.get("kinds") or []) + [""] * 2)]
+    pics = [p for p in pics if p]
+    if not pics:
+        return _line({"text": s.get("text") or s.get("caption", ""), "sub": ""}, t, num, total, **kw)
     fc = _sans(30)
     cap_h = L._lh(d, fc) * 2 + 40 * S
     bottom = BOTTOM - 30 * S - cap_h

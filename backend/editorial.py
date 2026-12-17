@@ -991,6 +991,21 @@ def _myth_layout(content, company, L, author, avatar):
     return img
 
 
+def _list_or_tipsheet(content, company, L, author, avatar):
+    """The Report family's tip sheet ("Field guide", cards_report.py) for profiles with that look (18 Dec 2026);
+    the list layout for everyone else, or when the tip sheet can't be drawn."""
+    try:
+        import deck_report
+        if deck_report.on(company):
+            import cards_report
+            img = cards_report.tipsheet(content, company, author, avatar)
+            if img is not None:
+                return img
+    except Exception as e:
+        logger.warning(f"[Editorial] tip sheet failed, drawing the list layout: {e}")
+    return _list_layout(content, company, L, author, avatar)
+
+
 def _list_layout(content, company, L, author, avatar):
     t = L["light"]
     img, d = _page(t)
@@ -1263,7 +1278,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
             "quote": lambda: _quote_layout(content, company, L, author, avatar),
             "poster": lambda: _poster_layout(content, company, L, author, avatar),
             "compare": lambda: _compare_layout(content, company, L, author, avatar),
-            "list": lambda: _list_layout(content, company, L, author, avatar),
+            "list": lambda: _list_or_tipsheet(content, company, L, author, avatar),
             "stat": lambda: _stat_layout(content, company, L, author, avatar),
             "turn": lambda: _turn_layout(content, company, L, author, avatar),
             "levels": lambda: _levels_layout(content, company, L, author, avatar),

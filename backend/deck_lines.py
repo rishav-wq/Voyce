@@ -31,7 +31,9 @@ logger = logging.getLogger(__name__)
 
 STYLE = os.getenv("CAROUSEL_STYLE", "lines").strip().lower()
 MIN_SLIDES, MAX_SLIDES = 6, 12
-KINDS = ("cover", "line", "big", "bars", "steps", "chips", "compare", "check", "end")
+KINDS = ("cover", "line", "big", "bars", "steps", "chips", "compare", "check", "end",
+         "dots", "ledger", "framework", "figure")   # the last four: 18 Dec 2026, drawn by deck_report.py
+MAX_DOTS = 400
 
 
 def on() -> bool:
@@ -50,7 +52,8 @@ Rules for the slides:
   otherwise a "line" with that fact. Never a list, an agenda or an introduction on slide 2.
 - Every inner slide carries ONE idea and makes sense on its own, without the slides around it.
 - Slide kinds (use the fields shown, nothing else):
-  - "line": one sentence, at most 15 words ("text"), with an optional "sub" of at most 20 words.
+  - "line": one sentence, at most 15 words ("text"), with an optional "sub" of at most 20 words, and an optional
+    "mark": 2 to 4 words copied exactly from its own "text" that carry the point (a highlighter). At most two marks.
   - "big": a number from the material ("number", exactly as the material states it), what it counts ("label", at most
     8 words), one line on what it means ("line", at most 20 words) and where it comes from ("source", at most 8 words).
     ONLY a number the material states. Never round, convert or invent one.
@@ -65,8 +68,21 @@ Rules for the slides:
     placed second to last.
   - "end": the last point in one line, at most 12 words. Never a call to action, never "follow", "DM", "comment",
     "link", "save this" or an offer.
-- At least two visual slides (big, bars, steps, chips, compare). With numbers in the material, use big or bars for
-  them; without numbers, use steps, chips or compare.
+  - "dots": a count shown as one dot per unit ("number" as the material states it, e.g. "250 + 100"; "label" at most 8
+    words; "parts": 1 to 3 of {"label" at most 3 words, "n": a whole number the material states}, together 12 to 400;
+    "source"). ONLY counts the material states. At most one.
+  - "ledger": the key numbers on one page ("title" at most 6 words; "rows": 3 to 5 of {"label" at most 6 words,
+    "value" exactly as the material states it}; "source"). When the material has 3 or more numbers that belong
+    together. At most one.
+  - "framework": the author's own named method or model ("title" at most 7 words; "items": 3 to 6 parts of at most 3
+    words each, in the material's own words). ONLY when the material names it. At most one.
+  - "figure": the author's own photos, ONLY from the list "Photos you may use" ("photos": 1 or 2 of their ids;
+    "text": optional line of at most 12 words that the photos prove; "caption": what they show, at most 16 words,
+    from the photo notes and the material only: never name a campaign, client, place or date the photo's own note or
+    tags don't name). At most two. Never without that list.
+- At least two visual slides (big, bars, dots, ledger, steps, chips, compare, framework, figure). With numbers in the
+  material, use big, bars, dots or ledger for them; without numbers, use steps, chips, compare or framework. A photo
+  that shows the work is the strongest proof: use it when one fits.
 - No emojis, no icons, no hashtags on slides, no "swipe". Plain words a 15-year-old uses. The author's voice.
 - Never invent a fact, number, client, quote or story. Everything comes from the material.
 
@@ -88,6 +104,10 @@ SCHEMA = """{
     {"kind": "chips", "title": "...", "items": ["..."]},
     {"kind": "compare", "title": "...", "left": {"head": "...", "items": ["..."]}, "right": {"head": "...", "items": ["..."]}},
     {"kind": "check", "title": "...", "items": ["..."]},
+    {"kind": "dots", "number": "...", "label": "...", "parts": [{"label": "...", "n": 0}], "source": "..."},
+    {"kind": "ledger", "title": "...", "rows": [{"label": "...", "value": "..."}], "source": "..."},
+    {"kind": "framework", "title": "...", "items": ["..."]},
+    {"kind": "figure", "photos": ["wm_..."], "text": "", "caption": "..."},
     {"kind": "end", "text": "..."}
   ],
   "post_text": "..."
@@ -98,7 +118,11 @@ def generate(context: str, source_text: str, company: dict | None = None) -> dic
     """A deck in this style from the same context the earlier writer gets, as a carousel content dict, or None
     (then the caller uses the earlier design)."""
     from llm import generate_json
-    prompt = (f"{context}\n\nBuild the carousel around the most useful or surprising idea in the material. "
+    photos = _photos_for(company, source_text)
+    shelf = ("\n\nPhotos you may use (the author's own; id: what it is, its note):\n" +
+             "\n".join(f"- {p['id']}: {p.get('kind', '')}, {', '.join(p.get('tags') or [])}: {p.get('note', '')}"
+                       for p in photos.values())) if photos else "\n\nPhotos you may use: none, so no figure slides."
+    prompt = (f"{context}{shelf}\n\nBuild the carousel around the most useful or surprising idea in the material. "
               f"Return ONLY valid JSON in this shape:\n{SCHEMA}")
     try:
         raw = generate_json(prompt, system=SYSTEM, max_tokens=5000, temperature=0.7,
@@ -106,11 +130,42 @@ def generate(context: str, source_text: str, company: dict | None = None) -> dic
     except Exception as e:
         logger.warning(f"[Deck] lines writer failed: {e}")
         return None
-    deck = clean(raw or {}, source_text)
+    deck = clean(raw or {}, source_text, photos)
     if not deck:
         logger.info("[Deck] lines deck too thin after checks; earlier design instead")
         return None
     return to_content(deck)
+
+
+def _photos_for(company: dict | None, text: str, limit: int = 8) -> dict:
+    """The author's work pictures this material is about (work_media's own rule: a brand or award the material names,
+    or team pictures when it is about the team), as id -> tags, kind and note. No images are read here."""
+    cid = (company or {}).get("id")
+    if not cid or not text:
+        return {}
+    try:
+        import work_media as WM
+        docs = list(WM._col().find({"company_id": cid}, {"_id": 0, "image": 0}))
+        named = [d for d in docs if d.get("kind") != "team" and any(WM._named(t, text) for t in d.get("tags") or [])]
+        if not named and WM._TEAM_WORDS.search(text):
+            named = [d for d in docs if d.get("kind") == "team"]
+        named.sort(key=lambda d: (int(d.get("uses") or 0), d.get("used_at") or ""))
+        return {d["id"]: {k: d.get(k) for k in ("id", "kind", "tags", "note")} for d in named[:limit]}
+    except Exception:
+        logger.warning("[Deck] work pictures unavailable", exc_info=True)
+        return {}
+
+
+def _mark_words(mark, text: str) -> str:
+    """The highlighter words, only when they are a run of the line's own words (2 to 4)."""
+    norm = lambda w: "".join(ch for ch in w.lower() if ch.isalnum())
+    want = [w for w in str(mark or "").split() if norm(w)]
+    have = [norm(w) for w in text.split()]
+    if not 2 <= len(want) <= 4:
+        return ""
+    want_n = [norm(w) for w in want]
+    ok = any(have[i:i + len(want_n)] == want_n for i in range(len(have) - len(want_n) + 1))
+    return " ".join(want) if ok else ""
 
 
 # ── the checks ─────────────────────────────────────────────────────────────────────────────────────
@@ -130,8 +185,9 @@ def _items(xs, lo: int, hi: int, words: int) -> list:
     return out[:hi] if len(out) >= lo else []
 
 
-def clean(raw: dict, source: str) -> dict | None:
-    """The writer's slides that the material and the type limits allow; None when fewer than MIN_SLIDES remain."""
+def clean(raw: dict, source: str, photos: dict | None = None) -> dict | None:
+    """The writer's slides that the material and the type limits allow; None when fewer than MIN_SLIDES remain.
+    photos: the work pictures the writer was offered (a figure may use only those)."""
     slides = raw.get("slides") if isinstance(raw, dict) else None
     if not isinstance(slides, list):
         return None
@@ -144,6 +200,52 @@ def clean(raw: dict, source: str) -> dict | None:
             text = _t(s.get("text"), 10 if k == "cover" else 15)
             if text:
                 out.append({"kind": k, "text": text, "sub": _t(s.get("sub"), 14 if k == "cover" else 20)})
+                if k == "line" and sum(1 for x in out if x.get("mark")) < 2:
+                    mk = _mark_words(s.get("mark"), text)
+                    if mk:
+                        out[-1]["mark"] = mk
+        elif k == "dots" and not any(x["kind"] == "dots" for x in out):
+            parts = []
+            for pt in (s.get("parts") or [])[:3]:
+                try:
+                    n = int(str((pt or {}).get("n", "")).replace(",", ""))
+                except (TypeError, ValueError):
+                    parts = []
+                    break
+                lab = _t((pt or {}).get("label"), 3)
+                if not (lab and n > 0 and C._number_in(str(n), source)):
+                    parts = []
+                    break
+                parts.append({"label": lab, "n": n})
+            label = _t(s.get("label"), 8)
+            if parts and label and 12 <= sum(p["n"] for p in parts) <= MAX_DOTS:
+                num = " ".join(str(s.get("number") or "").split())[:14]
+                num = num if num and C._number_in(num.split()[0], source) else " + ".join(str(p["n"]) for p in parts)
+                out.append({"kind": "dots", "number": num, "label": label, "parts": parts, "source": _t(s.get("source"), 8)})
+        elif k == "ledger" and not any(x["kind"] == "ledger" for x in out):
+            rows = []
+            for r in (s.get("rows") or [])[:5]:
+                lab = _t((r or {}).get("label"), 6)
+                val = " ".join(str((r or {}).get("value") or "").split())[:14]
+                if lab and val and C._number_in(val, source):
+                    rows.append({"label": lab, "value": val})
+            title = _t(s.get("title"), 6)
+            if title and len(rows) >= 3:
+                out.append({"kind": "ledger", "title": title, "rows": rows, "source": _t(s.get("source"), 8)})
+        elif k == "framework" and not any(x["kind"] == "framework" for x in out):
+            items = [x for x in (_t(i, 3) for i in (s.get("items") or [])[:6] if not isinstance(i, dict)) if x]
+            title = _t(s.get("title"), 7)
+            fw = C._framework_parts(title, items, source) if title and items else {"fw_parts": []}
+            if fw.get("fw_parts") and len(fw["fw_parts"]) == len(items):
+                out.append({"kind": "framework", "title": title, "items": fw["fw_parts"]})
+        elif k == "figure" and photos and sum(1 for x in out if x["kind"] == "figure") < 2:
+            ids = [i for i in (s.get("photos") or []) if isinstance(i, str) and i in photos][:2]
+            used = {i for x in out if x["kind"] == "figure" for i in x["photos"]}
+            ids = [i for i in ids if i not in used]
+            if ids:
+                kinds = [photos[i].get("kind", "") for i in ids]
+                out.append({"kind": "figure", "photos": ids, "kinds": kinds, "text": _t(s.get("text"), 12),
+                            "caption": _t(s.get("caption"), 16), "source": _t(s.get("source"), 8)})
         elif k == "end":
             text = _t(s.get("text"), 12)
             if text and not _ASK.search(text):
@@ -553,9 +655,24 @@ def _check(s, t, key, num, total):
 _DRAW = {"line": _line, "big": _big, "bars": _bars, "steps": _steps, "chips": _chips, "compare": _compare, "check": _check}
 
 
+def _plain(s: dict) -> dict | None:
+    """A slide of a kind only "The Report" draws (deck_report.py), as the nearest kind this look has; None to leave it
+    out (a figure with no line: this look has no photo slide)."""
+    k = s.get("kind")
+    if k == "dots":
+        return {"kind": "big", "number": s["number"], "label": s["label"], "line": "", "source": s.get("source", "")}
+    if k == "ledger":
+        return {"kind": "chips", "title": s["title"], "items": [f"{r['label']}: {r['value']}" for r in s["rows"][:4]]}
+    if k == "framework":
+        return {"kind": "steps", "title": s["title"], "items": [{"text": x, "note": ""} for x in s["items"]]}
+    if k == "figure":
+        return {"kind": "line", "text": s["text"], "sub": ""} if s.get("text") else None
+    return s
+
+
 def render(content: dict, t: dict, t_dark: dict, name: str, title: str, avatar, font_key: str = "") -> list:
     """The deck's slides as images (1080 x 1350): the cover and end line on the dark set, the rest on the light one."""
-    slides = content.get("lines_slides") or []
+    slides = [x for x in (_plain(s) for s in content.get("lines_slides") or []) if x]
     title = (title or "").split("|")[0].strip()   # the first part of a long headline-style designation
     light, dark = _theme(t), _theme(t_dark)
     total, out = len(slides), []
