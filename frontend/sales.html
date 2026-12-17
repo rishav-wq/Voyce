@@ -929,6 +929,8 @@ const STAGE_CARDS = [
 // Broad categories (Rishav, 20 Nov 2026: "categorise them so it's easy to understand"), read from each lead's segment and source,
 // so older leads get one too. First match wins: the order matters ("Veteran consultant/trainer" is a consultant, "Coach / trainer" a coach).
 const CATEGORIES = [
+  // Firms and founders with a job post for someone to write the founder's LinkedIn (Rishav, 17 Dec 2026: "add them in a new category")
+  ["hiring", "Hiring a LinkedIn writer", /hiring a linkedin writer/i],
   ["asked", "Asked for LinkedIn help", /asked for linkedin|social intent/i],
   ["abroad", "Abroad", /abroad/i],
   ["it", "IT services founders", /IT services|exporter/i],
