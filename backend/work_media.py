@@ -150,8 +150,29 @@ def match(company: dict | None, post_text: str) -> dict | None:
         return None
 
 
+def match_many(company: dict | None, post_text: str, k: int = 4) -> list:
+    """Up to k work pictures for this post, best first, by the same rule as match() (18 Dec 2026: the Report look's
+    collage, cards_report.collage), with their pictures. [] when none fits."""
+    cid = (company or {}).get("id")
+    if not cid or not post_text:
+        return []
+    try:
+        docs = list(_col().find({"company_id": cid}, {"_id": 0, "image": 0}))
+        ids = [d["id"] for d in _pool(docs, post_text)[:k]]
+        full = {d["id"]: d for d in _col().find({"id": {"$in": ids}}, {"_id": 0})} if ids else {}
+        return [full[i] for i in ids if i in full]
+    except Exception:
+        return []
+
+
 def _pick(docs: list, post_text: str) -> dict | None:
     """The best of these pictures for the post, by their tags, kinds and notes (no images needed)."""
+    pool = _pool(docs, post_text)
+    return pool[0] if pool else None
+
+
+def _pool(docs: list, post_text: str) -> list:
+    """The pictures that fit the post, best first (match's rule; see _pick)."""
     named = [d for d in docs if d.get("kind") != "team" and any(_named(t, post_text) for t in d.get("tags") or [])]
     has_numbers = bool(re.search(r"\d[\d,.]*\s*(%|x\b|m\b|cr\b|crore|lakh|million|k\b)", post_text, re.I))
     order = {"results": 0 if has_numbers else 2, "campaign": 1, "award": 1}
@@ -170,7 +191,7 @@ def _pick(docs: list, post_text: str) -> dict | None:
         scored = [(fit(d), d) for d in docs if d.get("kind") == "team"]
         scored = [(s, d) for s, d in scored if s is not None and s > 0]
         pool = [d for s, d in sorted(scored, key=lambda x: (-x[0], int(x[1].get("uses") or 0), x[1].get("used_at") or ""))]
-    return pool[0] if pool else None
+    return pool
 
 
 def picture(doc: dict, w: int = 1080, h: int = 1350):

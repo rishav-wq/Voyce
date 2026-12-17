@@ -1848,6 +1848,29 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
         try:
             import io
             import work_media
+            # The Report look (18 Dec 2026): three or more of their pictures fit the post, so all of them, as one
+            # "image register" (cards_report.collage); one picture goes out as it is, below
+            try:
+                import deck_report
+                if deck_report.on(company):
+                    many = work_media.match_many(company, post_text, 4)
+                    # one project only: every picture shares the first one's tag (Maddiee's "Domino's" set). Untagged
+                    # team pictures come from different days (a trip, a pickleball poster, an office selfie), so a team
+                    # post keeps its one best picture
+                    lead = next(iter(many[0].get("tags") or []), "") if many else ""
+                    many = [d for d in many if lead and lead in (d.get("tags") or [])]
+                    if len(many) >= 3:
+                        import cards_report
+                        im = cards_report.collage(many, company, post_text)
+                        if im is not None:
+                            buf = io.BytesIO()
+                            im.save(buf, format="PNG")
+                            for d in many:
+                                work_media.mark_used(d)
+                            return {"png": buf.getvalue(), "format": "work", "kind": "collage", "band": "photo",
+                                    "alt": "; ".join((d.get("note") or "") for d in many)[:200] or "the author's work"}
+            except Exception as e:
+                logger.warning(f"[Autonomous] work collage skipped: {e}")
             wm = work_media.match(company, post_text)
             if wm is not None:
                 im = work_media.picture(wm)

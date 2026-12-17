@@ -115,3 +115,105 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
         fo = R._sans(30)
         d.text((M, FOOT + 30 * S), C._fit_one_line(d, who, fo, CW), font=fo, fill=t["muted"])
     return img   # at the drawing scale: editorial._done brings it to 1080 x 1350
+
+
+def _frame_tag(d, t: dict, x: int, y: int, label: str):
+    """A frame number on a paper chip in a photo's corner (the contact sheet's numbers)."""
+    f = R._sans(30, "bold")
+    w = int(d.textlength(label, font=f)) + 28 * S
+    h = L._lh(d, f) + 20 * S
+    d.rectangle([x, y, x + w, y + h], fill=t["bg"], outline=t["ink"], width=2 * S)
+    d.text((x + 14 * S, y + 10 * S), label, font=f, fill=t["ink"])
+
+
+def _pencil(d, box, seed: int = 0):
+    """The editor's red grease-pencil box round the frame that proves it (Magnum contact sheets): four slightly
+    overshooting, slightly tilted strokes. Deterministic: the same picture always gets the same marks."""
+    x0, y0, x1, y1 = box
+    j = lambda k: ((seed * 31 + k * 17) % 13 - 6) * S
+    w = 7 * S
+    for a, b in (((x0 - 14 * S, y0 + j(1)), (x1 + 16 * S, y0 + j(2))), ((x1 + j(3), y0 - 16 * S), (x1 + j(4), y1 + 12 * S)),
+                 ((x1 + 12 * S, y1 + j(5)), (x0 - 16 * S, y1 + j(6))), ((x0 + j(7), y1 + 14 * S), (x0 + j(8), y0 - 12 * S))):
+        d.line([a, b], fill=R.RED_PEN, width=w)
+
+
+def _caption_bit(note: str) -> str:
+    bit = re.split(r"[.;,:(]", note or "", maxsplit=1)[0].strip()
+    return " ".join(bit.split()[:6])
+
+
+def _captions(pics: list, post_text: str) -> list:
+    """Short register captions, one per picture, written from each picture's own note (the library's notes read like
+    alt text: "Domino's logo over pizza image"); the cleaned notes when the writer is unavailable."""
+    plain = [_caption_bit(doc.get("note", "")) for _, doc in pics]
+    try:
+        from llm import generate_json, CLAUDE_CHECK_MODEL
+        notes = "\n".join(f"{i + 1}. {doc.get('kind', '')}, {', '.join(doc.get('tags') or [])}: {doc.get('note', '')}"
+                          for i, (_, doc) in enumerate(pics))
+        out = generate_json(
+            f"The post:\n{(post_text or '')[:1200]}\n\nThe photos, with the library's note on each:\n{notes}\n\n"
+            'Return {"captions": ["..."]}: one caption per photo, in order, 2 to 6 words, like a report\'s picture '
+            "register (\"The results card\", \"ET Brand Disruption trophy\", \"A creator in a Domino's store\"). Only "
+            "what that photo's own note says: never a name, place, date, number or campaign the note doesn't give. "
+            "No full stop.", max_tokens=300, temperature=0.2, model=CLAUDE_CHECK_MODEL)
+        caps = [" ".join(str(c).split()[:7]).rstrip(".") for c in (out or {}).get("captions") or []]
+        if len(caps) == len(pics) and all(caps):
+            return caps
+    except Exception:
+        pass
+    return plain
+
+
+def collage(docs: list, company: dict | None, post_text: str = "") -> Image.Image | None:
+    """3 or 4 of the author's own work pictures as one "image register" (+31% for a real group photo in MagicPost,
+    +41% on event posts): numbered frames, the proof frame circled in red pencil, captions keyed to the numbers.
+    1080 x 1350, or None with fewer than three pictures."""
+    import base64, io
+    pics = []
+    for doc in docs[:4]:
+        try:
+            pics.append((Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB"), doc))
+        except Exception:
+            continue
+    if len(pics) < 3:
+        return None
+    light, _dark = _palettes(company)
+    t = light
+    name = (company or {}).get("name", "")
+    img, d = R._page(t)
+    R._masthead(d, t, name)
+    kinds = {doc.get("kind", "") for _, doc in pics}
+    tag = next((x for _, doc in pics for x in (doc.get("tags") or []) if x), "")
+    kick = ("team" if kinds == {"team"} else next(iter(kinds)) if len(kinds) == 1 else "work") + (f" · {tag}" if tag and kinds != {"team"} else "")
+    y = R._kicker(d, t, kick, 172 * S)
+    first = next((l.strip() for l in (post_text or "").splitlines() if l.strip()), "")
+    first = re.split(r"(?<=[.!?])\s", first, maxsplit=1)[0].strip()
+    if first and len(first.split()) <= 12:
+        f, ls, _h = R._fit_bal(d, first, (64, 58, 54), lambda p: R._serif(p), CW, 150 * S, 2, 1.06)
+        y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 10 * S
+    y += 24 * S
+    fc = R._sans(30)
+    caps = [f"{i + 1:02d} {c}." for i, c in enumerate(_captions(pics, post_text))]
+    cap_lines = C._wrap(d, " ".join(caps), fc, CW)[:3]
+    cap_h = len(cap_lines) * int(L._lh(d, fc) * 1.25)
+    bottom = FOOT - 34 * S - cap_h - 30 * S
+    g = 24 * S
+    if len(pics) == 3:   # a lead frame, then two
+        lead_h = int((bottom - y - g) * 0.56)
+        half = (CW - g) // 2
+        boxes = [(M, y, W - M, y + lead_h), (M, y + lead_h + g, M + half, bottom), (M + half + g, y + lead_h + g, W - M, bottom)]
+    else:                # two by two
+        half_w, half_h = (CW - g) // 2, (bottom - y - g) // 2
+        boxes = [(M + c * (half_w + g), y + r * (half_h + g), M + c * (half_w + g) + half_w, y + r * (half_h + g) + half_h)
+                 for r in (0, 1) for c in (0, 1)]
+    proof = next((i for i, (_, doc) in enumerate(pics) if doc.get("kind") in ("results", "award")), None)
+    for i, ((im, doc), box) in enumerate(zip(pics, boxes)):
+        R._photo_box(img, d, t, {"image": im, "kind": doc.get("kind", "")}, box)
+        _frame_tag(d, t, box[0] + 16 * S, box[1] + 16 * S, f"{i + 1:02d}")
+    if proof is not None:
+        _pencil(d, boxes[proof], seed=proof + 3)
+    L._draw_lines(d, cap_lines, fc, M, bottom + 30 * S, t["muted"], 1.25)
+    d.rectangle([M, FOOT, W - M, FOOT + 2 * S], fill=t["rule"])
+    fo = R._sans(30)
+    d.text((M, FOOT + 30 * S), C._fit_one_line(d, f"Photos: {name}, from their own work", fo, CW), font=fo, fill=t["muted"])
+    return img.resize((C.IMG_POST_W, C.IMG_POST_H), Image.LANCZOS) if S != 1 else img
