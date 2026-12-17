@@ -480,7 +480,7 @@ const waTo = l => [l.phone, l.firm_phone].filter(n => !isBadNum(l, n)).map(waMob
 const WA_DAILY = 20;   // they go from Rishav's personal number: a restriction would cost him his own WhatsApp
 const BUILTIN_SCRIPTS = [
   { key: "wa_intro", title: "WhatsApp intro: ask before calling", when: "First message to a lead with a mobile number, instead of a cold call. Rishav sends it from his own WhatsApp, one person at a time. Add a line of your own when you know something about them",
-    body: "Hi {first_name}, Rishav here, founder of Voyce. {found}\n\n{impact} Voyce writes a post for you every morning in your own voice, and nothing goes out without your OK.\n\nWorth a quick 10-min call this week? If it's not your thing, just say so and I won't message again \u{1F642}" },
+    body: "Hi {first_name}, Rishav here, founder of Voyce. {found}\n\n{impact} Voyce writes a post for you every morning in your own voice, and nothing goes out without your OK.\n\nWorth a quick 10-min call this week? If it's not your thing, just say so and I won't message again." },   // no emoji: WhatsApp desktop showed the 🙂 as "�" (17 Dec 2026)
   { key: "wa_followup", title: "WhatsApp follow-up (only once)", when: "3 days after the intro, only if there's no reply. Never send a second follow-up",
     body: "Hi {first_name}, just bumping this up. Happy to send you 2 or 3 sample posts written in your voice first, so you can see if it's any good. Want me to?" },
   { key: "wa_yes", title: "WhatsApp: book the call", when: "As soon as they say yes on WhatsApp",
@@ -512,10 +512,23 @@ function waSentToday() {
   const d = today();
   return leads.reduce((n, l) => n + (l.history || []).filter(h => h.text === "WhatsApp intro sent" && h.at && ymd(new Date(h.at)) === d).length, 0);   // the whole team: everyone sends from the one Voyce number
 }
+// A lead can carry its own message in its notes, written for it during research (Rishav, 17 Dec 2026: the button sent the
+// generic intro to a founder who was hiring a LinkedIn writer). A line "WhatsApp:" or "WhatsApp follow-up:" starts it; it runs
+// until the next such heading ("LinkedIn note…:", "Email (subject…):") or the end of the notes.
+const NOTE_MSG_HEAD = /^(WhatsApp:|WhatsApp follow-up:|LinkedIn note[^\n]*:|Email \(subject[^\n]*\):)\s*$/;
+function noteMessage(l, head) {
+  const lines = String(l?.notes || "").split("\n"), at = lines.findIndex(x => x.trim() === head);
+  if (at < 0) return "";
+  const out = [];
+  for (const x of lines.slice(at + 1)) { if (NOTE_MSG_HEAD.test(x.trim())) break; out.push(x); }
+  return out.join("\n").trim();
+}
+const NOTE_MSG_FOR = { wa_intro: "WhatsApp:", wa_followup: "WhatsApp follow-up:" };
+const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || fillScript(s?.body, l);
 function openWhatsApp(id, key) {
   const l = leads.find(x => x.id === id), s = scripts.find(x => x.key === key), num = l && waTo(l);
   if (!l || !s || !num) return;
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(fillScript(s.body, l))}`, "_blank", "noopener");
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(messageFor(s, l))}`, "_blank", "noopener");
 }
 function fillScript(body, l) { return String(body || "").replaceAll("{first_name}", firstName(l?.name)).replaceAll("{company}", l?.company || "your company").replaceAll("{my_name}", firstName(me.name) === "there" ? "___" : firstName(me.name)).replaceAll("{impact}", impactFor(l)).replaceAll("{found}", foundLine(l)); }
 // A lead with a mobile number gets the WhatsApp intro instead of the cold-call script.
@@ -1283,7 +1296,7 @@ function renderDrawer() {
         <div class="row-btns">${acts}${toCall}${lostBtn}</div>
         ${panel && panels[panel] && panel !== "delete" ? panels[panel] : ""}
         ${l.stage === "tocall" && waTo(l) && canWrite ? (() => { const n = waSentToday(); return `<div class="hint wa-count${n >= WA_DAILY ? " over" : ""}">Rishav sends these from his own WhatsApp: open this page where his WhatsApp is signed in. Intros sent today: ${n} of ${WA_DAILY}.${n >= WA_DAILY ? " That's enough for today: more can get his number flagged." : " One at a time."}</div>`; })() : ""}
-        ${s && isActive(l) ? `<div class="hint">Message: ${esc(s.title)}</div><pre id="msg">${esc(fillScript(s.body, l))}</pre><div class="row-btns"><button class="btn" data-act="copy-msg">Copy message for ${esc(firstName(l.name))}</button></div>` : ""}
+        ${s && isActive(l) ? `<div class="hint">Message: ${esc(NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key]) ? "written for this lead (from the notes)" : s.title)}</div><pre id="msg">${esc(messageFor(s, l))}</pre><div class="row-btns"><button class="btn" data-act="copy-msg">Copy message for ${esc(firstName(l.name))}</button></div>` : ""}
       </div>
     </div>
     ${canWrite ? `<form class="d-sec" id="touch-form"><h3>Log a touch or note</h3><div class="inline-form" style="padding:0">
