@@ -3259,15 +3259,25 @@
       body.innerHTML = `<div class="nt-head"><h3>Proof &amp; work</h3>
           <p>Real proof beats any drawn card: a client's WhatsApp, an email, a Google review, a dashboard, your own post with its numbers. Voyce shows it as it is, never re-typed.</p></div>
         <div class="wm-form">
-          <label>What is it?<select id="wm-kind">
+          <label>What is it?<select id="wm-kind" onchange="wmKindChange()">
             <option value="screenshot">Proof: a screenshot (message, review, result)</option>
+            <option value="pair">A before and after (two photos of the same thing)</option>
             <option value="results">A results card</option><option value="campaign">A campaign or project picture</option>
             <option value="award">An award</option><option value="team">Your team</option></select></label>
-          <label>The file<input type="file" id="wm-file" accept="image/*"><span class="pm-hint">Crop it to the message or number that matters first, and black out names and numbers that aren't yours: a phone screenshot reads best; a whole desktop window comes out too small to read.</span></label>
+          <label><span id="wm-file-lab">The file</span><input type="file" id="wm-file" accept="image/*"><span class="pm-hint">Crop it to the message or number that matters first, and black out names and numbers that aren't yours: a phone screenshot reads best; a whole desktop window comes out too small to read.</span></label>
+          <div id="wm-pair" hidden>
+            <label>The after photo, taken from the same spot if you can<input type="file" id="wm-file2" accept="image/*"></label>
+            <label>When was the before?<input id="wm-bwhen" maxlength="40" placeholder="e.g. Mar 2025"></label>
+            <label>When was the after?<input id="wm-awhen" maxlength="40" placeholder="e.g. Dec 2025"></label>
+            <label>One measured change (optional): before, after, and what it counts
+              <span style="display:flex;gap:8px"><input id="wm-fb" maxlength="20" placeholder="45"><input id="wm-fa" maxlength="20" placeholder="12"><input id="wm-fl" maxlength="40" placeholder="days to close a role"></span></label>
+          </div>
           <label>What it shows<input id="wm-note" maxlength="140" placeholder="e.g. A client's message after the leadership workshop"></label>
+          <div class="wm-single">
           <label>Who it's from (their role, never their name)<input id="wm-who" maxlength="80" placeholder="e.g. HR head, Pune manufacturer"></label>
           <label>When and where<input id="wm-when" maxlength="40" placeholder="e.g. WhatsApp, 14 Mar 2026"></label>
           <label>The line that matters (optional)<input id="wm-key" maxlength="160" placeholder="e.g. Attrition came down in the first quarter."></label>
+          </div>
           <label>What it's about: the client, brand or topic, comma-separated. A post that names one uses it.<input id="wm-tags" maxlength="200" placeholder="e.g. first-time managers, leadership workshop"></label>
           <label class="wm-perm"><input type="checkbox" id="wm-perm"> I've hidden names and numbers that aren't mine to share, or I have permission to share it.</label>
           <button type="button" class="act-btn primary" onclick="uploadWorkMedia('${id}', this)">Add</button> <span class="pm-hint" id="wm-status"></span>
@@ -3275,6 +3285,13 @@
         <div id="wm-list" class="pm-grid" style="margin-top:14px;"><div class="pm-hint">Loading…</div></div>
         <style>.wm-form label{display:block;margin:8px 0;font-size:13px;color:#33405a}.wm-form input:not([type=checkbox]),.wm-form select{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #cfd6e4;border-radius:8px;font:inherit}.wm-form .wm-perm{display:flex;gap:8px;align-items:flex-start}</style>`;
       await _renderWorkMedia(id);
+    }
+    function wmKindChange() {
+      const pair = ((document.getElementById("wm-kind") || {}).value || "") === "pair";
+      const pb = document.getElementById("wm-pair"); if (pb) pb.hidden = !pair;
+      document.querySelectorAll(".wm-single").forEach(el => { el.hidden = pair; });
+      const fl = document.getElementById("wm-file-lab"); if (fl) fl.textContent = pair ? "The before photo" : "The file";
+      const note = document.getElementById("wm-note"); if (note) note.placeholder = pair ? "e.g. Same assembly line, nine months apart" : "e.g. A client's message after the leadership workshop";
     }
     async function _renderWorkMedia(id) {
       const host = document.getElementById("wm-list"); if (!host) return;
@@ -3284,25 +3301,33 @@
       (currentProfiles || []).forEach(p => { if (p.id === id) p.work_count = list.length; });
       host.innerHTML = list.length ? list.slice().reverse().map(x => `<figure title="${_escHtml([x.kind, (x.tags || []).join(", "), x.note].filter(Boolean).join(" · "))}">
           <img src="data:image/jpeg;base64,${x.thumb || ""}" alt="${_escHtml(x.note || x.kind || "Work picture")}">
-          <button type="button" class="del" onclick="deleteWorkMedia('${id}', '${_escHtml(x.id)}')" aria-label="Remove this picture">Remove</button>
-          <span class="pm-cap">${_escHtml(x.kind === "screenshot" ? "Proof" : x.kind || "")}${x.note ? ": " + _escHtml(x.note) : ""}</span></figure>`).join("")
+          <button type="button" class="del" onclick="deleteWorkMedia('${id}', '${_escHtml(x.id)}')" aria-label="Remove this picture">${x.pair_id ? "Remove pair" : "Remove"}</button>
+          <span class="pm-cap">${_escHtml(x.kind === "screenshot" ? "Proof" : x.kind === "before" ? "Before" : x.kind === "after" ? "After" : x.kind || "")}${x.note ? ": " + _escHtml(x.note) : ""}</span></figure>`).join("")
         : `<div class="pm-hint">Nothing yet.</div>`;
     }
     async function uploadWorkMedia(id, btn) {
       const f = (document.getElementById("wm-file").files || [])[0], st = document.getElementById("wm-status");
       const v = (k) => ((document.getElementById(k) || {}).value || "").trim();
       const kind = v("wm-kind"), perm = !!(document.getElementById("wm-perm") || {}).checked;
-      if (!f) { toast("Choose the picture first.", "warn"); return; }
-      if (kind === "screenshot" && !perm) { toast("Tick the box: names hidden, or you have permission to share it.", "warn"); return; }
+      if (!f) { toast(kind === "pair" ? "Choose the before photo first." : "Choose the picture first.", "warn"); return; }
+      const f2 = (document.getElementById("wm-file2").files || [])[0];
+      if (kind === "pair" && !f2) { toast("Choose the after photo too.", "warn"); return; }
+      if ((kind === "screenshot" || kind === "pair") && !perm) { toast("Tick the box: names hidden, or you have permission to share it.", "warn"); return; }
       btn.disabled = true; if (st) st.textContent = "Adding…";
       try {
-        const r = await fetch(`/profiles/${encodeURIComponent(id)}/work-media`, { method: "POST", headers: ah(),
-          body: JSON.stringify({ image_base64: await _fileB64(f), kind, note: v("wm-note"), who: v("wm-who"), when: v("wm-when"),
-                                 key_line: v("wm-key"), tags: v("wm-tags").split(",").map(t => t.trim()).filter(Boolean), permission: perm }) });
+        const tags = v("wm-tags").split(",").map(t => t.trim()).filter(Boolean);
+        const r = kind === "pair"
+          ? await fetch(`/profiles/${encodeURIComponent(id)}/work-media/pair`, { method: "POST", headers: ah(),
+              body: JSON.stringify({ before_base64: await _fileB64(f), after_base64: await _fileB64(f2), before_when: v("wm-bwhen"),
+                                     after_when: v("wm-awhen"), note: v("wm-note"), tags, fact_before: v("wm-fb"), fact_after: v("wm-fa"),
+                                     fact_label: v("wm-fl"), permission: perm }) })
+          : await fetch(`/profiles/${encodeURIComponent(id)}/work-media`, { method: "POST", headers: ah(),
+              body: JSON.stringify({ image_base64: await _fileB64(f), kind, note: v("wm-note"), who: v("wm-who"), when: v("wm-when"),
+                                     key_line: v("wm-key"), tags, permission: perm }) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) { toast(d.detail || "That picture didn't upload.", "warn"); return; }
         toast("Added. A post about it will use it.", "success");
-        ["wm-file", "wm-note", "wm-who", "wm-when", "wm-key", "wm-tags"].forEach(k => { const el = document.getElementById(k); if (el) el.value = ""; });
+        ["wm-file", "wm-file2", "wm-note", "wm-who", "wm-when", "wm-key", "wm-tags", "wm-bwhen", "wm-awhen", "wm-fb", "wm-fa", "wm-fl"].forEach(k => { const el = document.getElementById(k); if (el) el.value = ""; });
         const pc = document.getElementById("wm-perm"); if (pc) pc.checked = false;
       } catch (_) { toast("That picture didn't upload.", "warn"); }
       finally { btn.disabled = false; if (st) st.textContent = ""; }

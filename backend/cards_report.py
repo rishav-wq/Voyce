@@ -306,3 +306,118 @@ def proof(doc: dict, company: dict | None, post_text: str = "") -> Image.Image |
     fo = R._sans(30)
     d.text((M, FOOT + 30 * S), C._fit_one_line(d, f"From {name}'s own records", fo, CW), font=fo, fill=t["muted"])
     return img.resize((C.IMG_POST_W, C.IMG_POST_H), Image.LANCZOS) if S != 1 else img
+
+
+_MONTHS = {m: i for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+
+
+def _month_index(when: str):
+    """"14 Mar 2025", "March 2025", "Mar '25", "2024" -> months since year 0 (None when there is no year)."""
+    w = (when or "").lower()
+    y = re.search(r"\b(19|20)\d{2}\b", w)
+    if not y:
+        y2 = re.search(r"'(\d{2})\b", w)
+        if not y2:
+            return None
+        year = 2000 + int(y2.group(1))
+    else:
+        year = int(y.group(0))
+    m = next((v for k, v in _MONTHS.items() if re.search(rf"\b{k}", w)), None)
+    return year * 12 + (m or 6) if m else year * 12 + 6
+
+
+def _elapsed(before_when: str, after_when: str) -> str:
+    a, b = _month_index(before_when), _month_index(after_when)
+    if a is None or b is None or b <= a:
+        return ""
+    months = b - a
+    if months >= 24:
+        return f"{months // 12} years later"
+    return f"{months} month{'s' if months != 1 else ''} later" if months >= 1 else ""
+
+
+def _chip(d, x: int, y: int, text: str, fill, ink, outline=None, px: int = 30, right: bool = False):
+    f = R._sans(px, "bold")
+    w = int(d.textlength(text, font=f)) + 28 * S
+    h = L._lh(d, f) + 20 * S
+    if right:
+        x -= w
+    d.rectangle([x, y, x + w, y + h], fill=fill, outline=outline, width=2 * S if outline else 0)
+    d.text((x + 14 * S, y + 10 * S), text, font=f, fill=ink)
+    return w, h
+
+
+def before_after(before: dict, after: dict, company: dict | None, post_text: str = "") -> Image.Image | None:
+    """"Condition report": the author's real before and after (+76% for real pairs in MagicPost's study; drawn ones
+    showed no lift), dated, with the measured change in a record strip when they gave one and the time between them.
+    Upright photos stand side by side; wide ones stack. 1080 x 1350, or None when a photo can't be read."""
+    import base64, io
+    from PIL import ImageOps
+    try:
+        pb = ImageOps.autocontrast(Image.open(io.BytesIO(base64.b64decode(before["image"]))).convert("RGB"), cutoff=1)
+        pa = ImageOps.autocontrast(Image.open(io.BytesIO(base64.b64decode(after["image"]))).convert("RGB"), cutoff=1)
+    except Exception:
+        return None
+    light, _dark = _palettes(company)
+    t = light
+    name = (company or {}).get("name", "")
+    img, d = R._page(t)
+    R._masthead(d, t, name)
+    y = R._kicker(d, t, "Exhibit · before and after", 172 * S)
+    note = " ".join(str(after.get("note") or before.get("note") or "").split())
+    first = next((l.strip() for l in (post_text or "").splitlines() if l.strip()), "")
+    first = re.split(r"(?<=[.!?])\s", first, maxsplit=1)[0].strip()
+    head = note if 3 <= len(note.split()) <= 14 else (first if 3 <= len(first.split()) <= 14 else "")
+    upright = (pb.height / pb.width + pa.height / pa.width) / 2 >= 0.9
+    if head:
+        f, ls, _h = R._fit_bal(d, head, (64, 58, 54, 50) if upright else (64, 58, 56), lambda p: R._serif(p), CW, 150 * S, 2, 1.06)
+        if " ".join(ls).split() == head.split():   # whole, or not at all
+            y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 26 * S
+    fb, fa, flab = (after.get(k) or before.get(k) or "" for k in ("fact_before", "fact_after", "fact_label"))
+    has_fact = bool(fb and fa)
+    tag_b = ("Before · " + (before.get("when") or "")).strip(" ·").upper()[:26]
+    tag_a = ("After · " + (after.get("when") or "")).strip(" ·").upper()[:26]
+    later = _elapsed(before.get("when", ""), after.get("when", "")).upper()
+    g = 24 * S
+    if upright:
+        strip_h = 230 * S if has_fact else 0
+        bottom = FOOT - 30 * S - strip_h
+        w = (CW - g) // 2
+        boxes = [(M, y, M + w, bottom), (M + w + g, y, W - M, bottom)]
+        for pic, box in zip((pb, pa), boxes):
+            R._photo_box(img, d, t, {"image": pic, "kind": "campaign"}, box, focus=(0.5, 0.45))
+        _chip(d, boxes[0][0] + 16 * S, boxes[0][1] + 16 * S, tag_b, t["bg"], t["ink"], t["ink"])
+        _chip(d, boxes[1][0] + 16 * S, boxes[1][1] + 16 * S, tag_a, t["bg"], t["accent_small"], t["accent_small"])
+        if later:
+            _chip(d, boxes[1][2] - 16 * S, boxes[1][3] - 16 * S - L._lh(d, R._sans(30, "bold")) - 20 * S, later,
+                  t["accent"], (255, 255, 255), right=True)
+        if has_fact:   # the record strip: before in grey, after in the accent, what the number counts
+            sy = bottom + 30 * S
+            d.rectangle([M, sy, W - M, sy + 2 * S], fill=t["rule"])
+            for i, (lab, val, col) in enumerate((("Before", fb, t["bar"]), ("After", fa, t["accent_text"]))):
+                x = M + i * (w + g)
+                R._spaced(d, x, sy + 22 * S, lab.upper(), R._sans(30, "bold"), t["muted"], 0.14)
+                fv = R._serif(80)
+                vb = d.textbbox((0, 0), "0", font=fv)
+                R._mtext(d, (x, sy + 62 * S - vb[1]), val, fv, col)
+                if flab:   # what the number counts, under it, with the column's whole width (it was cut beside it)
+                    fl = R._sans(34)
+                    d.text((x, sy + 62 * S + (vb[3] - vb[1]) + 14 * S), C._fit_one_line(d, flab, fl, w), font=fl, fill=t["body"])
+    else:
+        h = (FOOT - 30 * S - y - g) // 2
+        boxes = [(M, y, W - M, y + h), (M, y + h + g, W - M, y + 2 * h + g)]
+        for pic, box in zip((pb, pa), boxes):
+            R._photo_box(img, d, t, {"image": pic, "kind": "campaign"}, box, focus=(0.5, 0.5))
+        _chip(d, M + 16 * S, boxes[0][1] + 16 * S, tag_b, t["bg"], t["ink"], t["ink"])
+        _chip(d, M + 16 * S, boxes[1][1] + 16 * S, tag_a, t["bg"], t["accent_small"], t["accent_small"])
+        if has_fact:
+            for box, val in ((boxes[0], fb), (boxes[1], fa)):
+                txt = f"{val} {flab}".strip()
+                _chip(d, M + 16 * S, box[3] - 16 * S - L._lh(d, R._sans(34, "bold")) - 20 * S, txt, t["bg"], t["ink"], px=34)
+        if later:
+            fch = R._sans(30, "bold")
+            _chip(d, W - M + 8 * S, boxes[0][3] + g // 2 - (L._lh(d, fch) + 20 * S) // 2, later, t["accent"], (255, 255, 255), right=True)
+    d.rectangle([M, FOOT, W - M, FOOT + 2 * S], fill=t["rule"])
+    fo = R._sans(30)
+    d.text((M, FOOT + 30 * S), C._fit_one_line(d, f"Photos: {name}, shared with permission", fo, CW), font=fo, fill=t["muted"])
+    return img.resize((C.IMG_POST_W, C.IMG_POST_H), Image.LANCZOS) if S != 1 else img

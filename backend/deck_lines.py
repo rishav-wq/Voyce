@@ -146,6 +146,7 @@ def _photos_for(company: dict | None, text: str, limit: int = 8) -> dict:
     try:
         import work_media as WM
         docs = list(WM._col().find({"company_id": cid}, {"_id": 0, "image": 0}))
+        docs = [d for d in docs if d.get("kind") not in WM.PAIR_KINDS]   # a before/after goes out whole, not as a figure
         named = [d for d in docs if d.get("kind") != "team" and any(WM._named(t, text) for t in d.get("tags") or [])]
         if not named and WM._TEAM_WORDS.search(text):
             named = [d for d in docs if d.get("kind") == "team"]

@@ -1848,6 +1848,22 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
         try:
             import io
             import work_media
+            # A real before and after the author uploaded, about what this post names (18 Dec 2026): the strongest
+            # picture there is (+76% for real pairs), drawn as a "condition report" for every profile that has one
+            try:
+                pair = work_media.match_pair(company, post_text)
+                if pair and all(pair):
+                    import cards_report
+                    im = cards_report.before_after(pair[0], pair[1], company, post_text)
+                    if im is not None:
+                        buf = io.BytesIO()
+                        im.save(buf, format="PNG")
+                        for d in pair:
+                            work_media.mark_used(d)
+                        return {"png": buf.getvalue(), "format": "work", "kind": "before_after", "band": "photo",
+                                "alt": ("Before and after: " + (pair[1].get("note") or pair[0].get("note") or ""))[:200]}
+            except Exception as e:
+                logger.warning(f"[Autonomous] before/after skipped: {e}")
             # The Report look (18 Dec 2026): three or more of their pictures fit the post, so all of them, as one
             # "image register" (cards_report.collage); one picture goes out as it is, below
             try:

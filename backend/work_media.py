@@ -25,8 +25,11 @@ import ratelimit
 router = APIRouter()
 MAX_ITEMS = int(os.getenv("MAX_WORK_MEDIA", "300") or 300)
 LONG_SIDE = 1600
-KINDS = ("campaign", "results", "award", "team", "screenshot")   # screenshot: real proof (18 Dec 2026), a client's
-# message, a review, a result, the author's own post with its counts: +61% in MagicPost's study, +91% on opinion posts
+KINDS = ("campaign", "results", "award", "team", "screenshot", "before", "after")   # screenshot: real proof (18 Dec 2026), a client's
+# message, a review, a result, the author's own post with its counts: +61% in MagicPost's study, +91% on opinion posts.
+# before / after: a real pair (18 Dec 2026), two photos of the same thing sharing a pair_id, each with its date, and
+# optionally one measured change (fact_before -> fact_after, fact_label): +76% for real pairs. Never used alone.
+PAIR_KINDS = ("before", "after")
 _TEAM_WORDS = re.compile(r"\b(team|teammates?|hiring|hire|interns?|culture|our people|colleagues|office|celebrat\w*|"
                          r"offsite|joined us|welcome|workshops?|sessions?|students?|participants?|classroom|class|"
                          r"trainees?|batch|cohort|masterclass)\b", re.I)
@@ -54,7 +57,7 @@ def _jpeg(im, q: int = 86) -> bytes:
 
 
 def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = "", source: str = "",
-        who: str = "", when: str = "", key_line: str = "", permission: bool = False) -> dict:
+        who: str = "", when: str = "", key_line: str = "", permission: bool = False, pair: dict | None = None) -> dict:
     """Store one work picture: kind (campaign|results|award|team|screenshot) and tags (the brands, awards, clients or
     topics it shows). A screenshot also keeps who it is from (a role, never a name), when, the line that matters and
     the author's word that names are hidden or it may be shared: without that word it isn't stored."""
@@ -75,6 +78,8 @@ def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = ""
            "note": (note or "")[:140], "source": (source or "")[:300],
            "who": " ".join(str(who or "").split())[:80], "when": " ".join(str(when or "").split())[:40],
            "key_line": " ".join(str(key_line or "").split())[:160], "permission": bool(permission),
+           **({k: " ".join(str((pair or {}).get(k) or "").split())[:60] for k in ("pair_id", "fact_before", "fact_after", "fact_label")}
+              if kind in PAIR_KINDS else {}),
            "created_at": datetime.now(timezone.utc).isoformat(), "uses": 0, "used_at": ""}
     _col().insert_one(dict(doc))
     return _public(doc)
@@ -82,7 +87,7 @@ def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = ""
 
 def _public(doc: dict, thumb: bool = True) -> dict:
     out = {k: doc.get(k) for k in ("id", "w", "h", "kind", "tags", "note", "source", "created_at", "uses",
-                                   "who", "when", "key_line")}
+                                   "who", "when", "key_line", "pair_id", "fact_before", "fact_after", "fact_label")}
     if thumb and doc.get("image"):
         try:
             from PIL import Image
@@ -176,6 +181,27 @@ def match_many(company: dict | None, post_text: str, k: int = 4) -> list:
         return []
 
 
+def match_pair(company: dict | None, post_text: str) -> tuple | None:
+    """(before, after) for this post, with their pictures: a pair whose tags the post names, least used first."""
+    cid = (company or {}).get("id")
+    if not cid or not post_text:
+        return None
+    try:
+        docs = list(_col().find({"company_id": cid, "kind": {"$in": list(PAIR_KINDS)}}, {"_id": 0, "image": 0}))
+        pairs = {}
+        for d in docs:
+            pairs.setdefault(d.get("pair_id") or "", {})[d["kind"]] = d
+        ok = [p for pid, p in pairs.items() if pid and "before" in p and "after" in p
+              and any(_named(t, post_text) for t in (p["after"].get("tags") or p["before"].get("tags") or []))]
+        if not ok:
+            return None
+        best = min(ok, key=lambda p: (int(p["after"].get("uses") or 0), p["after"].get("used_at") or ""))
+        full = {d["id"]: d for d in _col().find({"id": {"$in": [best["before"]["id"], best["after"]["id"]]}}, {"_id": 0})}
+        return full.get(best["before"]["id"]), full.get(best["after"]["id"])
+    except Exception:
+        return None
+
+
 def _pick(docs: list, post_text: str) -> dict | None:
     """The best of these pictures for the post, by their tags, kinds and notes (no images needed)."""
     pool = _pool(docs, post_text)
@@ -183,7 +209,9 @@ def _pick(docs: list, post_text: str) -> dict | None:
 
 
 def _pool(docs: list, post_text: str) -> list:
-    """The pictures that fit the post, best first (match's rule; see _pick)."""
+    """The pictures that fit the post, best first (match's rule; see _pick). Halves of a before/after pair are left
+    out: they go out together or not at all (match_pair)."""
+    docs = [d for d in docs if d.get("kind") not in PAIR_KINDS]
     named = [d for d in docs if d.get("kind") != "team" and any(_named(t, post_text) for t in d.get("tags") or [])]
     has_numbers = bool(re.search(r"\d[\d,.]*\s*(%|x\b|m\b|cr\b|crore|lakh|million|k\b)", post_text, re.I))
     order = {"screenshot": -1, "results": 0 if has_numbers else 2, "campaign": 1, "award": 1}   # real proof first
@@ -277,11 +305,67 @@ def add_work_media(company_id: str, body: WorkMediaIn, x_token: str = Header(Non
         raise HTTPException(status_code=400, detail="That picture couldn't be read.")
 
 
+class WorkPairIn(BaseModel):
+    before_base64: str
+    after_base64: str
+    before_when: str = ""
+    after_when: str = ""
+    note: str = ""            # what changed, in plain words
+    tags: list[str] = []
+    fact_before: str = ""     # one measured change, e.g. "45"
+    fact_after: str = ""      # e.g. "12"
+    fact_label: str = ""      # e.g. "days to close a role"
+    permission: bool = False
+
+
+def _b64_bytes(v: str) -> bytes:
+    raw = v.split(",", 1)[1] if v.startswith("data:") else v
+    data = base64.b64decode(raw, validate=False)
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="A picture is over 12 MB.")
+    return data
+
+
+@router.post("/profiles/{company_id}/work-media/pair")
+def add_work_pair(company_id: str, body: WorkPairIn, x_token: str = Header(None)):
+    """A real before and after (18 Dec 2026): both photos at once, so a half is never stored alone."""
+    user = notes._user(x_token)
+    if not ratelimit.allow(f"work-media:{user['id']}", 30, 3600):
+        notes._too_fast()
+    company = notes._owned(company_id, user["id"])
+    if not body.permission:
+        raise HTTPException(status_code=400, detail="Tick that you may share both photos (faces, client sites).")
+    if count(company_id) + 2 > MAX_ITEMS:
+        raise HTTPException(status_code=400, detail=f"A profile keeps up to {MAX_ITEMS} work pictures.")
+    pair = {"pair_id": "pr_" + secrets.token_hex(4), "fact_before": body.fact_before, "fact_after": body.fact_after,
+            "fact_label": body.fact_label}
+    tags = [t for t in (" ".join(str(x).split())[:40] for x in body.tags or []) if t]
+    try:
+        b, a = _b64_bytes(body.before_base64), _b64_bytes(body.after_base64)
+        first = add(company, b, "before", tags, body.note, "upload", when=body.before_when, permission=True, pair=pair)
+        try:
+            second = add(company, a, "after", tags, body.note, "upload", when=body.after_when, permission=True, pair=pair)
+        except Exception:
+            _col().delete_one({"id": first["id"]})   # never half a pair
+            raise
+        return {"before": first, "after": second}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e).capitalize() + ".")
+    except Exception:
+        raise HTTPException(status_code=400, detail="Those pictures couldn't be read.")
+
+
 @router.delete("/profiles/{company_id}/work-media/{media_id}")
 def delete_work_media(company_id: str, media_id: str, x_token: str = Header(None)):
     user = notes._user(x_token)
     notes._owned(company_id, user["id"])
-    res = _col().delete_one({"company_id": company_id, "id": media_id})
+    doc = _col().find_one({"company_id": company_id, "id": media_id}, {"pair_id": 1})
+    if doc and doc.get("pair_id"):   # a before/after goes as a pair, never half
+        res = _col().delete_many({"company_id": company_id, "pair_id": doc["pair_id"]})
+    else:
+        res = _col().delete_one({"company_id": company_id, "id": media_id})
     if not res.deleted_count:
         raise HTTPException(status_code=404, detail="Not found")
     return {"ok": True}
