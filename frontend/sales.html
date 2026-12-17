@@ -515,15 +515,20 @@ function waSentToday() {
 // A lead can carry its own message in its notes, written for it during research (Rishav, 17 Dec 2026: the button sent the
 // generic intro to a founder who was hiring a LinkedIn writer). A line "WhatsApp:" or "WhatsApp follow-up:" starts it; it runs
 // until the next such heading ("LinkedIn note…:", "Email (subject…):") or the end of the notes.
+// The first LinkedIn DM works the same way with a "LinkedIn note…:" block; older intent leads keep theirs on one line,
+// "Opener (connection note, Premium 300): …", and that counts too.
 const NOTE_MSG_HEAD = /^(WhatsApp:|WhatsApp follow-up:|LinkedIn note[^\n]*:|Email \(subject[^\n]*\):)\s*$/;
 function noteMessage(l, head) {
-  const lines = String(l?.notes || "").split("\n"), at = lines.findIndex(x => x.trim() === head);
-  if (at < 0) return "";
+  const lines = String(l?.notes || "").split("\n"), at = lines.findIndex(x => head.test(x.trim()));
+  if (at < 0) {
+    const one = head === NOTE_MSG_FOR.dm && lines.find(x => /^Opener \(connection note[^)]*\):/.test(x.trim()));
+    return one ? one.trim().replace(/^Opener \(connection note[^)]*\):\s*/, "").trim() : "";
+  }
   const out = [];
   for (const x of lines.slice(at + 1)) { if (NOTE_MSG_HEAD.test(x.trim())) break; out.push(x); }
   return out.join("\n").trim();
 }
-const NOTE_MSG_FOR = { wa_intro: "WhatsApp:", wa_followup: "WhatsApp follow-up:" };
+const NOTE_MSG_FOR = { wa_intro: /^WhatsApp:$/, wa_followup: /^WhatsApp follow-up:$/, dm: /^LinkedIn note[^\n]*:$/ };
 const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || fillScript(s?.body, l);
 function openWhatsApp(id, key) {
   const l = leads.find(x => x.id === id), s = scripts.find(x => x.key === key), num = l && waTo(l);
