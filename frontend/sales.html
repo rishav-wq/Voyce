@@ -529,7 +529,22 @@ function noteMessage(l, head) {
   return out.join("\n").trim();
 }
 const NOTE_MSG_FOR = { wa_intro: /^WhatsApp:$/, wa_followup: /^WhatsApp follow-up:$/, dm: /^LinkedIn note[^\n]*:$/ };
-const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || fillScript(s?.body, l);
+// A lead reached by email (no LinkedIn note, e.g. no profile found) shows its own "Email (subject: …):" block at the first-DM
+// step, never the generic "thanks for connecting" DM (Rishav, 17 Dec 2026: "how can I write thanks for connecting if I am
+// talking for the first time").
+function emailNote(l) {
+  if (noteMessage(l, NOTE_MSG_FOR.dm)) return null;
+  const head = String(l?.notes || "").split("\n").map(x => x.trim()).find(x => /^Email \(subject[^\n]*\):$/.test(x));
+  const body = head && noteMessage(l, /^Email \(subject[^\n]*\):$/);
+  return body ? { subject: head.replace(/^Email \(subject:?\s*/, "").replace(/\):$/, "").trim(), body } : null;
+}
+const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || (s?.key === "dm" && emailNote(l)?.body) || fillScript(s?.body, l);
+function messageLabel(s, l) {
+  const own = NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key]);
+  if (s.key === "dm" && !own && emailNote(l)) return `Email written for this lead (from the notes). They have no LinkedIn note, so send this by email to ${l.email || "the address in the notes"}.`;
+  if (s.key === "dm") return own ? "Connection note written for this lead (from the notes): send it with your connection request." : `${s.title}: send this only after they accept your connection request.`;
+  return own ? "Message: written for this lead (from the notes)" : `Message: ${s.title}`;
+}
 function openWhatsApp(id, key) {
   const l = leads.find(x => x.id === id), s = scripts.find(x => x.key === key), num = l && waTo(l);
   if (!l || !s || !num) return;
@@ -1301,7 +1316,7 @@ function renderDrawer() {
         <div class="row-btns">${acts}${toCall}${lostBtn}</div>
         ${panel && panels[panel] && panel !== "delete" ? panels[panel] : ""}
         ${l.stage === "tocall" && waTo(l) && canWrite ? (() => { const n = waSentToday(); return `<div class="hint wa-count${n >= WA_DAILY ? " over" : ""}">Rishav sends these from his own WhatsApp: open this page where his WhatsApp is signed in. Intros sent today: ${n} of ${WA_DAILY}.${n >= WA_DAILY ? " That's enough for today: more can get his number flagged." : " One at a time."}</div>`; })() : ""}
-        ${s && isActive(l) ? `<div class="hint">Message: ${esc(NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key]) ? "written for this lead (from the notes)" : s.title)}</div><pre id="msg">${esc(messageFor(s, l))}</pre><div class="row-btns"><button class="btn" data-act="copy-msg">Copy message for ${esc(firstName(l.name))}</button></div>` : ""}
+        ${s && isActive(l) ? (() => { const em = s.key === "dm" && emailNote(l); return `<div class="hint">${esc(messageLabel(s, l))}</div>${em ? `<div class="hint">Subject: <b>${esc(em.subject)}</b></div>` : ""}<pre id="msg">${esc(messageFor(s, l))}</pre><div class="row-btns"><button class="btn" data-act="copy-msg">Copy ${em ? "email" : "message"} for ${esc(firstName(l.name))}</button>${em ? `<button class="btn" data-act="copy-text" data-text="${esc(em.subject)}">Copy subject</button>${l.email ? `<button class="btn" data-act="copy-text" data-text="${esc(l.email)}">Copy address</button>` : ""}` : ""}</div>`; })() : ""}
       </div>
     </div>
     ${canWrite ? `<form class="d-sec" id="touch-form"><h3>Log a touch or note</h3><div class="inline-form" style="padding:0">
