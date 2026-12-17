@@ -1207,7 +1207,7 @@ STEP 2, format, from post_shape (follow this table; a picked format the table do
   team that has none of them in place up to the team that has them all. For any list post fill dg_levels AND
   dg_pairs, whichever kind you pick (22 Nov 2026: plain numbered lists and checklists are the least-saved visual;
   ladders and pairs are among the most saved, and scored 7 to the plain checklist's 5-6 on the same posts).
-- contrast → "diagram" with diagram_kind "compare" (or "before_after" when the post shows ONE thing
+- contrast → "diagram" with diagram_kind "compare" (or "change" when the post shows ONE thing
   rewritten or changed: a line, a page, an offer, a process, best with its result).
 - self_check → "diagram" with diagram_kind "scorecard".
 - options → "diagram" with diagram_kind "table".
@@ -1313,7 +1313,7 @@ The formats:
   "checklist": dg_title (what it checks, max 8 words: "Before an agent touches production") + dg_items
     (4-7 checks, each max 8 words, each a thing the reader can tick off as true) + dg_line (an optional
     footer, max 8 words, e.g. "Tick all five before go-live").
-  "before_after": dg_title (the claim) + dg_left (the BEFORE, the actual line or thing, max 18 words) +
+  "change": dg_title (the claim) + dg_left (the BEFORE, the actual line or thing, max 18 words) +
     dg_right (the AFTER, max 18 words) + dg_left_head / dg_right_head (optional, default Before / After) +
     dg_before_num / dg_after_num (the result before and after, exactly as the post states them, else
     empty) + dg_num_label (what the number measures, max 3 words) + dg_source.
@@ -2149,6 +2149,7 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
     fields don't make one."""
     import designs
     kind = content.get("diagram_kind")
+    kind = _KIND_ALIASES.get(kind, kind)   # a stored draft from before 18 Dec draws as before
     brand = (company or {}).get("name", "Voyce")
     name, avatar = _card_author(brand, author)
     title = (company or {}).get("designation", "")
@@ -2210,9 +2211,9 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
         elif kind == "pairs" and len(g("dg_pairs")) >= 3:
             img = designs.pairs_card(t["accent"], g("dg_pairs_title") or g("dg_title"), g("dg_line"), g("dg_pairs"),
                                      _signature_name(company), surface=_surface_of(content))
-        elif kind == "before_after" and g("dg_left") and g("dg_right"):
+        elif kind == "change" and g("dg_left") and g("dg_right"):
             before, after = " ".join(g("dg_left")), " ".join(g("dg_right"))   # the writer may split a line into rows
-            img = designs.before_after_card(t, g("dg_title"), before, after, g("dg_left_head") or "Before",
+            img = designs.change_card(t, g("dg_title"), before, after, g("dg_left_head") or "Before",
                                             g("dg_right_head") or "After", g("dg_before_num"), g("dg_after_num"),
                                             g("dg_num_label"), g("dg_source"), name, title, avatar)
         elif kind == "scorecard" and len(g("dg_items")) >= 3:
@@ -2418,8 +2419,13 @@ def _cover_crop(img: Image.Image, w: int, h: int) -> Image.Image:
 _IMAGE_FORMATS = ("concept", "photo_card", "scene", "quote_card", "list_card", "tweet_card",
                   "notebook", "object_quote", "diagram", "your_photo", "statement_card", "explainer",
                   "note_card", "page_card", "dark_note")
+# "change" was "before_after" until 18 Dec 2026: a drawn compare of one thing as it was and as it is (two text panels
+# and an arrow), which MagicPost found no lift for. "before_after" now means only a REAL photo pair the author uploaded
+# (work_media pairs, cards_report.before_after, +76%), so the two never share a name in picture logs. Older drafts and
+# writers that still say "before_after" for the drawn one are read as "change".
+_KIND_ALIASES = {"before_after": "change"}
 _DIAGRAM_KINDS = ("steps", "compare", "matrix", "stat", "chart", "spectrum", "venn", "gap",
-                  "checklist", "before_after", "scorecard", "table", "timeline",   # round 2 (22 Nov 2026)
+                  "checklist", "change", "scorecard", "table", "timeline",         # round 2 (22 Nov 2026)
                   "ladder", "pairs",                                                # hand-lettered (22 Nov 2026)
                   "line", "share")                                                  # real charts (30 Nov 2026)
 
@@ -2748,7 +2754,7 @@ def _comparison_side(value, kind):
         value = [value]
     if not isinstance(value, list):
         return []
-    if kind != "before_after":
+    if kind not in ("change", "before_after"):
         return _short_list(value, 4, 8)
     if not all(isinstance(line, str) for line in value):
         return []
@@ -2922,7 +2928,7 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "ex_title": "... (explainer)", "ex_scene": "...", "ex_labels": ["..."], "ex_accent": "...",
 "card_points": ["...", "..."], "card_icons": ["...", "..."],
 "nb_title": "...", "nb_items": ["..."], "nb_lines": ["..."], "nb_style": "sections|flow|checklist", "nb_footer": "...",
-"diagram_kind": "ladder|pairs|steps|compare|matrix|stat|chart|line|share|spectrum|venn|gap|checklist|before_after|scorecard|table|timeline", "dg_title": "...", "dg_items": ["..."],
+"diagram_kind": "ladder|pairs|steps|compare|matrix|stat|chart|line|share|spectrum|venn|gap|checklist|change|scorecard|table|timeline", "dg_title": "...", "dg_items": ["..."],
 "dg_levels": ["... (ladder, worst first)"], "dg_pairs_title": "...", "dg_pairs": [{{"when": "...", "do": "..."}}], "dg_left_head": "...",
 "dg_right_head": "...", "dg_left": ["..."], "dg_right": ["..."], "dg_x": "...", "dg_y": "...", "dg_cells": ["...", "...", "...", "..."],
 "dg_pick": 0, "dg_number": "...", "dg_line": "...", "dg_source": "...", "dg_bars": [{{"label": "...", "value": "..."}}],
@@ -2982,6 +2988,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
     except (TypeError, ValueError):
         pick = 0
     kind = g("diagram_kind").lower()
+    kind = _KIND_ALIASES.get(kind, kind)
     if kind == "stat" and not _number_in(g("dg_number"), raw_text):
         kind = ""   # a number the post doesn't state never goes on a card; the renderer falls back
     out = {

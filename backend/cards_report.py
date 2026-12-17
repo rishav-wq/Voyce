@@ -49,9 +49,11 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
     # or its diagram line only, never the post's key line, which goes in the band (it printed twice otherwise)
     dek = next((E._smart(" ".join(str(content.get(k) or "").split())) for k in ("card_subtext", "dg_line")
                 if str(content.get(k) or "").strip()), "")
-    dek = dek if dek and dek != title and len(dek.split()) <= 18 else ""
+    dek = dek if dek and re.sub(r"[^a-z0-9]", "", dek.lower()) != re.sub(r"[^a-z0-9]", "", title.lower()) \
+        and len(dek.split()) <= 18 else ""
     band = E._smart(" ".join(str(content.get("key_line") or "").split()))
-    band = band if band and band not in (title, dek) and 4 <= len(band.split()) <= 14 else ""
+    same = lambda a, b: re.sub(r"[^a-z0-9]", "", (a or "").lower()) == re.sub(r"[^a-z0-9]", "", (b or "").lower())
+    band = band if band and not same(band, title) and not same(band, dek) and 4 <= len(band.split()) <= 14 else ""
     points = [_point(x) for x in items[:6]]
     col = 104 * S
 
@@ -383,6 +385,11 @@ def before_after(before: dict, after: dict, company: dict | None, post_text: str
         strip_h = 230 * S if has_fact else 0
         bottom = FOOT - 30 * S - strip_h
         w = (CW - g) // 2
+        # boxes in the photos' own shape when that fits (a 4:5 pair sat small in blurred filler in taller boxes)
+        shape = (pb.height / pb.width + pa.height / pa.width) / 2
+        bh = min(bottom - y, int(w * shape))
+        y += (bottom - y - bh) // 2
+        bottom = y + bh
         boxes = [(M, y, M + w, bottom), (M + w + g, y, W - M, bottom)]
         for pic, box in zip((pb, pa), boxes):
             R._photo_box(img, d, t, {"image": pic, "kind": "campaign"}, box, focus=(0.5, 0.45))

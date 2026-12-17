@@ -1956,11 +1956,12 @@ def checklist_card(t: dict, title: str, items: list, footer: str, name: str, aut
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 
-def before_after_card(t: dict, title: str, before: str, after: str, before_head: str, after_head: str,
-                      before_num: str, after_num: str, num_label: str, source: str, name: str, author_title: str,
-                      avatar, tag: str = "") -> Image.Image:
-    """The same thing before and after: a quiet panel, an arrow, the accent panel; the result (only numbers the post
-    states) at the right of each, the after one large."""
+def change_card(t: dict, title: str, before: str, after: str, before_head: str, after_head: str,
+                before_num: str, after_num: str, num_label: str, source: str, name: str, author_title: str,
+                avatar, tag: str = "") -> Image.Image:
+    """One thing as it was and as it is (a drawn compare, the diagram kind "change"; it was "before_after" until
+    18 Dec 2026, a name now kept for real photo pairs): a quiet panel, an arrow, the accent panel; the result (only
+    numbers the post states) at the right of each, the after one large."""
     img, d, y, foot = _diagram_top(t, title, tag)
     foot = _source_line(d, t, source, foot)
     nums = bool(before_num and after_num)
