@@ -1872,6 +1872,22 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
             except Exception as e:
                 logger.warning(f"[Autonomous] work collage skipped: {e}")
             wm = work_media.match(company, post_text)
+            if wm is not None and wm.get("kind") == "screenshot":
+                # real proof (a client's message, a review, a result): hung as "The exhibit" on the Report look
+                # (cards_report.proof, 18 Dec 2026); everyone else posts the screenshot as it is, below
+                try:
+                    import deck_report
+                    if deck_report.on(company):
+                        import cards_report
+                        im = cards_report.proof(wm, company, post_text)
+                        if im is not None:
+                            buf = io.BytesIO()
+                            im.save(buf, format="PNG")
+                            work_media.mark_used(wm)
+                            return {"png": buf.getvalue(), "format": "work", "kind": "proof", "band": "photo",
+                                    "alt": (wm.get("note") or "A screenshot from the author's own records")[:200]}
+                except Exception as e:
+                    logger.warning(f"[Autonomous] proof exhibit skipped: {e}")
             if wm is not None:
                 im = work_media.picture(wm)
                 buf = io.BytesIO()

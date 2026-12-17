@@ -16,14 +16,17 @@ import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel
 
 import db
 import notes   # its sign-in and ownership checks
+import ratelimit
 
 router = APIRouter()
 MAX_ITEMS = int(os.getenv("MAX_WORK_MEDIA", "300") or 300)
 LONG_SIDE = 1600
-KINDS = ("campaign", "results", "award", "team")
+KINDS = ("campaign", "results", "award", "team", "screenshot")   # screenshot: real proof (18 Dec 2026), a client's
+# message, a review, a result, the author's own post with its counts: +61% in MagicPost's study, +91% on opinion posts
 _TEAM_WORDS = re.compile(r"\b(team|teammates?|hiring|hire|interns?|culture|our people|colleagues|office|celebrat\w*|"
                          r"offsite|joined us|welcome|workshops?|sessions?|students?|participants?|classroom|class|"
                          r"trainees?|batch|cohort|masterclass)\b", re.I)
@@ -50,28 +53,36 @@ def _jpeg(im, q: int = 86) -> bytes:
     return buf.getvalue()
 
 
-def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = "", source: str = "") -> dict:
-    """Store one work picture: kind (campaign|results|award|team) and tags (the brands or awards it shows)."""
+def add(company: dict, image_bytes: bytes, kind: str, tags: list, note: str = "", source: str = "",
+        who: str = "", when: str = "", key_line: str = "", permission: bool = False) -> dict:
+    """Store one work picture: kind (campaign|results|award|team|screenshot) and tags (the brands, awards, clients or
+    topics it shows). A screenshot also keeps who it is from (a role, never a name), when, the line that matters and
+    the author's word that names are hidden or it may be shared: without that word it isn't stored."""
     from PIL import Image, ImageOps
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
+    if kind == "screenshot" and not permission:
+        raise ValueError("tick that names are hidden or you have permission to share it")
     if count(company["id"]) >= MAX_ITEMS:
         raise ValueError(f"a profile keeps up to {MAX_ITEMS} work pictures")
     im = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
-    if min(im.size) < 400:
-        raise ValueError("too small")
+    if (max(im.size) < 400 or min(im.size) < 150) if kind == "screenshot" else min(im.size) < 400:
+        raise ValueError("too small")   # a screenshot cropped to the message that matters may be short and wide
     im.thumbnail((LONG_SIDE, LONG_SIDE), Image.LANCZOS)
     tags = [t.strip() for t in tags or [] if str(t).strip()][:6]
     doc = {"id": "wm_" + secrets.token_hex(5), "company_id": company["id"], "user_id": company.get("user_id", ""),
            "image": base64.b64encode(_jpeg(im)).decode(), "w": im.width, "h": im.height, "kind": kind, "tags": tags,
            "note": (note or "")[:140], "source": (source or "")[:300],
+           "who": " ".join(str(who or "").split())[:80], "when": " ".join(str(when or "").split())[:40],
+           "key_line": " ".join(str(key_line or "").split())[:160], "permission": bool(permission),
            "created_at": datetime.now(timezone.utc).isoformat(), "uses": 0, "used_at": ""}
     _col().insert_one(dict(doc))
     return _public(doc)
 
 
 def _public(doc: dict, thumb: bool = True) -> dict:
-    out = {k: doc.get(k) for k in ("id", "w", "h", "kind", "tags", "note", "source", "created_at", "uses")}
+    out = {k: doc.get(k) for k in ("id", "w", "h", "kind", "tags", "note", "source", "created_at", "uses",
+                                   "who", "when", "key_line")}
     if thumb and doc.get("image"):
         try:
             from PIL import Image
@@ -175,7 +186,7 @@ def _pool(docs: list, post_text: str) -> list:
     """The pictures that fit the post, best first (match's rule; see _pick)."""
     named = [d for d in docs if d.get("kind") != "team" and any(_named(t, post_text) for t in d.get("tags") or [])]
     has_numbers = bool(re.search(r"\d[\d,.]*\s*(%|x\b|m\b|cr\b|crore|lakh|million|k\b)", post_text, re.I))
-    order = {"results": 0 if has_numbers else 2, "campaign": 1, "award": 1}
+    order = {"screenshot": -1, "results": 0 if has_numbers else 2, "campaign": 1, "award": 1}   # real proof first
     pool = sorted(named, key=lambda d: (order.get(d.get("kind"), 3), int(d.get("uses") or 0), d.get("used_at") or ""))
     if not pool and _TEAM_WORDS.search(post_text):
         # a team picture that fits the post: people at work by default; a party, costume or festival picture only when
@@ -228,6 +239,42 @@ def list_work_media(company_id: str, x_token: str = Header(None)):
     user = notes._user(x_token)
     notes._owned(company_id, user["id"])
     return [_public(d) for d in _col().find({"company_id": company_id}, {"_id": 0}).sort("created_at", 1)]
+
+
+class WorkMediaIn(BaseModel):
+    image_base64: str
+    kind: str = "screenshot"
+    tags: list[str] = []
+    note: str = ""
+    who: str = ""
+    when: str = ""
+    key_line: str = ""
+    permission: bool = False
+
+
+@router.post("/profiles/{company_id}/work-media")
+def add_work_media(company_id: str, body: WorkMediaIn, x_token: str = Header(None)):
+    """Settings, Your work (18 Dec 2026): the author adds proof or a work picture themselves (until now only the
+    team could, by script)."""
+    user = notes._user(x_token)
+    if not ratelimit.allow(f"work-media:{user['id']}", 30, 3600):
+        notes._too_fast()
+    company = notes._owned(company_id, user["id"])
+    raw = body.image_base64.split(",", 1)[1] if body.image_base64.startswith("data:") else body.image_base64
+    try:
+        data = base64.b64decode(raw, validate=False)
+    except Exception:
+        raise HTTPException(status_code=400, detail="That file isn't a picture.")
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="That picture is over 12 MB.")
+    tags = [t for t in (" ".join(str(x).split())[:40] for x in body.tags or []) if t]
+    try:
+        return add(company, data, (body.kind or "").strip().lower(), tags, body.note, "upload",
+                   who=body.who, when=body.when, key_line=body.key_line, permission=body.permission)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e).capitalize() + ".")
+    except Exception:
+        raise HTTPException(status_code=400, detail="That picture couldn't be read.")
 
 
 @router.delete("/profiles/{company_id}/work-media/{media_id}")

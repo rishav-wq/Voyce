@@ -217,3 +217,92 @@ def collage(docs: list, company: dict | None, post_text: str = "") -> Image.Imag
     fo = R._sans(30)
     d.text((M, FOOT + 30 * S), C._fit_one_line(d, f"Photos: {name}, from their own work", fo, CW), font=fo, fill=t["muted"])
     return img.resize((C.IMG_POST_W, C.IMG_POST_H), Image.LANCZOS) if S != 1 else img
+
+
+def _mount(img, pic, box, t: dict):
+    """The screenshot hung as evidence: shown whole (never cropped or redrawn) on a white mat with a 2 px keyline and
+    a soft shadow, centred in box. Returns the mat's box."""
+    from PIL import ImageFilter, ImageOps
+    x0, y0, x1, y1 = box
+    pad = 28 * S
+    fit = ImageOps.contain(pic, (x1 - x0 - 2 * pad, y1 - y0 - 2 * pad), Image.LANCZOS)
+    mw, mh = fit.width + 2 * pad, fit.height + 2 * pad
+    mx, my = x0 + (x1 - x0 - mw) // 2, y0
+    shadow = Image.new("L", img.size, 0)
+    from PIL import ImageDraw as _D
+    _D.Draw(shadow).rectangle([mx + 12 * S, my + 12 * S, mx + mw + 12 * S, my + mh + 12 * S], fill=int(255 * 0.22))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(24 * S))
+    img.paste(Image.new("RGB", img.size, (0, 0, 0)), (0, 0), shadow)
+    d = _D.Draw(img)
+    d.rectangle([mx, my, mx + mw, my + mh], fill=(255, 255, 255), outline=t["ink"], width=2 * S)
+    img.paste(fit, (mx + pad, my + pad))
+    return (mx, my, mx + mw, my + mh)
+
+
+def _label(d, t: dict, x: int, y: int, w: int, title: str, lines: list, note: str = "", key: str = "") -> int:
+    """The museum label: a white card, a bold title, the line that matters, credit lines, the permission note."""
+    pad = 28 * S
+    ft, fk, fl, fn = R._sans(36, "bold"), R._serif(36, "medium"), R._sans(32), R._sans(28)
+    tl = C._wrap(d, title, ft, w - 2 * pad)[:3]
+    kl = C._wrap(d, f"\u201c{key}\u201d", fk, w - 2 * pad)[:4] if key else []
+    ll = [x for ln in lines if ln for x in C._wrap(d, ln, fl, w - 2 * pad)[:2]]
+    nl = C._wrap(d, note, fn, w - 2 * pad)[:2] if note else []
+    h = (pad + len(tl) * int(L._lh(d, ft) * 1.2) + (14 * S + len(kl) * int(L._lh(d, fk) * 1.2) if kl else 0)
+         + 12 * S + len(ll) * int(L._lh(d, fl) * 1.25) + (10 * S + len(nl) * int(L._lh(d, fn) * 1.25) if nl else 0) + pad)
+    d.rectangle([x, y, x + w, y + h], fill=(255, 255, 255), outline=t["rule"], width=2 * S)
+    yy = L._draw_lines(d, tl, ft, x + pad, y + pad, t["ink"], 1.2)
+    if kl:
+        yy = L._draw_lines(d, kl, fk, x + pad, yy + 14 * S, t["accent_text"], 1.2)
+    yy = L._draw_lines(d, ll, fl, x + pad, yy + 12 * S, t["body"], 1.25)
+    if nl:
+        L._draw_lines(d, nl, fn, x + pad, yy + 10 * S, t["muted"], 1.25)
+    return y + h
+
+
+def proof(doc: dict, company: dict | None, post_text: str = "") -> Image.Image | None:
+    """"The exhibit": the author's real screenshot (a client's message, a review, a result) hung as evidence beside the
+    claim it proves, with a museum label (what it is, the line that matters, who it is from as a role, when, and that
+    names are hidden or it is shared with permission). A tall phone screenshot stands to the right of the claim; a wide
+    one (a dashboard, an article, a review) runs full width under it. 1080 x 1350, or None when it can't be read."""
+    import base64, io
+    try:
+        pic = Image.open(io.BytesIO(base64.b64decode(doc["image"]))).convert("RGB")
+    except Exception:
+        return None
+    light, _dark = _palettes(company)
+    t = light
+    name = (company or {}).get("name", "")
+    img, d = R._page(t)
+    R._masthead(d, t, name)
+    first = next((l.strip() for l in (post_text or "").splitlines() if l.strip()), "")
+    claim = re.split(r"(?<=[.!?])\s", first, maxsplit=1)[0].strip()
+    claim = claim if 3 <= len(claim.split()) <= 22 else ""
+    title = doc.get("note") or "From my own records"
+    credit = [doc.get("who", ""), doc.get("when", "")]
+    note = "Shared with permission. Names hidden." if doc.get("permission") else ""
+    key = doc.get("key_line", "")
+    tall = pic.height / max(1, pic.width) >= 1.2
+    y = R._kicker(d, t, "Exhibit", 172 * S)
+
+    def whole(lines) -> bool:   # the claim fits whole, or it isn't printed (it was cut mid-sentence: "...reply within")
+        return " ".join(lines).split() == claim.split()
+    if tall:
+        lw = 424 * S
+        if claim:
+            f, ls, _h = R._fit_bal(d, claim, (64, 58, 54, 50, 46), lambda p: R._serif(p), lw, 440 * S, 7, 1.06)
+            if whole(ls):
+                y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 36 * S
+        _label(d, t, M, y, lw, title, credit, note, key)
+        _mount(img, pic, (M + lw + 32 * S, 172 * S, W - M, FOOT - 30 * S), t)
+    else:
+        if claim:
+            f, ls, _h = R._fit_bal(d, claim, (64, 58, 54, 50, 46), lambda p: R._serif(p), CW, 200 * S, 3, 1.06)
+            if whole(ls):
+                y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 30 * S
+        lab_h = 300 * S if key else 230 * S
+        mat = _mount(img, pic, (M, y, W - M, FOOT - 40 * S - lab_h), t)
+        _label(d, t, M, mat[3] + 30 * S, CW, title, credit, note, key)
+    d.rectangle([M, FOOT, W - M, FOOT + 2 * S], fill=t["rule"])
+    fo = R._sans(30)
+    d.text((M, FOOT + 30 * S), C._fit_one_line(d, f"From {name}'s own records", fo, CW), font=fo, fill=t["muted"])
+    return img.resize((C.IMG_POST_W, C.IMG_POST_H), Image.LANCZOS) if S != 1 else img

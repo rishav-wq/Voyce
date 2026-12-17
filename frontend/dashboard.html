@@ -2592,8 +2592,12 @@
              : "Real photos of you for picture posts. AI never changes them.",
              btn(it.photos.ok ? "Manage" : "Add photos", `openProfilePhotos('${id}')`, !it.photos.ok), it.photos.ok ? `✓ ${raw.photo_count}` : "Not yet"),
         // Work pictures (1 Dec 2026): their real campaign, results, award and team pictures, used only when a post is about them
-        ...(raw.work_count > 0 ? [tile("Your work", true, `<div class="kn-thumbs" id="kn-wm-${id}"></div>${raw.work_count} pictures of your campaigns, results, awards and team. Each is used only when a post names that brand or award, or is about your team.`,
-             "", `✓ ${raw.work_count}`)] : []),
+        // 18 Dec 2026: always shown, and they add proof themselves (a real screenshot is the strongest picture a post gets)
+        tile("Proof &amp; work", raw.work_count > 0, raw.work_count > 0
+             ? `<div class="kn-thumbs" id="kn-wm-${id}"></div>${plural(raw.work_count, "picture", "pictures")} of your proof and work. Each is used only when a post names its client, brand, award or topic.`
+             : "Screenshots of real proof (a client's message, a review, a result) and pictures of your work. A post with real proof is the strongest picture you can post.",
+             btn(raw.work_count > 0 ? "Add or manage" : "Add proof", `openWorkMedia('${id}')`, !(raw.work_count > 0)),
+             raw.work_count > 0 ? `✓ ${raw.work_count}` : "Not yet"),
         tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
              : "Voyce's own colours for now. Set your colour, font and logo, and see a card in them.",
              btn(looks.length ? "Edit" : "Set your brand look", `openBrandKit('${id}')`, !looks.length), looks.length ? "✓ Set" : "Default"),
@@ -3247,6 +3251,68 @@
         <div id="pm-slots"><div class="pm-hint">Loading…</div></div>
         <span class="pm-hint" id="pm-status"></span>`;
       await _renderProfilePhotos(id);
+    }
+    // Proof & work (18 Dec 2026): a real screenshot (a client's message, a review, a result) or a work picture, with
+    // what it is, who it's from (a role), when, the line that matters and what it's about; screenshots need the tick.
+    async function openWorkMedia(id) {
+      const m = _previewModal(); const body = document.getElementById("preview-modal-body"); m.style.display = "flex";
+      body.innerHTML = `<div class="nt-head"><h3>Proof &amp; work</h3>
+          <p>Real proof beats any drawn card: a client's WhatsApp, an email, a Google review, a dashboard, your own post with its numbers. Voyce shows it as it is, never re-typed.</p></div>
+        <div class="wm-form">
+          <label>What is it?<select id="wm-kind">
+            <option value="screenshot">Proof: a screenshot (message, review, result)</option>
+            <option value="results">A results card</option><option value="campaign">A campaign or project picture</option>
+            <option value="award">An award</option><option value="team">Your team</option></select></label>
+          <label>The file<input type="file" id="wm-file" accept="image/*"><span class="pm-hint">Crop it to the message or number that matters first, and black out names and numbers that aren't yours: a phone screenshot reads best; a whole desktop window comes out too small to read.</span></label>
+          <label>What it shows<input id="wm-note" maxlength="140" placeholder="e.g. A client's message after the leadership workshop"></label>
+          <label>Who it's from (their role, never their name)<input id="wm-who" maxlength="80" placeholder="e.g. HR head, Pune manufacturer"></label>
+          <label>When and where<input id="wm-when" maxlength="40" placeholder="e.g. WhatsApp, 14 Mar 2026"></label>
+          <label>The line that matters (optional)<input id="wm-key" maxlength="160" placeholder="e.g. Attrition came down in the first quarter."></label>
+          <label>What it's about: the client, brand or topic, comma-separated. A post that names one uses it.<input id="wm-tags" maxlength="200" placeholder="e.g. first-time managers, leadership workshop"></label>
+          <label class="wm-perm"><input type="checkbox" id="wm-perm"> I've hidden names and numbers that aren't mine to share, or I have permission to share it.</label>
+          <button type="button" class="act-btn primary" onclick="uploadWorkMedia('${id}', this)">Add</button> <span class="pm-hint" id="wm-status"></span>
+        </div>
+        <div id="wm-list" class="pm-grid" style="margin-top:14px;"><div class="pm-hint">Loading…</div></div>
+        <style>.wm-form label{display:block;margin:8px 0;font-size:13px;color:#33405a}.wm-form input:not([type=checkbox]),.wm-form select{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid #cfd6e4;border-radius:8px;font:inherit}.wm-form .wm-perm{display:flex;gap:8px;align-items:flex-start}</style>`;
+      await _renderWorkMedia(id);
+    }
+    async function _renderWorkMedia(id) {
+      const host = document.getElementById("wm-list"); if (!host) return;
+      let list = [];
+      try { const r = await fetch(`/profiles/${encodeURIComponent(id)}/work-media`, { headers: ah() }); if (r.ok) list = await r.json(); } catch (_) {}
+      (window._wmCache = window._wmCache || {})[id] = list;
+      (currentProfiles || []).forEach(p => { if (p.id === id) p.work_count = list.length; });
+      host.innerHTML = list.length ? list.slice().reverse().map(x => `<figure title="${_escHtml([x.kind, (x.tags || []).join(", "), x.note].filter(Boolean).join(" · "))}">
+          <img src="data:image/jpeg;base64,${x.thumb || ""}" alt="${_escHtml(x.note || x.kind || "Work picture")}">
+          <button type="button" class="del" onclick="deleteWorkMedia('${id}', '${_escHtml(x.id)}')" aria-label="Remove this picture">Remove</button>
+          <span class="pm-cap">${_escHtml(x.kind === "screenshot" ? "Proof" : x.kind || "")}${x.note ? ": " + _escHtml(x.note) : ""}</span></figure>`).join("")
+        : `<div class="pm-hint">Nothing yet.</div>`;
+    }
+    async function uploadWorkMedia(id, btn) {
+      const f = (document.getElementById("wm-file").files || [])[0], st = document.getElementById("wm-status");
+      const v = (k) => ((document.getElementById(k) || {}).value || "").trim();
+      const kind = v("wm-kind"), perm = !!(document.getElementById("wm-perm") || {}).checked;
+      if (!f) { toast("Choose the picture first.", "warn"); return; }
+      if (kind === "screenshot" && !perm) { toast("Tick the box: names hidden, or you have permission to share it.", "warn"); return; }
+      btn.disabled = true; if (st) st.textContent = "Adding…";
+      try {
+        const r = await fetch(`/profiles/${encodeURIComponent(id)}/work-media`, { method: "POST", headers: ah(),
+          body: JSON.stringify({ image_base64: await _fileB64(f), kind, note: v("wm-note"), who: v("wm-who"), when: v("wm-when"),
+                                 key_line: v("wm-key"), tags: v("wm-tags").split(",").map(t => t.trim()).filter(Boolean), permission: perm }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(d.detail || "That picture didn't upload.", "warn"); return; }
+        toast("Added. A post about it will use it.", "success");
+        ["wm-file", "wm-note", "wm-who", "wm-when", "wm-key", "wm-tags"].forEach(k => { const el = document.getElementById(k); if (el) el.value = ""; });
+        const pc = document.getElementById("wm-perm"); if (pc) pc.checked = false;
+      } catch (_) { toast("That picture didn't upload.", "warn"); }
+      finally { btn.disabled = false; if (st) st.textContent = ""; }
+      await _renderWorkMedia(id);
+      renderProfiles(currentProfiles);
+    }
+    async function deleteWorkMedia(id, mid) {
+      try { await fetch(`/profiles/${encodeURIComponent(id)}/work-media/${encodeURIComponent(mid)}`, { method: "DELETE", headers: ah() }); } catch (_) {}
+      await _renderWorkMedia(id);
+      renderProfiles(currentProfiles);
     }
     async function _photoSlots() {
       if (window._phSlots) return window._phSlots;
