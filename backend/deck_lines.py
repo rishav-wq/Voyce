@@ -6,7 +6,10 @@ What the research found, within the same author's own posts (272 carousels from 
 - diagrams and charts beat plain text (1.47x; 1.89x for accounts under 20k); decorative icons added nothing (0.94x);
 - five slides or fewer lost (0.63x); 8-12 is the target;
 - a "follow / DM / offer" last slide earned nothing; faces and stock people hurt small accounts;
-- since May 2026 LinkedIn shows slides 1 and 2 side by side at half width, so both carry big type and the cover is short.
+- since May 2026 LinkedIn shows slides 1 and 2 side by side at half width, so both carry big type and the cover is short;
+- 18 Dec 2026 (Desktop/voyce-samples/carousel-looks-2026-12-18): in 144 blind-coded winners and losers, the look did not
+  predict results (same author, same look: 19.8x and 0.76x); a slide 2 that re-hooks with a new concrete number or
+  fact leaned positive (27% of winners vs 22% of losers, 3 vs 0 within author), so slide 2 carries the strongest fact.
 
 So a deck here is typed slides: a cover (a question or a specific claim), one-line slides, and the visual ones built
 only from the author's material: a big number or a bar chart when the material states the numbers, steps, chips or a
@@ -42,6 +45,9 @@ Rules for the slides:
 - 8 to 12 slides. The first is the cover, the last is the end line.
 - Cover: a question the reader wants answered, or one specific claim, at most 10 words. Prefer a question when it
   comes naturally. Optional "sub": at most 14 words.
+- Slide 2 sits beside the cover in the feed, so it is the most concrete thing in the material: its strongest number,
+  named result or specific fact, the one a reader would repeat. A "big" slide when the material states a number,
+  otherwise a "line" with that fact. Never a list, an agenda or an introduction on slide 2.
 - Every inner slide carries ONE idea and makes sense on its own, without the slides around it.
 - Slide kinds (use the fields shown, nothing else):
   - "line": one sentence, at most 15 words ("text"), with an optional "sub" of at most 20 words.
@@ -243,6 +249,44 @@ def _body(px: float, key: str, w: str = "regular"):
     return C._font(int(px * S), bold=(w == "bold"), semi=(w == "semi"))
 
 
+_GLYPH_OK: dict = {}
+
+
+def _has_glyph(f, ch: str) -> bool:
+    """Whether the font draws ch itself, not its empty box: a glyph whose bitmap is the missing-glyph box is missing
+    (18 Dec 2026: Vimal Suchak's "4.9★ on Google" came out as "4.9□")."""
+    key = (getattr(f, "path", ""), f.size, ch)
+    if key not in _GLYPH_OK:
+        a, b = f.getmask(ch), f.getmask("\u0378")   # U+0378 is unassigned: every font draws its missing box
+        _GLYPH_OK[key] = not (a.size == b.size and bytes(a) == bytes(b))
+    return _GLYPH_OK[key]
+
+
+def _fb_font(f):
+    return C._font(int(f.size * 0.8), bold=True)   # Inter has the stars, ticks and arrows the display fonts lack
+
+
+def _tw_fb(d, text: str, f) -> int:
+    return sum(int(d.textlength(ch, font=f if ch.isspace() or _has_glyph(f, ch) else _fb_font(f))) for ch in text)
+
+
+def _text_fb(d, xy, text: str, f, fill):
+    """d.text, with any character the font lacks drawn in Inter on the same baseline."""
+    if all(ch.isascii() or _has_glyph(f, ch) for ch in text):
+        d.text(xy, text, font=f, fill=fill)
+        return
+    x, y = xy
+    asc = f.getmetrics()[0]
+    for ch in text:
+        if ch.isspace() or _has_glyph(f, ch):
+            d.text((x, y), ch, font=f, fill=fill)
+            x += int(d.textlength(ch, font=f))
+        else:
+            fb = _fb_font(f)
+            d.text((x, y + asc - fb.getmetrics()[0]), ch, font=fb, fill=fill)
+            x += int(d.textlength(ch, font=fb))
+
+
 def _lh(d, f) -> int:
     return d.textbbox((0, 0), "Hg", font=f)[3]
 
@@ -378,11 +422,11 @@ def _big(s, t, key, num, total):
     n = s["number"]
     px = 300 if len(n) <= 5 else (220 if len(n) <= 8 else 160)
     f = _disp(px, key)
-    while C._tw(d, n, f) > CW and px > 100:
+    while _tw_fb(d, n, f) > CW and px > 100:
         px -= 20
         f = _disp(px, key)
     y = 250 * S
-    d.text((M, y), n, font=f, fill=t["accent_text"])
+    _text_fb(d, (M, y), n, f, t["accent_text"])
     y += int(_lh(d, f) * 1.02) + 40 * S
     fl, ll, hl = _fit(d, s["label"], (70, 62, 56), lambda p: _disp(p, key), CW, 260 * S, 3, 1.08)
     y = _draw_lines(d, ll, fl, M, y, t["ink"], 1.08)
@@ -403,8 +447,8 @@ def _bars(s, t, key, num, total):
     y += 50 * S
     for b, v in zip(s["bars"], vals):
         d.text((M, y), C._fit_one_line(d, b["label"], fl, CW - 260 * S), font=fl, fill=t["ink"])
-        vw = C._tw(d, b["value"], fv)
-        d.text((W - M - vw, y - 2 * S), b["value"], font=fv, fill=t["accent_text"])
+        vw = _tw_fb(d, b["value"], fv)
+        _text_fb(d, (W - M - vw, y - 2 * S), b["value"], fv, t["accent_text"])
         y += _lh(d, fl) + 16 * S
         d.rounded_rectangle([M, y, W - M, y + 60 * S], radius=8 * S, fill=t["rule"])
         width = round(CW * v / top) if top else 0

@@ -2597,8 +2597,15 @@ def _timeline_events(events, text: str) -> list:
     return out[:6]
 
 
+def _figure(value) -> str:
+    """A stated value as it is measured: "11M+", "38.9 lakh+" and "250+" are figures with a trailing "at least" plus
+    (18 Dec 2026: every chart value ending in "+" failed the match, so Maddiee's 11M+ / 4.2M+ / 38.9 lakh+ chart was
+    dropped from her carousel without a word). The plus stays on the slide; only the measuring ignores it."""
+    return re.sub(r"\s*\+$", "", str(value).strip())
+
+
 def _plot_value(value: str) -> float | None:
-    m = _MEASURE.fullmatch(str(value).strip())
+    m = _MEASURE.fullmatch(_figure(value))
     return float(_measurement(m)[0]) if m else None
 
 
@@ -2670,7 +2677,7 @@ def _chart_series(rows, text, limit):
             return []
         label = " ".join(str(row.get("label") or "").split())
         value = str(row.get("value", "")).strip()
-        m = _MEASURE.fullmatch(value)
+        m = _MEASURE.fullmatch(_figure(value))
         if not label or len(label.split()) > 5 or label.casefold() in labels or len(value) > 14 or not m:
             return []
         amount, unit = _measurement(m)
@@ -4637,6 +4644,12 @@ def render_carousel_slides(content: dict, company: dict, author: dict | None = N
             import deck_lines
             font = str(((company or {}).get("brand_kit") or {}).get("font") or "")
             dark = t_cover if t_cover is not t else _ed_contrast(t)
+            try:
+                import deck_report   # "The Report" look (18 Dec 2026): off unless DECK_LOOK=report or the profile asks
+                if deck_report.on(company):
+                    return deck_report.render(content, t, dark, name, title, avatar, brand=bool(kit))
+            except Exception:
+                logging.exception("[Carousel] report look failed; drawing the lines one")
             return deck_lines.render(content, t, dark, name, title, avatar, font)
         except Exception:
             logging.exception("[Carousel] lines deck drawing failed; drawing the v2 one")
