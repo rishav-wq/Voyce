@@ -287,13 +287,17 @@ def write(leads: list, batch_size: int = 1, keep: bool = True) -> list:
 
 # ── reading the facts ────────────────────────────────────────────────────────────────────────────────────────────
 _ABOUT = re.compile(r"about|team|founder|leadership|who-?we-?are|our-?story|partners|people|profile", re.I)
+# A "website" that is a social profile or a directory page is never fetched (Voyce never reads linkedin.com itself;
+# 19 Dec 2026: two Maps listings gave a LinkedIn profile as their website). The web search stands in.
+SOCIAL = re.compile(r"linkedin\.com|facebook\.com|fb\.com|instagram\.com|twitter\.com|\bx\.com|youtube\.com|wa\.me|"
+                    r"whatsapp\.com|justdial\.com|sulekha\.com|indiamart\.com|google\.com|g\.page|linktr\.ee", re.I)
 
 
 def site_facts(budget, url: str) -> str:
     """The firm's homepage and, when it has one, its About page, as plain text (1-2 Firecrawl credits)."""
     import lead_search as S
     url = str(url or "").strip()
-    if not url.startswith("http"):
+    if not url.startswith("http") or SOCIAL.search(url):
         return ""
     home = S.scrape(budget, url, f"site: {S._domain(url)}")
     text = clean_text(home.get("markdown") or "")
