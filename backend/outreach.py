@@ -120,11 +120,19 @@ def _intros_sent(leads: list, today: str) -> int:
                if h.get("text") == "WhatsApp intro sent" and str(h.get("at") or "")[:10] == today)
 
 
+def since() -> str:
+    """The first day of leads the email works from (sales_config "outreach_since"). Rishav, 18 Dec 2026: "lets start
+    fresh from today's leads": only leads the daily search found from that day on; older ones stay in /sales by hand."""
+    return str((db.sales_config.find_one({"id": "outreach_since"}, {"_id": 0, "value": 1}) or {}).get("value") or "").strip()
+
+
 def plan(today: str = "") -> dict:
     """Today's four lists from the tracker, best first. Nothing is written."""
     today = today or _today()
-    leads = list(db.sales_leads.find({"stage": {"$nin": list(CLOSED)}}, {"_id": 0, "history": {"$slice": -6}}))
-    room = max(WA_DAILY - _intros_sent(leads, today), 0)
+    everyone = list(db.sales_leads.find({"stage": {"$nin": list(CLOSED)}}, {"_id": 0, "history": {"$slice": -6}}))
+    room = max(WA_DAILY - _intros_sent(everyone, today), 0)   # every intro from his number counts, old leads too
+    start = since()
+    leads = [l for l in everyone if str(l.get("daily_search") or "") >= start] if start else everyone
     whatsapp = sorted((l for l in leads if l.get("stage") == "tocall" and wa_number(l)), key=_fresh_first)[:room]
     emails = sorted((l for l in leads if l.get("stage") == "new" and "@" in str(l.get("email") or "")), key=_prio)[:NEW_EMAILS]
     follow = sorted((l for l in leads if l.get("stage") in FOLLOW_STAGES and l.get("next_due") and l["next_due"] <= today),
