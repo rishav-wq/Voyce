@@ -4383,6 +4383,21 @@ def approve_cover(token: str, request: Request):
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+@app.get("/draft-picture/{token}/picture.jpg")
+def draft_picture(token: str, request: Request):
+    """A draft's picture or carousel cover for a partner seat's email (18 Dec 2026): a picture-only token
+    (notify._picture_url), so the email shows the picture without carrying the approve token."""
+    _rate_limit(f"draftpicture:{_client_ip(request)}", 60)
+    import base64
+    pend = db.pending_posts.find_one({"picture_token": token}, {"_id": 0, "format": 1, "slide_previews": 1}) \
+        if len(token) >= 16 else None
+    previews = (pend or {}).get("slide_previews") or []
+    if not pend or pend.get("format") not in ("carousel", "tweet_card") or not previews:
+        raise HTTPException(status_code=404, detail="Not found")
+    return Response(content=base64.b64decode(previews[0]), media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
 class CardRedraw(BaseModel):
     line: str = ""
     kind: str = ""

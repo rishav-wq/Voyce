@@ -187,6 +187,21 @@ def _sources_line(sources: list) -> tuple[str, str]:
     return text, f"Based on: {links}"
 
 
+def _picture_url(pending_id: str, pend: dict, partner: dict | None) -> str:
+    """A link that shows a draft's picture and nothing else (main.draft_picture), on the partner's address for its
+    seats. Its token is the draft's picture_token, made here the first time; it can't open or approve the draft."""
+    try:
+        import secrets
+        t = (pend or {}).get("picture_token") or ""
+        if not t:
+            t = secrets.token_urlsafe(18)
+            db.pending_posts.update_one({"id": pending_id}, {"$set": {"picture_token": t}})
+        return f"{app_url(partner)}/draft-picture/{t}/picture.jpg"
+    except Exception:
+        logger.exception("[notify] picture link failed")
+        return ""
+
+
 def _approve_url(pending_id: str) -> str:
     """This post's private approve page, or the queue if it has no link."""
     try:
@@ -233,7 +248,8 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
         pend = db.pending_posts.find_one({"id": pending_id}, {"format": 1, "slide_previews": 1, "approve_token": 1,
                                                               "ig_token": 1, "ig_format": 1, "ig_slides": 1,
                                                               "ig_role": 1, "job": 1, "extra_b64": 1,
-                                                              "picture_format": 1, "alt_text": 1}) or {}
+                                                              "picture_format": 1, "alt_text": 1,
+                                                              "picture_token": 1}) or {}
         fmt, n_slides, tok = pend.get("format") or "", len(pend.get("slide_previews") or []), pend.get("approve_token") or ""
         ig = pend if pend.get("ig_token") else {}   # with ig_role, read below
     except Exception:
@@ -242,8 +258,10 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
         kind, short = (f"{n_slides}-slide carousel" if n_slides else "carousel"), "carousel"
     elif fmt == "tweet_card" and pend.get("extra_b64"):
         kind, short = f"post with {1 + len(pend['extra_b64'])} photos", "post"
-    elif fmt == "tweet_card":
-        kind, short = "post with an image card", "post"
+    elif fmt == "tweet_card":   # say what the picture is: a real photo isn't an "image card" (18 Dec 2026)
+        kind = {"your_photo": "post with your photo", "then_now": "post with your photos", "work": "post with a photo of your work",
+                "upload": "post with the picture you added"}.get(pend.get("picture_format") or "", "post with an image card")
+        short = "post"
     else:
         kind, short = "post", "post"
     if held_reason:
@@ -281,11 +299,18 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     # ...and at the draft itself: on a phone the menu and banners filled the screen above it (7 Dec 2026)
     url = app_url(partner) + f"/setup#draft-{pending_id}" if in_partner else _approve_url(pending_id)
     image = None
-    if fmt == "carousel" and n_slides and tok and not in_partner:
-        image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, "The carousel's first slide")
-        paras.append("The first slide is below. All the slides are on the approve page.")
-    elif fmt == "tweet_card" and n_slides and tok and not in_partner:   # a picture post shows its picture (2 Dec 2026)
-        image = (f"{APP_URL}/approve/{tok}/cover.jpg", url, (pend.get("alt_text") or "The post's picture")[:200])
+    # The picture or the carousel's cover. A partner's seat gets it too (18 Dec 2026: CUSP seats approved without
+    # seeing it), from a picture-only link on the partner's address: a seat approves signed in, so its email never
+    # carries the approve token.
+    src = ""
+    if fmt in ("carousel", "tweet_card") and n_slides:
+        src = _picture_url(pending_id, pend, partner) if in_partner else (f"{APP_URL}/approve/{tok}/cover.jpg" if tok else "")
+    if src and fmt == "carousel":
+        image = (src, url, "The carousel's first slide")
+        paras.append("The first slide is below. " + ("Open today's draft to see them all." if in_partner
+                                                    else "All the slides are on the approve page."))
+    elif src:   # a picture post shows its picture (2 Dec 2026)
+        image = (src, url, (pend.get("alt_text") or "The post's picture")[:200])
     if ig and not in_partner:   # its Instagram version (1 Dec 2026)
         role = ig.get("ig_role") or "share"
         if role == "personal":
