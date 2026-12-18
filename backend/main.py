@@ -847,7 +847,7 @@ def startup():
         id="ig_refresh",
         replace_existing=True,
     )
-    # The weekly capture (capture.py): Saturday 10:00 in each profile's own time, for profiles with it on
+    # The weekly capture (capture.py): Sunday 10:00 in each profile's own time (capture.ask_weekday), for profiles with it on
     import capture as _capture
     scheduler.add_job(
         func=_capture.ask_sweep,
@@ -5236,7 +5236,7 @@ def capture_page(token: str):
     doc = capture.by_token(token)
     if not doc:
         return _approve_shell("This link isn't valid", '<p style="color:#444;line-height:1.6;">It may be from an old '
-                              'email. A new one comes on Saturday morning.</p>'
+                              'email. A new one comes every weekend.</p>'
                               f'<p style="margin:22px 0 0;">{_btn("Open Voyce", "/setup")}</p>')
     company = get_company(doc["company_id"]) or {}
     t = html_escape(token)
@@ -5363,7 +5363,7 @@ def capture_page(token: str):
   }};
   window.cpSkip = async function () {{
     await fetch("/capture/" + T + "/skip", {{method: "POST"}});
-    document.querySelector(".cp-skip").outerHTML = '<span style="color:#5b6270;font-size:13.5px;">Skipped. Monday\u2019s post will be about your field. See you next Saturday.</span>';
+    document.querySelector(".cp-skip").outerHTML = '<span style="color:#5b6270;font-size:13.5px;">Skipped. Monday\u2019s post will be about your field. See you next {capture.ask_day_name(company)}.</span>';
   }};
 }})();
 </script>"""

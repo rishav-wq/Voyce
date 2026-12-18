@@ -6,7 +6,9 @@ and small LinkedIn feeds, 49% of each creator's top posts needed a real first-ha
 Instagram photo-led carousels earned 4.9x the same account's text carousels. Voyce can't invent either.
 
 How:
-- Saturday 10:00 in the profile's own time zone (no posting day, before Monday), one clear email with one button.
+- Sunday 10:00 in the profile's own time zone (before Monday), one clear email with one button. Saturday instead for
+  a profile that posts on Sundays but not Saturdays, so the ask never lands on a posting day when it can avoid one
+  (18 Dec 2026: Saturday posters like Neha Gupta would otherwise get the draft and the ask the same day).
 - The button opens /capture/{token}: a line or two about the moment, and photos. Photos are shrunk on the phone and
   sent one at a time (2 MB each at most), so a big upload never sits in the server's memory.
 - The answer is stored as an author note (kind "experience", source "capture") and its photos in moment_photos.
@@ -24,7 +26,8 @@ from datetime import datetime, timedelta, timezone
 import db
 
 logger = logging.getLogger(__name__)
-ASK_WEEKDAY, ASK_HOUR = 5, 10      # Saturday, 10:00 local
+ASK_WEEKDAY, ASK_HOUR = 6, 10      # Sunday, 10:00 local (ask_weekday: Saturday for Sunday-not-Saturday posters)
+DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MAX_PHOTOS = 8
 PHOTO_MAX_BYTES = 2 * 1024 * 1024  # one photo per request, already shrunk on the phone
 LONG_SIDE = 1600
@@ -49,10 +52,23 @@ def _local_now(company: dict) -> datetime:
 
 
 def week_for(local: datetime) -> str:
-    """The posting week the moment is for: the Monday after the ask (Saturday's ask feeds the coming week)."""
+    """The posting week the moment is for: the Monday after the ask (a weekend ask feeds the coming week)."""
     monday = (local + timedelta(days=(7 - local.weekday()) % 7 or 7)).date()
     y, w, _ = monday.isocalendar()
     return f"{y}-W{w:02d}"
+
+
+def ask_weekday(company: dict) -> int:
+    """Sunday (6), unless the profile posts on Sundays and not on Saturdays: then Saturday (5). Someone who posts
+    every day gets Sunday."""
+    import autonomous
+    days = autonomous.post_days(company)
+    return 5 if (6 in days and 5 not in days) else ASK_WEEKDAY
+
+
+def ask_day_name(company: dict) -> str:
+    """The ask's day in words, for the pages and the plan: "Sunday" or "Saturday"."""
+    return DAY_NAMES[ask_weekday(company)]
 
 
 def eligible(company: dict) -> bool:
@@ -86,7 +102,7 @@ def ask(company: dict, force: bool = False) -> bool:
     """Send this week's ask (once per profile per week). force: send now, whatever the day (for a test)."""
     import notify
     local = _local_now(company)
-    if not force and not (local.weekday() == ASK_WEEKDAY and local.hour == ASK_HOUR):
+    if not force and not (local.weekday() == ask_weekday(company) and local.hour == ASK_HOUR):
         return False
     doc = get_or_create(company, week_for(local))
     if doc.get("status") != "asked":
@@ -115,7 +131,7 @@ def ask(company: dict, force: bool = False) -> bool:
 
 
 def ask_sweep() -> int:
-    """Hourly: profiles whose local time is Saturday 10:00 get this week's ask."""
+    """Hourly: profiles whose local time is their ask day (ask_weekday), 10:00, get this week's ask."""
     sent = 0
     for c in db.companies.find({"active": True}, {"_id": 0}):
         try:
@@ -250,7 +266,7 @@ def save_client(doc: dict, words: str, who: str, ok: bool) -> dict:
 # ── Someone to thank (6 Dec 2026, linkedin-audit-2026-12-06) ──────────────────────────────────────────────────────
 # Thank-you posts naming real people got +90% engagement against the same authors' advice posts (LigoSocial, 134,522
 # posts, Oct 2026), and "celebrate an occasion" posts reach more than they did in March (Van der Blom, Nov 2026). Only
-# the person knows who deserves it, so they type it on the Saturday page; the post names people only as typed.
+# the person knows who deserves it, so they type it on the weekly moment page; the post names people only as typed.
 THANKS_MAX = 400          # under notes.SPLIT_OVER, so it stays one note
 THANKS_FRESH_DAYS = 35    # an unused thanks waits about a month for its post
 THANKS_EVERY_DAYS = 28    # at most one thank-you post a month

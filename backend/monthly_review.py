@@ -6,10 +6,10 @@ Research (Desktop/voyce-samples/growth-audit-2026-12-01/funnel-roadmap/REPORT.md
 three tiers every month, business signals first ("if your monthly report leads with impressions, you're going to
 get cancelled", ClientVenue), on the same date, with history kept; Supergrow's monthly review ends in the four
 decisions. Voyce can't see LinkedIn's numbers yet, so the review uses what the person noted on Fridays and what Voyce
-itself knows (drafts, approvals, jobs, Saturday moments, client words). No AI call.
+itself knows (drafts, approvals, jobs, weekly moments, client words). No AI call.
 
 When: the first weekday after each 4-week cycle that isn't one of their posting days (Tuesday for Mon/Wed/Fri), at
-10:00 their time, so it never lands on the same day as a draft email. The same profiles as the Saturday capture
+10:00 their time, so it never lands on the same day as a draft email. The same profiles as the weekly capture
 (capture.eligible): a person's own profile posting on a paid plan, never a partner seat.
 """
 import logging
@@ -75,7 +75,7 @@ def build(company: dict, start: date, end: date) -> dict:
     latest = nums[-1] if nums else {}
     convos = sum(int(n.get("conversations") or 0) for n in in_month)
     sources = sorted({n.get("from") for n in in_month if n.get("from") and int(n.get("conversations") or 0)})
-    # the Saturday asks sent in this cycle (an ask is for the week after it, so it's dated by when it was sent)
+    # the weekly asks sent in this cycle (an ask is for the week after it, so it's dated by when it was sent)
     moments = list(db._db["moments"].find({"company_id": company["id"], "asked_at": {"$gte": since, "$lt": until}},
                                           {"_id": 0, "status": 1, "photos": 1}))
     answered = sum(1 for m in moments if m.get("status") == "answered")
@@ -97,7 +97,7 @@ def decisions(written, posted, lapsed, jobs, answered, asked, clients, n_numbers
     """Continue, adjust, test, stop: one line each, from what happened."""
     best = max(jobs, key=lambda j: jobs[j]) if any(jobs.values()) else ""
     if answered >= 2:
-        cont = f"Saturday's moments: you answered {answered} of {asked}, and they make your trust posts."
+        cont = f"Your weekly moments: you answered {answered} of {asked}, and they make your trust posts."
     elif best:
         cont = f"Posts that {JOB_NAMES[best]}: {jobs[best]} went out this month."
     else:
@@ -110,9 +110,10 @@ def decisions(written, posted, lapsed, jobs, answered, asked, clients, n_numbers
     else:
         adj = "Answer comments the same day you post: it's when a post reaches the most people."
     if not clients:
-        test = "Ask one client for two lines you may quote. Saturday's email has a box for them, and Friday's post is built on it."
+        test = ("Ask one client for two lines you may quote. The weekly \"What happened this week?\" email has a box "
+                "for them, and Friday's post is built on it.")
     elif photos < 2:
-        test = "Send 3 or more photos with your Saturday moment: a post with several real photos reaches the most people."
+        test = "Send 3 or more photos with your weekly moment: a post with several real photos reaches the most people."
     else:
         test = "Your profile kit: put the new headline and banner up and see if profile viewers rise."
     stop = ("Letting drafts lapse: a replaced draft is a lost post." if written and lapsed / written >= 0.5
@@ -146,7 +147,7 @@ def _lines(r: dict) -> dict:
     went = [f"{r['posted']} post{'s' if r['posted'] != 1 else ''} went out of {r['written']} written"
             + (f" ({jobs})" if jobs else "") + "."]
     if r["moments_asked"]:
-        went.append(f"Saturday moments: {r['moments_answered']} of {r['moments_asked']} answered.")
+        went.append(f"Weekly moments: {r['moments_answered']} of {r['moments_asked']} answered.")
     if r["client_words"]:
         went.append(f"Client words collected: {r['client_words']}.")
     return {"period": f"{_fmt_day(r['start'])} – {_fmt_day(r['end'])}", "signals": signals, "numbers": nums, "went": went}

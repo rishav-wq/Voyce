@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta, timezone
 import db
 
 # The rollout (2 Dec 2026): every person's own profile follows the plan, not only the pilots (growth_pilot=True).
-# Never a partner's seat (their emails and look are the partner's) or a company page (the jobs, the Saturday moment and
+# Never a partner's seat (their emails and look are the partner's) or a company page (the jobs, the weekly moment and
 # the profile kit are about a person). growth_pilot=False opts one profile out; GROWTH_FOR_ALL=0 goes back to the pilots.
 GROWTH_FOR_ALL = os.getenv("GROWTH_FOR_ALL", "1") != "0"
 ROLLOUT_MONDAY = date(2026, 11, 30)   # a profile older than the rollout starts its plan here, not mid-way through
@@ -91,7 +91,7 @@ PHASE_TEXT = {
     "setup": {
         "linkedin": "Posts that say who you help and why you do this work.",
         "instagram": "Your first share post and photo post.",
-        "you": ["Answer Saturday's \"What happened this week?\" email (2 minutes)",
+        "you": ["Answer the weekly \"What happened this week?\" email (2 minutes)",
                 "Add 10 or more real photos of you at work (Settings, Photos)",
                 "Make your LinkedIn headline say who you help, not just your job title"],
         "milestone": "Three posts out and your profile ready for visitors",
@@ -105,10 +105,10 @@ PHASE_TEXT = {
         "milestone": "More profile viewers on your Friday numbers than in week 1",
     },
     "trust": {
-        "linkedin": "Client stories and how you work, from your notes and your Saturday moments.",
+        "linkedin": "Client stories and how you work, from your notes and your weekly moments.",
         "instagram": "Photo posts of real moments, a framework people save.",
         "you": ["Ask one client for two lines you may quote",
-                "Keep sending Saturday's moment, with photos",
+                "Keep sending your weekly moment, with photos",
                 "Reply to every comment on your posts, the same day"],
         "milestone": "Your first conversation that started from a post",
     },
@@ -268,18 +268,19 @@ def _capture_state(company: dict, today: date) -> dict:
         y, w, _ = today.isocalendar()
         doc = capture._col().find_one({"company_id": company["id"], "week": f"{y}-W{w:02d}"}, {"_id": 0})
         nxt = None
-        if not doc:   # the ask on Saturday is for next week
+        if not doc:   # the weekend ask is for next week
             nxt = capture._col().find_one({"company_id": company["id"], "status": {"$in": ["asked", "answered"]},
                                            "week": {"$gt": f"{y}-W{w:02d}"}}, {"_id": 0}, sort=[("week", 1)])
         d = doc or nxt
         if not d:
-            return {"status": "none", "text": "Next question: Saturday, 10:00. One moment from your week, and photos."}
+            return {"status": "none", "text": f"Next question: {capture.ask_day_name(company)}, 10:00. One moment "
+                                              "from your week, and photos."}
         if d["status"] == "answered":
             return {"status": "answered", "text": f"This week's moment is saved, with {d.get('photos', 0)} photo(s).",
                     "link": f"/capture/{d['token']}"}
         if d["status"] == "skipped":
             return {"status": "skipped", "text": "You skipped this week's moment. Monday's post is about your field."}
-        return {"status": "asked", "text": "Saturday's question is waiting: add one moment and a few photos.",
+        return {"status": "asked", "text": "This week's question is waiting: add one moment and a few photos.",
                 "link": f"/capture/{d['token']}"}
     except Exception:
         return {"status": "none", "text": ""}
