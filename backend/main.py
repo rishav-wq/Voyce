@@ -54,6 +54,10 @@ logging.basicConfig(level=logging.INFO)
 # anyone a complete map of every route.
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(sales.router)   # the team's outreach tracker, /sales/*
+import outreach
+app.include_router(outreach.router)   # the morning "Outreach today" email and its Mark-sent links (16 Dec 2026)
+import lead_search
+app.include_router(lead_search.router)   # the daily lead search, /lead-search/* (18 Dec 2026)
 app.include_router(notes.router)   # what Voyce knows about each author: weekly question, notes, talks
 app.include_router(author_photos.router)   # photos of the author for "Your photo" images
 app.include_router(work_media.router)   # their campaign, results, award and team pictures, used when a post is about them
@@ -803,6 +807,22 @@ def startup():
         search_watch,
         trigger=CronTrigger(hour=2, minute=30, timezone="UTC"),
         id="search_watch",
+        replace_existing=True,
+    )
+    # The daily lead search at 07:30 IST (lead_search.py): new phone and LinkedIn leads in /sales before the email,
+    # within 500 Firecrawl credits a day and above the floor kept for customers' news searches (LEAD_SEARCH=0: off)
+    scheduler.add_job(
+        lead_search.daily,
+        trigger=CronTrigger(hour=2, minute=0, timezone="UTC"),
+        id="lead_search",
+        replace_existing=True,
+    )
+    # "Outreach today" to Rishav at 08:20 IST: WhatsApp intros and LinkedIn notes to send from his phone, follow-ups,
+    # and emails for Claude Duet (outreach.py; OUTREACH_DIGEST=0: off)
+    scheduler.add_job(
+        outreach.send_today,
+        trigger=CronTrigger(hour=2, minute=50, timezone="UTC"),
+        id="outreach_today",
         replace_existing=True,
     )
     # The same catch-up every half hour (4 Dec 2026): a run killed mid-way (a redeploy, a crash) is retried once its
