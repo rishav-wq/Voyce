@@ -154,8 +154,7 @@ def _provider(budget: Budget, provider: str, capability: str, options: dict, cos
     if not budget.allow(cost):
         raise OutOfCredits(what)
     try:
-        r = requests.post(f"{API}/scrape", timeout=120, headers={"Authorization": f"Bearer {_key()}"},
-                          json={"alexandria": {"provider": provider, "capability": capability, "options": options}})
+        r = _post({"alexandria": {"provider": provider, "capability": capability, "options": options}}, 120)
         j = r.json() if r.content else {}
     except Exception as e:
         logger.warning(f"[LeadSearch] {what} failed: {type(e).__name__}: {e}")
@@ -170,6 +169,50 @@ def _provider(budget: Budget, provider: str, capability: str, options: dict, cos
         logger.warning(f"[LeadSearch] {what}: HTTP {r.status_code} {str(j)[:200]}")
         return {}
     return al.get("data") or {}
+
+
+def _post(body: dict, timeout: int, path: str = "/scrape"):
+    """One Firecrawl request, waiting and retrying when its per-minute limit answers 429 (19 Dec 2026: a burst of post
+    fetches hit it and came back empty). A 429 costs nothing."""
+    import time
+    for i in range(4):
+        r = requests.post(f"{API}{path}", timeout=timeout, headers={"Authorization": f"Bearer {_key()}"}, json=body)
+        if r.status_code != 429:
+            return r
+        time.sleep(10 * (i + 1))
+    return r
+
+
+def search_web(budget: Budget, query: str, what: str, limit: int = 5) -> list:
+    """Web results (title, description, url) for a query within the budget: [] when it failed. 2 credits."""
+    if not budget.allow(2):
+        raise OutOfCredits(what)
+    try:
+        r = _post({"query": query, "limit": limit}, 60, "/search")
+        j = r.json() if r.content else {}
+    except Exception:
+        budget.charge(0, f"{what} (failed)")
+        return []
+    budget.charge(2 if r.ok else 0, what)
+    web = (j.get("data") or {}).get("web") if isinstance(j.get("data"), dict) else j.get("data")
+    return [x for x in (web or []) if isinstance(x, dict)]
+
+
+def scrape(budget: Budget, url: str, what: str) -> dict:
+    """One web page (markdown and links) within the budget: {} when it failed. 1 credit."""
+    if not budget.allow(1):
+        raise OutOfCredits(what)
+    try:
+        r = _post({"url": url, "formats": ["markdown", "links"], "onlyMainContent": True, "timeout": 45000}, 90)
+        j = r.json() if r.content else {}
+    except Exception as e:
+        logger.info(f"[LeadSearch] {what} failed: {type(e).__name__}")
+        budget.charge(0, f"{what} (failed)")
+        return {}
+    data = j.get("data") or {}
+    used = (data.get("metadata") or {}).get("creditsUsed")
+    budget.charge(int(used) if isinstance(used, (int, float)) else (1 if r.ok else 0), what)
+    return data if r.ok else {}
 
 
 # ── who's already in the tracker ─────────────────────────────────────────────────────────────────────────────────
@@ -266,15 +309,6 @@ def check_places(places: list) -> dict:
     return {int(v["i"]): v for v in _check(prompt) if str(v.get("i", "")).isdigit()}
 
 
-NOTE_RULES = """Then write the LinkedIn connection note Rishav sends, at most 280 characters, counted. Rules: "Hi <first
-name>, I'm Rishav, founder of Voyce." One line that shows he saw the post, using ONLY what the post says (the event, the
-new practice, the hire); no compliments that aren't in the post, no scores, never say how he found them. Voyce writes a
-LinkedIn post for them each morning in their own voice, approved before it goes out. End with one easy question: may he
-send 2-3 free sample posts? No price, no links, no "AI tool", no exclamation marks. For a CA (ICAI rules): no talk of
-promotion, clients or testimonials, only of sharing what they know. For a firm hiring for its founder's LinkedIn: Voyce
-does that part of the hire."""
-
-
 def check_posts(posts: list) -> dict:
     """{index: verdict} for LinkedIn posts: keep, in India, the trigger, who they are, and the connection note."""
     if not posts:
@@ -282,26 +316,12 @@ def check_posts(posts: list) -> dict:
     rows = "\n\n".join(f"{i}. AUTHOR: {p['author']} | {p['headline']}\nPOSTED: {p['date']} | SEARCH: {p['kind']}\n"
                        f"POST: {p['text'][:700]}" for i, p in enumerate(posts))
     prompt = (f"LinkedIn posts found by search. For each, decide if the author (or, for a hiring post, the hiring firm's "
-              f"founder) is a buyer in India with a real, recent reason to want LinkedIn help now.\n\n{rows}\n\n{NOTE_RULES}\n\n"
+              f"founder) is a buyer in India with a real, recent reason to want LinkedIn help now.\n\n{rows}\n\n"
               'Return {"items": [{"i": <number>, "keep": true|false, "in_india": true|false, "segment": one of ' +
               json.dumps(SEGMENTS) + ', "role": "their role, from the headline", "company": "their firm, if named", '
               '"city": "if stated, else empty", "trigger": "one line: what happened, with the date if given", '
-              '"fit": "high" or "medium", "note": "the connection note (keep: true only)"}]}')
+              '"fit": "high" or "medium"}]}')
     return {int(v["i"]): v for v in _check(prompt, max_tokens=9000) if str(v.get("i", "")).isdigit()}
-
-
-# ── the WhatsApp intro, as /sales writes it (frontend/sales.html BUILTIN_SCRIPTS wa_intro) ───────────────────────
-_IMPACT = [
-    (r"IT services|exporter|software", "Buyers abroad usually check the founder's LinkedIn before a first call, so posting regularly builds trust before you even speak."),
-    (r"CA\b|tax|chartered", "People check their CA on LinkedIn too, and simple regular posts keep you in mind when someone needs one."),
-    (r"agency", "Brands usually check an agency founder's LinkedIn before they shortlist, so posting regularly keeps you on their radar."),
-    (r"coach|trainer", "People usually check a coach's LinkedIn before they book, so posting regularly quietly brings in clients."),
-    (r"consult|advis|strategy|growth", "Most clients check a consultant's LinkedIn before they reach out, so being visible there quietly brings in work."),
-]
-_IMPACT_DEFAULT = "People usually check your LinkedIn before they work with you, so being visible there quietly brings in work."
-_PLURAL = [(r"IT services|exporter", "IT services firms"), (r"CA\b|tax", "CA practices"), (r"agency", "agencies"),
-           (r"strategy|management", "consultancies"), (r"executive coach", "executive coaches"),
-           (r"coach|trainer", "training firms and coaches"), (r"consult", "consultancies")]
 
 
 def clean_firm(name: str) -> str:
@@ -309,28 +329,6 @@ def clean_firm(name: str) -> str:
     India" -> "Stalwart Learning")."""
     n = re.split(r"\s+[-|–—:]\s+|\s*\|\s*", str(name or "").strip())[0].strip(" ,.-")
     return n[:80] or str(name or "").strip()[:80]
-
-
-def whatsapp_intro(first: str, company: str, segment: str, city: str, person: str = "") -> str:
-    """The /sales intro. A solo practice listed under the person's own name reads "Came across your work", not their
-    name back to them."""
-    seg = next((p for rx, p in _PLURAL if re.search(rx, segment, re.I)), "")
-    company = clean_firm(company)
-    own = bool(person) and _norm(company).startswith(_norm(re.sub(r"\(.*?\)", "", person))[:12] or "\0")
-    what = "your work" if own or not company else company
-    found = (f"Came across {what} while looking at {seg} in {city}." if seg and city else f"Came across {what}.")
-    impact = next((t for rx, t in _IMPACT if re.search(rx, segment, re.I)), _IMPACT_DEFAULT)
-    hi = f"Hi {first}," if first else "Hi,"
-    return (f"{hi} Rishav here, founder of Voyce. {found}\n\n{impact} Voyce writes a post for you every morning in your "
-            "own voice, and nothing goes out without your OK.\n\nWorth a quick 10-min call this week? If it's not your "
-            "thing, just say so and I won't message again.")
-
-
-def _first_name(person: str) -> str:
-    n = re.sub(r"\(.*?\)", "", str(person or "")).strip()
-    n = re.sub(r"^(?:(?:ca|cs|cma|dr|mr|mrs|ms|prof|adv|wg cdr|flt lt|col|capt|maj)\.?\s+)+", "", n, flags=re.I)
-    parts = [p for p in n.split() if len(p) > 1 or not p.isalpha()]
-    return parts[0].strip(",.") if parts else ""
 
 
 # ── the two streams ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -381,14 +379,13 @@ def maps_stream(budget: Budget, seen: dict, want: int) -> tuple:
 
 def _maps_lead(p: dict, segment: str, owner: str, why: str) -> dict:
     firm, city = clean_firm(p.get("name")), p["_city"]
-    first = _first_name(owner)
     return {"stream": "maps", "id": f"ls-m-{_norm(firm)[:40]}-{p['_mobile'][-4:]}", "name": owner or firm, "company": firm,
             "role": "Owner / partner" if owner else "", "city": city, "segment": segment, "phone": "",
             "firm_phone": spaced(p["_mobile"]), "website": str(p.get("website") or "")[:300], "linkedin": "", "email": "",
             "stage": "tocall", "research_url": str(p.get("maps_url") or "")[:500],
             "signal": f"Google Maps: {', '.join(p.get('categories') or [])[:120]}; {p.get('review_count') or 0} reviews; {why}",
-            "address": str(p.get("address") or "")[:200],
-            "message_head": "WhatsApp:", "message": whatsapp_intro(first, firm, segment, city, owner)}
+            "address": str(p.get("address") or "")[:200], "person": owner, "why": f"{segment} listed on Google Maps in {city}",
+            "facts_url": str(p.get("website") or ""), "channel": "whatsapp", "message_head": "", "message": ""}
 
 
 def linkedin_stream(budget: Budget, seen: dict, want: int) -> tuple:
@@ -426,18 +423,15 @@ def linkedin_stream(budget: Budget, seen: dict, want: int) -> tuple:
         verdicts = check_posts(batch)
         for i, p in enumerate(batch):
             v = verdicts.get(i) or {}
-            note = " ".join(str(v.get("note") or "").split())
-            if not (v.get("keep") and v.get("in_india")) or not (40 <= len(note) <= 300) or "http" in note.lower():
-                continue
-            if _li_id(p["li"]) in seen["li"]:
+            if not (v.get("keep") and v.get("in_india")) or _li_id(p["li"]) in seen["li"]:
                 continue
             seen["li"].add(_li_id(p["li"]))
-            leads.append(_post_lead(p, v, note))
+            leads.append(_post_lead(p, v))
     leads.sort(key=lambda l: l["fit"] != "high")
     return leads[:want], searches
 
 
-def _post_lead(p: dict, v: dict, note: str) -> dict:
+def _post_lead(p: dict, v: dict) -> dict:
     seg = v.get("segment") if v.get("segment") in SEGMENTS else ("Asked for LinkedIn help: hiring a LinkedIn writer"
                                                                  if p["kind"] == "hiring" else "Executive coach / trainer")
     return {"stream": p["kind"], "id": f"ls-l-{_li_id(p['li'])[:60]}", "name": p["author"], "company": str(v.get("company") or "")[:160],
@@ -445,7 +439,44 @@ def _post_lead(p: dict, v: dict, note: str) -> dict:
             "phone": "", "firm_phone": "", "website": "", "linkedin": p["li"][:300], "email": "", "stage": "new",
             "research_url": p["post"], "fit": v.get("fit") or "medium",
             "signal": f"LinkedIn post, {p['date']}: {str(v.get('trigger') or '')[:200]}",
-            "address": "", "message_head": "LinkedIn note (Premium, ≤300):", "message": note}
+            "address": "", "person": p["author"], "why": str(v.get("trigger") or "")[:200], "channel": "linkedin",
+            "facts": f"Post by {p['author']} ({p['headline']}):\n{p['text']}", "facts_url": p["post"],
+            "message_head": "", "message": ""}
+
+
+# ── the messages ─────────────────────────────────────────────────────────────────────────────────────────────────
+NO_MESSAGE = {"whatsapp": "No WhatsApp message passed the checks (no facts about the firm to write from). Call the "
+                          "firm's line, or write one by hand from their website.",
+              "linkedin": "No connection note passed the checks. Read their post and write one by hand."}
+
+
+def write_messages(budget: Budget, leads: list, keep: bool = True) -> None:
+    """Each lead's first message, written from its own facts (outreach_writer): the firm's website for a WhatsApp
+    intro, the person's post for a LinkedIn note. A lead whose message fails the checks gets none: no template."""
+    import outreach_writer as W
+    for l in leads:
+        if l.get("facts") is None:
+            try:
+                if l["channel"] == "whatsapp":
+                    l["facts"] = W.site_facts(budget, l.get("facts_url"))
+                    if len(l["facts"]) < 80:   # no website, or an empty one: what the web says about them
+                        l["facts"] = W.web_facts(budget, l.get("person"), l.get("company"), l.get("city"), l.get("segment"))
+                else:
+                    l["facts"] = W.post_facts(budget, l.get("research_url"))
+            except OutOfCredits:
+                l["facts"] = ""
+    out = W.write([{"id": l["id"], "channel": l["channel"], "person": l.get("person") or "", "firm": l.get("company"),
+                    "role": l.get("role"), "city": l.get("city"), "segment": l.get("segment"), "why": l.get("why"),
+                    "facts": l.get("facts") or ""} for l in leads], keep=keep)
+    for l, r in zip(leads, out):
+        if r["ok"]:
+            l["message_head"] = "WhatsApp:" if l["channel"] == "whatsapp" else "LinkedIn note (Premium, ≤300):"
+            l["message"], l["message_status"], l["message_fact"] = r["message"], "ok", r["fact"]
+            if r["person"] and not l.get("person"):    # the founder named on their own site
+                l["person"], l["name"], l["role"] = r["person"], r["person"][:120], l.get("role") or "Founder / owner"
+        else:
+            l["message_head"], l["message"] = "Next step:", NO_MESSAGE[l["channel"]]
+            l["message_status"], l["message_problems"] = "needs_message", r["problems"][:6]
 
 
 # ── saving ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -474,6 +505,8 @@ def save(leads: list, today: str = "") -> int:
                "next_due": today, "notes": notes, "research_url": l["research_url"], "lost_reason": "", "meeting_at": "",
                "dm_at": "", "lookup": "", "lookup_note": "", "lookup_at": "", "owner": "", "owner_name": "", "created_by": "",
                "created_at": now, "updated_at": now, "priority": top, "daily_search": today,
+               "message_status": l.get("message_status", ""), "message_fact": l.get("message_fact", ""),
+               "message_problems": l.get("message_problems", []), "facts_url": l.get("facts_url", ""),
                "history": [{"at": now, "by": None, "by_name": BY, "kind": "created", "stage": l["stage"],
                             "text": f"Added by the daily lead search: {l['signal'][:200]}"}]}
         db.sales_leads.insert_one(doc)
@@ -505,12 +538,16 @@ def run(force: bool = False, dry_run: bool = False) -> dict:
     except OutOfCredits as e:
         out["stopped"] = f"credit limit reached before: {e}"
         logger.info(f"[LeadSearch] stopped at the credit limit ({budget.spent} spent today)")
+    write_messages(budget, leads, keep=not dry_run)   # a dry run remembers no sentences
+    out["messages_ok"] = sum(1 for l in leads if l.get("message_status") == "ok")
+    out["needs_message"] = sum(1 for l in leads if l.get("message_status") == "needs_message")
     out["phone"] = sum(1 for l in leads if l["stream"] == "maps")
     out["linkedin"] = len(leads) - out["phone"]
     out["saved"] = 0 if dry_run else save(leads, today)
     out["credits_this_run"], out["credits_today"] = budget.now, budget.spent
     if dry_run:
-        out["leads"] = [{k: l.get(k) for k in ("id", "name", "company", "city", "segment", "stage", "signal", "message")} for l in leads]
+        out["leads"] = [{k: l.get(k) for k in ("id", "name", "company", "city", "segment", "stage", "signal", "message",
+                                                "message_status", "message_problems")} for l in leads]
     else:
         _runs().update_one({"day": today}, {"$set": {"finished": _now(), "result": {k: v for k, v in out.items() if k != "leads"}}},
                            upsert=True)

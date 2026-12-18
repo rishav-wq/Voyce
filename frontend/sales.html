@@ -538,9 +538,16 @@ function emailNote(l) {
   const body = head && noteMessage(l, /^Email \(subject[^\n]*\):$/);
   return body ? { subject: head.replace(/^Email \(subject:?\s*/, "").replace(/\):$/, "").trim(), body } : null;
 }
-const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || (s?.key === "dm" && emailNote(l)?.body) || fillScript(s?.body, l);
+// A lead from the daily search carries messages written and checked for that one person (lead_search.py,
+// outreach_writer.py). Without one, the generic script never stands in (19 Dec 2026: "make sure it never happens again").
+const OWN_ONLY_KEYS = new Set(["wa_intro", "wa_followup", "dm", "fu1", "fu2", "fu3"]);   // first messages and follow-ups
+const ownOnly = (s, l) => !!(l?.daily_search && s && OWN_ONLY_KEYS.has(s.key));
+const messageFor = (s, l) => (s && NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key])) || (s?.key === "dm" && emailNote(l)?.body) || (ownOnly(s, l) ? "" : fillScript(s?.body, l));
 function messageLabel(s, l) {
   const own = NOTE_MSG_FOR[s.key] && noteMessage(l, NOTE_MSG_FOR[s.key]);
+  if (!own && ownOnly(s, l) && !(s.key === "dm" && emailNote(l)))
+    return /^fu|wa_followup/.test(s.key) ? "Use the follow-up written for them in this morning's Outreach email (none is kept here, so no generic one goes out)."
+      : "No message written for this lead yet: none passed the checks. Write one from their website or post, by hand.";
   if (s.key === "dm" && !own && emailNote(l)) return `Email written for this lead (from the notes). They have no LinkedIn note, so send this by email to ${l.email || "the address in the notes"}.`;
   if (s.key === "dm") return own ? "Connection note written for this lead (from the notes): send it with your connection request." : `${s.title}: send this only after they accept your connection request.`;
   return own ? "Message: written for this lead (from the notes)" : `Message: ${s.title}`;
@@ -548,7 +555,9 @@ function messageLabel(s, l) {
 function openWhatsApp(id, key) {
   const l = leads.find(x => x.id === id), s = scripts.find(x => x.key === key), num = l && waTo(l);
   if (!l || !s || !num) return;
-  window.open(`https://wa.me/${num}?text=${encodeURIComponent(messageFor(s, l))}`, "_blank", "noopener");
+  const text = messageFor(s, l);
+  if (!text) { toast("No message written for this lead yet. Write one by hand from their website before sending."); return; }
+  window.open(`https://wa.me/${num}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
 }
 function fillScript(body, l) { return String(body || "").replaceAll("{first_name}", firstName(l?.name)).replaceAll("{company}", l?.company || "your company").replaceAll("{my_name}", firstName(me.name) === "there" ? "___" : firstName(me.name)).replaceAll("{impact}", impactFor(l)).replaceAll("{found}", foundLine(l)); }
 // A lead with a mobile number gets the WhatsApp intro instead of the cold-call script.

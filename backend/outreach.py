@@ -133,13 +133,15 @@ def plan(today: str = "") -> dict:
     room = max(WA_DAILY - _intros_sent(everyone, today), 0)   # every intro from his number counts, old leads too
     start = since()
     leads = [l for l in everyone if str(l.get("daily_search") or "") >= start] if start else everyone
-    whatsapp = sorted((l for l in leads if l.get("stage") == "tocall" and wa_number(l)), key=_fresh_first)[:room]
+    # only leads that carry a first message written and checked for them (no generic intro, 19 Dec 2026)
+    whatsapp = sorted((l for l in leads if l.get("stage") == "tocall" and wa_number(l) and note_block(l, "whatsapp")),
+                      key=_fresh_first)[:room]
     emails = sorted((l for l in leads if l.get("stage") == "new" and "@" in str(l.get("email") or "")), key=_prio)[:NEW_EMAILS]
     follow = sorted((l for l in leads if l.get("stage") in FOLLOW_STAGES and l.get("next_due") and l["next_due"] <= today),
                     key=lambda l: (l["next_due"], _prio(l)))[:FOLLOW_UPS]
     taken = {l["id"] for l in emails + follow}
     linked = sorted((l for l in leads if l.get("stage") == "new" and "linkedin.com/" in str(l.get("linkedin") or "")
-                     and l["id"] not in taken), key=_fresh_first)[:LINKEDIN]
+                     and l["id"] not in taken and note_block(l, "linkedin")), key=_fresh_first)[:LINKEDIN]
     return {"today": today, "whatsapp": whatsapp, "emails": emails, "follow_ups": follow, "linkedin": linked}
 
 
@@ -188,8 +190,6 @@ def _ask(kind: str, leads: list) -> dict:
                        '"40-80 words, picks up from the latest step in the lead\'s history, one new reason to reply, an easy '
                        'way out. stage sample: ask which of the sample posts they would use, or whether a 20-minute setup '
                        'call with Rishav suits them. No sign-off."}]}'),
-        "linkedin": ('{"items": [{"id": "...", "note": "a LinkedIn connection note of at most 280 characters, counted: Hi '
-                     '<first name>, I\'m Rishav, founder of Voyce. The line about them. The free samples offer as a question."}]}'),
     }
     prompt = (f"Write the {kind.replace('_', ' ')} for these leads.\n\n" + "\n\n".join(_brief(l) for l in leads) +
               f"\n\nReturn JSON exactly like: {shapes[kind]}")
@@ -203,58 +203,71 @@ def _ask(kind: str, leads: list) -> dict:
     return {str(i.get("id")): i for i in (items or []) if isinstance(i, dict) and i.get("id")}
 
 
-def _fallback(kind: str, lead: dict, channel: str = "") -> dict:
-    first = _first(lead.get("name")) or "there"
-    role = str(lead.get("role") or "").split(",")[0].strip()
-    if kind == "emails":
-        return {"subject": "a few LinkedIn posts for you",
-                "body": (f"Hi {first},\n\nI'm Rishav, founder of Voyce. We write a LinkedIn post every morning for people "
-                         f"like you{(' (' + role + ')') if role else ''}, in their own voice, and it comes to your email to "
-                         "approve before anything goes out.\n\nI'd like to write 2-3 sample posts for you, free, no sign-up, "
-                         "so you can judge for yourself. Shall I send you three?")}
-    if kind == "linkedin":
-        return {"note": (f"Hi {first}, I'm Rishav, founder of Voyce. We write LinkedIn posts in your own voice that you "
-                         "approve each morning. Can I write you 2-3 free samples to judge for yourself?")}
-    return {"subject": "Re: the LinkedIn posts",
-            "body": (f"Hi {first}, following up on my last note. Happy to write 2-3 free sample posts for you, no sign-up. "
-                     "Shall I? If it's not for you, just say so and I won't write again.")}
-
-
 SIGNATURE = "Rishav Raj\nFounder, Voyce\nvoyce.co.in"
 OPT_OUT = "If this isn't useful, reply \"no\" and I won't write again."
 
 
-def _clean_email(msg: dict, kind: str, lead: dict) -> dict:
+def _clean_email(msg: dict) -> dict | None:
+    """A written email, or None when it fails (no template stands in: 19 Dec 2026)."""
     subject = " ".join(str(msg.get("subject") or "").split())[:80]
     body = str(msg.get("body") or "").strip()
     if not subject or len(body.split()) < 25 or len(body.split()) > 160 or "http" in body.lower():
-        return _fallback(kind, lead)
+        return None
     return {"subject": subject, "body": body}
 
 
-def _clean_note(msg: dict, lead: dict) -> dict:
-    note = " ".join(str(msg.get("note") or "").split())
-    return {"note": note} if 40 <= len(note) <= NOTE_MAX and "http" not in note.lower() else _fallback("linkedin", lead)
+def _passes(msg: str, others: list, memory: set) -> bool:
+    """A follow-up or first email: no stock wording, no sentence shared with another message in this email or in the
+    last 60 days (outreach_writer), a sane length. A follow-up continues a conversation, so it needs no new fact."""
+    import outreach_writer as W
+    m = str(msg or "").strip()
+    if not m or not 12 <= len(m.split()) <= 160 or any(rx.search(m) for rx in W._BANNED if rx.pattern not in ("!",)):
+        return False
+    theirs = {x for o in others for x in W._sentences(o)}
+    return not any(x in theirs or W._h(x) in memory for x in W._sentences(m))
 
 
 def write(p: dict) -> dict:
-    """The plan with every message written: three writer calls at most."""
-    got = {k: _ask(k, p[k]) for k in ("emails", "follow_ups", "linkedin")}
-    out = {"today": p["today"], "whatsapp": [], "emails": [], "follow_ups": [], "linkedin": []}
-    for l in p.get("whatsapp") or []:   # the intro written into its notes, else the /sales intro; no AI call
-        out["whatsapp"].append({"lead": l, "channel": "whatsapp", "body": wa_intro(l)})
+    """The plan with every message written. First messages come only from the lead's own notes, written and checked
+    for that person (outreach_writer); follow-ups and emails are written now and checked. A message that fails is
+    left out: there is no template fallback (19 Dec 2026, "make sure it never happens again")."""
+    import outreach_writer as W
+    memory = W.remembered()
+    got = {k: _ask(k, p[k]) for k in ("emails", "follow_ups")}
+    out = {"today": p["today"], "whatsapp": [], "emails": [], "follow_ups": [], "linkedin": [], "dropped": []}
+    texts = []
+    for l in p.get("whatsapp") or []:
+        body = note_block(l, "whatsapp")
+        if body and not any(x in {y for t in texts for y in W._sentences(t)} for x in W._sentences(body)):
+            out["whatsapp"].append({"lead": l, "channel": "whatsapp", "body": body})
+            texts.append(body)
+        else:
+            out["dropped"].append((l["id"], "whatsapp"))
+    for l in p["linkedin"]:
+        note = " ".join(note_block(l, "linkedin").split())
+        if note and len(note) <= NOTE_MAX and not any(x in {y for t in texts for y in W._sentences(t)} for x in W._sentences(note)):
+            out["linkedin"].append({"lead": l, "channel": "linkedin", "note": note})
+            texts.append(note)
+        else:
+            out["dropped"].append((l["id"], "linkedin"))
     for l in p["emails"]:
-        out["emails"].append({"lead": l, "channel": "email", **_clean_email(got["emails"].get(l["id"], {}), "emails", l)})
+        m = _clean_email(got["emails"].get(l["id"], {}))
+        if m and _passes(m["body"], texts, memory):
+            out["emails"].append({"lead": l, "channel": "email", **m})
+            texts.append(m["body"])
+        else:
+            out["dropped"].append((l["id"], "email"))
     for l in p["follow_ups"]:
         ch = _channel(l)
-        msg = got["follow_ups"].get(l["id"], {})
-        msg = _clean_email(msg, "follow_ups", l) if ch == "email" else {
-            "body": str(msg.get("body") or "").strip() or _fallback("follow_ups", l)["body"]}
-        out["follow_ups"].append({"lead": l, "channel": ch, **msg})
-    for l in p["linkedin"]:
-        own = note_block(l, "linkedin")   # the note written for this lead (daily search, research passes)
-        msg = {"note": own} if own and len(own) <= NOTE_MAX else got["linkedin"].get(l["id"], {})
-        out["linkedin"].append({"lead": l, "channel": "linkedin", **_clean_note(msg, l)})
+        raw = got["follow_ups"].get(l["id"], {})
+        m = _clean_email(raw) if ch == "email" else ({"body": str(raw.get("body") or "").strip()} if raw.get("body") else None)
+        if m and _passes(m["body"], texts, memory):
+            out["follow_ups"].append({"lead": l, "channel": ch, **m})
+            texts.append(m["body"])
+        else:
+            out["dropped"].append((l["id"], f"follow-up ({ch})"))
+    if out["dropped"]:
+        logger.info(f"[Outreach] left out, no message that passed: {out['dropped']}")
     return out
 
 
@@ -276,16 +289,6 @@ def note_block(lead: dict, kind: str) -> str:
             break
         out.append(x)
     return "\n".join(out).strip()
-
-
-def wa_intro(lead: dict) -> str:
-    own = note_block(lead, "whatsapp")
-    if own:
-        return own
-    import lead_search
-    name, company = str(lead.get("name") or ""), str(lead.get("company") or "")
-    first = "" if _norm_eq(name, company) else lead_search._first_name(name)
-    return lead_search.whatsapp_intro(first, company, f"{lead.get('segment', '')} {lead.get('role', '')}", str(lead.get("city") or ""))
 
 
 def _norm_eq(a: str, b: str) -> bool:
