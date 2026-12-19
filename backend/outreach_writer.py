@@ -35,7 +35,14 @@ BANNED = [r"came across .{0,80} while looking at", r"quietly brings in", r"hope 
           r"top of mind", r"came across your profile", r"reaching out", r"synerg", r"game.?changer", r"\bai tool\b",
           r"\bleverage\b", r"\bunlock\b", r"\belevate\b", r"in today'?s (?:fast|digital|competitive)", r"₹|\brs\.?\s?\d|\bprice\b|\bdiscount\b",
           r"https?://|www\.|\.com\b|\.in\b", r"!", r"\bi noticed you\b", r"exciting opportunit", r"quick question",
-          r"\bimpressive\b", r"caught my eye", r"\bunusual\b", r"\bamazing\b", r"\bstood out\b"]
+          r"\bimpressive\b", r"caught my eye", r"\bunusual\b", r"\bamazing\b", r"\bstood out\b",
+          r"\b(?:his|her|their) linkedin\b",   # talking about them, not to them ("check his LinkedIn", 19 Dec 2026)
+          # their website's state is never the detail (19 Dec 2026: "Your Wix domain isn't connected to a site yet")
+          r"\bwix\b|\bdomain\b|isn'?t connected|not connected|coming soon|under construction|parked|\b404\b|"
+          r"website (?:is|isn'?t|was) (?:down|empty|blank|broken)|placeholder"]
+# What Voyce does, said in every message (Rishav's rule since 21 Nov 2026: who he is plus one line on what it does)
+_PRODUCT = re.compile(r"(?:in|on) your (?:own )?voice|in your (?:own )?words|sounds? like you|each morning|every morning|"
+                      r"\bdaily\b|every day|each day", re.I)
 _BANNED = [re.compile(p, re.I) for p in BANNED]
 _INTRO = re.compile(r"^(?:hi\b[^,]*,\s*)?(?:rishav here, founder of voyce|i'?m rishav, (?:the )?founder of voyce)\.?$", re.I)
 _STOP = set("the a an and or of to in on for with at by from your you their they this that is are was were be been it its as "
@@ -152,6 +159,8 @@ def check(msg: str, channel: str, greet, facts: str, fact: str, others: list, me
         why.append('must say "founder of Voyce"')
     if "sample" not in m.lower():
         why.append("must offer the 2-3 free sample posts")
+    if not _PRODUCT.search(m):
+        why.append("must say what Voyce does: a LinkedIn post in their own voice, each morning")
     for rx in _BANNED:
         if rx.search(m):
             why.append(f"stock or banned wording: /{rx.pattern}/")
@@ -163,9 +172,10 @@ def check(msg: str, channel: str, greet, facts: str, fact: str, others: list, me
         fw = set(_words(fact))
         if len(fw & set(_words(m))) < min(2, len(fw)):
             why.append("the message doesn't use the detail")
-    # never the same sentence twice, today or in the last 60 days
-    mine = _sentences(m)
-    other_sent = {s for o in others for s in _sentences(o)}
+    # never the same sentence twice, today or in the last 60 days. The closing offer ("Want 2-3 free sample posts on your
+    # training work?") may repeat: it's the one line every message must have, and harmless alone (19 Dec 2026)
+    mine = [x for x in _sentences(m) if "sample" not in x]
+    other_sent = {x for o in others for x in _sentences(o) if "sample" not in x}
     if any(s in other_sent or _h(s) in memory for s in mine):
         why.append("repeats a sentence from another message")
     sh = _shingles(m, own=fact)
@@ -197,15 +207,18 @@ them, no sign-up, so they can judge.
 Write like a busy founder typing on his phone, to one person he has actually looked up:
 - Open exactly with the greeting you are given, then "Rishav here, founder of Voyce." (WhatsApp) or "I'm Rishav,
   founder of Voyce." (LinkedIn).
-- Then ONE specific thing about them, taken from FACTS only: ONE programme they run (never a list of their courses), a
-  niche, a client type, a number, their talk, their new practice, the role they are hiring for. Say it the way a person
-  would, keeping its key words. Never
+- Then ONE specific thing about them, taken from FACTS only: their MAIN line of work or flagship programme (never a
+  side course, never a list of their courses), a niche, a client type, a number, their talk, their new practice, the
+  role they are hiring for. Say it the way a person would, keeping its key words. Never
   invent, never flatter, never say how you found them.
 - Then why LinkedIn matters for that kind of work, in one plain clause that fits THEM (an IT-training firm is not a
   coach; a CA shares tax and compliance knowledge, never "promotion", "clients" or testimonials, under ICAI rules).
+- Then what Voyce does in a few words, always: a LinkedIn post in their own voice, every morning, which they approve.
 - Then the offer as a question: 2-3 free sample posts on their kind of work.
+- Talk TO them ("your LinkedIn"), never about them ("his LinkedIn").
 - WhatsApp only: end with a short, natural way to say no.
 - State the detail; never judge or praise their business ("impressive", "unusual mix", "a big base", "caught my eye").
+- The detail is about their WORK. Never their website's state (a parked domain, "coming soon", a broken page).
 - Write about THIS lead only, from ITS facts only.
 - Banned: "came across", "while looking at", "quietly brings in", "hope", "reaching out", "quick question", "AI tool",
   prices, links, exclamation marks, emojis.
@@ -217,7 +230,7 @@ founder, owner, director or managing partner; else "".
 Return ONLY JSON: {"items": [{"i": 0, "person": "", "fact": "...", "message": "..."}]}"""
 
 
-def _ask(batch: list, feedback: dict, used: list | None = None) -> dict:
+def _ask(batch: list, feedback: dict, used: list | None = None, show: int = 40) -> dict:
     rows = []
     for x in batch:
         rows.append(f"LEAD {x['i']}\nCHANNEL: {x['channel']}\nGREETING: {('Hi ' + x['greet'] + ',') if x['greet'] else 'Hi,'}"
@@ -229,7 +242,7 @@ def _ask(batch: list, feedback: dict, used: list | None = None) -> dict:
     prompt = "Write one first message for each lead.\n\n" + "\n\n-----\n\n".join(rows)
     if used:   # what other messages already say: the check rejects any sentence repeated word for word
         prompt += ("\n\nSENTENCES OTHER MESSAGES ALREADY USE (say the same things in different words; never repeat one):\n"
-                   + "\n".join(f"- {u}" for u in used[-40:]))
+                   + "\n".join(f"- {u}" for u in used[-show:]))
     try:
         from llm import generate_json, CLAUDE_EDIT_MODEL
         out = generate_json(prompt, system=SYSTEM, max_tokens=6000, temperature=0.7, model=CLAUDE_EDIT_MODEL, effort="low")
@@ -242,7 +255,7 @@ def _ask(batch: list, feedback: dict, used: list | None = None) -> dict:
     return {int(v["i"]): v for v in items if str(v.get("i", "")).isdigit()}
 
 
-def write(leads: list, batch_size: int = 1, keep: bool = True) -> list:
+def write(leads: list, batch_size: int = 1, keep: bool = True, prior: list | None = None) -> list:
     """leads: [{"id", "channel": "whatsapp"|"linkedin", "person", "firm", "role", "city", "segment", "why", "facts"}].
     Returns one result each, in order: {"id", "ok", "message", "person", "fact", "problems"}. Only ok messages may be
     sent; each accepted one is remembered so no later message repeats its sentences (keep=False: a trial, nothing kept).
@@ -255,14 +268,14 @@ def write(leads: list, batch_size: int = 1, keep: bool = True) -> list:
     results = {x["i"]: {"id": x["id"], "ok": False, "message": "", "person": x.get("person") or "", "fact": "",
                         "problems": ["no facts to write from"]} for x in items}
     todo = [x for x in items if len(x["facts"]) >= 80]
-    accepted = []
+    accepted = list(prior or [])   # messages already written elsewhere in this batch of work: never repeat them
     for attempt in range(3):
         feedback = {i: r["problems"] for i, r in results.items() if attempt and not r["ok"]}
         pending = [x for x in todo if not results[x["i"]]["ok"] and (attempt == 0 or x["i"] in feedback)]
         for s in range(0, len(pending), batch_size):
             part = pending[s:s + batch_size]
             used = [t for m in accepted for t in re.split(r"(?<=[.?])\s+", m) if len(t.split()) >= 6 and not _INTRO.match(t)]
-            got = _ask(part, feedback, used)
+            got = _ask(part, feedback, used, show=200 if prior else 40)
             for x in part:
                 v = got.get(x["i"]) or {}
                 msg = str(v.get("message") or "").strip()

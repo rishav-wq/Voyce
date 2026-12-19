@@ -110,9 +110,10 @@ def wa_number(lead: dict) -> str:
 
 
 def _fresh_first(lead: dict) -> tuple:
-    """The daily search's newest leads first, then the call-list priority."""
+    """The daily search's leads first, the OLDEST day first, then the call-list priority. Newest-first starved the
+    backlog: about 20 new leads a day against 20 intros a day meant earlier days never came up (19 Dec 2026)."""
     day = re.sub(r"\D", "", str(lead.get("daily_search") or ""))
-    return (0, -int(day), _prio(lead)) if day else (1, 0, _prio(lead))
+    return (0, int(day), _prio(lead)) if day else (1, 0, _prio(lead))
 
 
 def _intros_sent(leads: list, today: str) -> int:
