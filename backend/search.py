@@ -376,6 +376,12 @@ def _fc_date(s) -> str:
     return ""
 
 
+def _site_refused(r) -> bool:
+    """Firecrawl declining one website ("we do not support this site", HTTP 403), not the key or the API failing
+    (19 Dec 2026: one such page read sent the "Firecrawl is refusing requests" alert while news worked all day)."""
+    return r.status_code == 403 and "not support this site" in (r.text or "").lower()
+
+
 def _firecrawl_down(reason: str) -> None:
     try:
         import notify
@@ -653,8 +659,8 @@ def fetch_article(url: str) -> str:
             text = _article_text(data.get("markdown") or "", NEWS_ARTICLE_CHARS)
         else:
             logging.warning(f"[News] article fetch {r.status_code} for {url[:80]}")
-            if r.status_code in (401, 402, 403, 410):   # the key or the API, not the page: from 4 Dec 2026 every
-                _firecrawl_down(f"article: HTTP {r.status_code}: {r.text[:160]}")   # fetch failed unseen
+            if r.status_code in (401, 402, 403, 410) and not _site_refused(r):   # the key or the API, not the page:
+                _firecrawl_down(f"article: HTTP {r.status_code}: {r.text[:160]}")   # from 4 Dec 2026 every fetch failed unseen
             if r.status_code in (401, 402, 403, 408, 410, 429) or r.status_code >= 500:
                 return ""   # not the page's fault: try it again next time instead of caching nothing for a week
     except Exception as e:
@@ -693,7 +699,7 @@ def read_pages(urls: list[str], cap: int = 30000) -> dict:
         try:
             r = requests.post("https://api.firecrawl.dev/v2/scrape", headers={"Authorization": f"Bearer {FIRECRAWL_API_KEY}"},
                               json={"url": u, "formats": ["markdown"], "onlyMainContent": True, "timeout": 15000}, timeout=25)
-            if r.status_code in (401, 402, 403, 410):
+            if r.status_code in (401, 402, 403, 410) and not _site_refused(r):   # one unsupported site is not an outage
                 _firecrawl_down(f"page read: HTTP {r.status_code}: {r.text[:160]}")
             if r.status_code == 200:
                 md = ((r.json() or {}).get("data") or {}).get("markdown") or ""
