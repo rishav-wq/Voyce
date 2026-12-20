@@ -943,51 +943,98 @@ def _levels_layout(content, company, L, author, avatar):
     return img
 
 
+_MYTH_RED = (196, 52, 44)      # the verdict tag: white on it is 5.6:1
+MYTH_VERDICTS = ("False", "Myth", "Not any more", "Half true")
+
+
+def myth_verdict(v) -> str:
+    """The verdict tag's words: one of MYTH_VERDICTS, matched loosely; Myth for anything else."""
+    k = " ".join(str(v or "").replace("-", " ").split()).lower().rstrip(".!")
+    k = {"no longer": "not any more", "outdated": "not any more", "not anymore": "not any more",
+         "partly true": "half true", "partially true": "half true"}.get(k, k)
+    return next((x for x in MYTH_VERDICTS if x.lower() == k), "Myth")
+
+
 def _myth_layout(content, company, L, author, avatar):
-    """Myth/Reality: the reality first and largest on a deep field, the myth once, small and struck through below.
-    For a belief the audience already holds. Labels come from the post; REALITY / MYTH only as a fallback (myth-vs-
-    reality cards beat their author's usual in 10 of 11 in the research sample, myth-vs-fact 4 of 8)."""
+    """Myth/Reality as a fact check (20 Dec 2026: Rishav picked this from three drawn options). FACT CHECK and the
+    site; the claim in quotes, readable (the old card struck it through in grey and put the fact first, so the fact
+    was read before the belief it answers); a red verdict tag (False / Myth / Not any more / Half true) with the date
+    beside it; the fact on the deep field under its own label, always larger than the claim; the source under it;
+    the byline on paper. The claim and the fact are sized together; None when they cannot fit (the quote card)."""
     t, dk = L["light"], L["dark"]
-    img, d = _page(t)
     name, title = _who(company, author)
+    claim = _smart(" ".join(str(content.get("mr_myth") or "").split()))
     fact = _smart(" ".join(str(content.get("mr_reality") or "").split()))
-    myth = _smart(" ".join(str(content.get("mr_myth") or "").split()))
-    why = _smart(" ".join(str(content.get("mr_why") or "").split()))
-    fact_label = " ".join(str(content.get("mr_reality_label") or "Reality").split())
-    myth_label = " ".join(str(content.get("mr_myth_label") or "Myth").split())
-    fl = sans(46, "bold", L["font"])
-    words = _split_emph(fact, content.get("card_emphasis", ""))
-    words = [(w, h and bool(content.get("card_emphasis"))) for w, h in words]
-    top = M + _lh(d, fl) + 60 * S
-    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, (96, 90, 85, 78, 72), lambda p: sans(p, "semi", L["font"]),
-                                lambda p: sans(p, "semi", L["font"]), 4, 0.06)
-    zone = min(760 * S, max(620 * S, top + hh + 80 * S))
-    d.rectangle([0, 0, W, zone], fill=dk["bg"])
-    _glyph_label(d, fact_label, M, M, fl, dk["accent"], "tick")
-    _mark(d, dk, L, M + int(fl.size * 0.18))     # the site up here, so the byline keeps the whole title
-    words = [(_rs_for(w, fp), h) for w, h in words]
-    y = top + max(0, (zone - 70 * S - top - hh) // 2)
-    _draw_rich(d, words, M, y, W - 2 * M, fp, fh, dk["ink"], dk["accent"], gap)
-    # the myth, once, struck through
-    lose = t["muted"]
-    fm_l = sans(42, "bold", L["font"])
-    y = zone + 56 * S
-    _glyph_label(d, myth_label, M, y, fm_l, lose, "cross")
-    y += _lh(d, fm_l) + 24 * S
-    fm = sans(54 if len(myth.split()) <= 8 else 50, "regular", L["font"])
-    lines = _wrap(d, [(w, False) for w in _rs_for(myth, fm).split()], lambda h: fm, W - 2 * M)[:2]
-    xb = d.textbbox((0, 0), "x", font=fm)
-    for ln in lines:
-        txt = " ".join(w for w, _ in ln)
-        d.text((M, y), txt, font=fm, fill=lose)
-        mid = y + (xb[1] + xb[3]) // 2
-        d.line([(M - 4 * S, mid), (M + _tw(d, txt, fm) + 4 * S, mid)], fill=lose, width=6 * S)
-        y += _lh(d, fm) + 10 * S
-    fw = sans(40, "regular", L["font"])
-    n_why = len(_wrap(d, [(w, False) for w in _rs_for(why, fw).split()], lambda h: fw, W - 2 * M)) if why else 0
-    if why and n_why <= 2 and y + 22 * S + n_why * (_lh(d, fw) + 8 * S) <= 1125 * S:     # whole, or not at all
-        _plain(d, _rs_for(why, fw), M, y + 22 * S, W - 2 * M, fw, t["body"], 8 * S)
-    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
+    verdict = myth_verdict(content.get("mr_verdict"))
+    when = " ".join(str(content.get("mr_when") or "").split())
+    source = " ".join(str(content.get("mr_source") or "").split())
+    claim_label = " ".join(str(content.get("mr_myth_label") or "").split()) or "The claim"
+    fact_label = " ".join(str(content.get("mr_reality_label") or "").split()) or "The fact"
+    emph = content.get("card_emphasis", "")
+    words0 = [(w, h and bool(emph)) for w, h in _split_emph(fact, emph)]
+    fk, fs = sans(32, "bold", L["font"]), sans(30, "bold", L["font"])
+    fv, fw = sans(36, "bold", L["font"]), sans(30, "regular", L["font"])
+    by_top = H - M - 100 * S - 30 * S
+    bottom = by_top - 46 * S                       # the deep field ends here; the byline sits on paper below it
+    for cpx in (58, 54, 50, 46):
+        img, d = _page(t)
+        y = M
+        _spaced(d, "Fact check", M, y, fk, t["accent"], 0.12)
+        _mark(d, t, L, y)
+        y += _lh(d, fk) + 26 * S
+        d.line([(M, y), (W - M, y)], fill=t["rule"], width=max(2, S // 2))
+        y += 46 * S
+        _spaced(d, claim_label, M, y, fs, t["muted"], 0.12)
+        y += _lh(d, fs) + 20 * S
+        fm = sans(cpx, "semi", L["font"])
+        q = _rs_for("\u201c" + claim + "\u201d", fm)
+        lines = _wrap(d, [(w, False) for w in q.split()], lambda h: fm, W - 2 * M)
+        if len(lines) > 3:
+            continue
+        for ln in lines:
+            d.text((M, y), " ".join(w for w, _ in ln), font=fm, fill=t["ink"])
+            y += _lh(d, fm) + 8 * S
+        y += 26 * S
+        # the verdict tag, and the date beside it
+        vt = verdict.upper()
+        cap = d.textbbox((0, 0), "H", font=fv)
+        gh = cap[3] - cap[1]
+        tw = gh + int(gh * 0.5) + _spaced_w(d, vt, fv, 0.1)
+        px, py = 26 * S, 18 * S
+        d.rectangle([M, y, M + tw + 2 * px, y + gh + 2 * py], fill=_MYTH_RED)
+        _glyph_label(d, vt, M + px, y + py - cap[1], fv, (255, 255, 255), "cross", 0.1)
+        if when:
+            cw = d.textbbox((0, 0), "H", font=fw)
+            wx = M + tw + 2 * px + 24 * S
+            d.text((wx, y + py + (gh - (cw[3] - cw[1])) // 2 - cw[1]),
+                   C._fit_one_line(d, _rs_for(when[0].upper() + when[1:], fw), fw, W - M - wx), font=fw, fill=t["muted"])
+        top = y + gh + 2 * py + 50 * S
+        y = top + 56 * S + _lh(d, fs) + 24 * S
+        src = _rs_for("Source: " + source, fw) if source else ""
+        n_src = min(2, len(_wrap(d, [(w, False) for w in src.split()], lambda h: fw, W - 2 * M))) if src else 0
+        sy = bottom - 46 * S - n_src * (_lh(d, fw) + 6 * S)
+        room = sy - (36 * S if src else 0) - y
+        fit = None
+        for fpx in (80, 74, 68, 64, 60, 56, 52):
+            if fpx < cpx + 6:
+                break
+            ff = sans(fpx, "semi", L["font"])
+            gap = int(fpx * S * 0.06)
+            words = [(_rs_for(w, ff), h) for w, h in words0]
+            if _measure_rich(d, words, W - 2 * M, ff, ff, gap)[1] <= room:
+                fit = (ff, gap, words)
+                break
+        if fit:
+            break
+    else:
+        return None
+    ff, gap, words = fit
+    d.rectangle([0, top, W, bottom], fill=dk["bg"])
+    _spaced(d, fact_label, M, top + 56 * S, fs, dk["accent"], 0.12)
+    _draw_rich(d, words, M, y, W - 2 * M, ff, ff, dk["ink"], dk["accent"], gap)
+    if src:
+        _plain(d, src, M, sy, W - 2 * M, fw, dk["muted"], 6 * S, max_lines=2)
+    _byline(img, d, t, L, name, title, H - M, avatar=avatar, rule=False)
     return img
 
 

@@ -1271,9 +1271,15 @@ The formats:
       both levels meet, 2-5 words, "a": what the earlier level does, "b": what the later level does, 3-7 words
       each, the same verb structure}) + lv_verdict (optional, the principle, max 10 words). The earlier level is a
       stage the reader has been through, never mocked.
-    myth: mr_myth (the belief as readers would say it, max 12 words) + mr_reality (the correction the post shows,
-      max 15 words) + mr_why (optional, why the belief sticks, max 14 words) + mr_reality_label / mr_myth_label
-      (optional, 2-5 words from the post, "What 40 proposals showed"; empty gives REALITY / MYTH).
+    myth (drawn as a fact check: the claim, a verdict tag, then the fact): mr_myth (the belief as readers would
+      say it, max 12 words) + mr_reality (what is true, as the post shows it, max 15 words, a sentence that stands on
+      its own) + mr_verdict ("False" when a rule, report or data the post cites contradicts it; "Myth" when the
+      author's own experience does; "Not any more" when it WAS true until a rule, market or tool changed; "Half
+      true" when it holds only in part) + mr_when (optional, max 6 words, when the change took effect exactly as the
+      post dates it, "In force 1 Dec 2026"; empty for a timeless belief) + mr_source (optional, max 10 words, who or
+      what says so exactly as the post names it: a rule, a report, "our last 40 proposals") + mr_reality_label
+      (optional, 2-5 words over the fact: "What the rule says", "What 40 proposals showed"; never a date) +
+      mr_myth_label (optional, 2-4 words over the claim: "What most plants assume"; empty gives THE CLAIM).
     A number on any of these only when the post states it.
   "matrix": dg_title + dg_x / dg_y (each axis's name, max 5 words, low to high) + dg_cells (4 cells,
     max 4 words each, in order top left, top right, bottom left, bottom right) + dg_pick (0-3: the
@@ -2784,6 +2790,8 @@ def _compare_fields(result: dict, raw_text: str) -> dict:
     """The compare card's fields (16 Dec 2026): the Turn's mirrored pair, the Levels rows and the Myth/Reality
     correction, each kept whole or dropped whole (a cut sentence reads as a mistake on a card), with numbers only from
     the post. editorial.choose_layout picks the card from what is left."""
+    import editorial      # here, not at the top: editorial imports this module
+
     def line(key, words, chars=0):
         v = " ".join(str(result.get(key) or "").split())
         if not v or len(v.split()) > words or (chars and len(v) > chars) or not _figures_stated(v, raw_text):
@@ -2809,13 +2817,29 @@ def _compare_fields(result: dict, raw_text: str) -> dict:
     myth, reality = line("mr_myth", 14), line("mr_reality", 18)
     if not (myth and reality):
         myth = reality = ""
+
+    def label(key):
+        v = line(key, 6, 40)
+        return "" if re.search(r"\d", v) else v
+
+    def source(key):
+        """A rule, report or study as the post names it: each code in it ("2026-005", "16949") is in the post as
+        written (the figure check reads "005" as 5 and turned the IATF communique away)."""
+        v = " ".join(str(result.get(key) or "").split())
+        if not v or len(v.split()) > 12 or len(v) > 90:
+            return ""
+        flat = " ".join(str(raw_text or "").split())
+        return v if all(t in flat for t in re.findall(r"\d[\d:./-]*\d|\d", v)) else ""
     return {"compare_kind": kind if kind in ("turn", "levels", "myth") else "",
             "turn_a": a, "turn_b": b, "turn_wins": wins,
             "lv_title": line("lv_title", 10), "lv_heads": heads, "lv_rows": rows,
             "lv_verdict": line("lv_verdict", 12),
             "mr_myth": myth, "mr_reality": reality, "mr_why": line("mr_why", 16) if reality else "",
-            "mr_reality_label": line("mr_reality_label", 6) if reality else "",
-            "mr_myth_label": line("mr_myth_label", 6) if reality else ""}
+            "mr_verdict": editorial.myth_verdict(result.get("mr_verdict")) if reality else "",
+            "mr_when": line("mr_when", 6, 40) if reality else "",
+            "mr_source": source("mr_source") if reality else "",
+            "mr_reality_label": label("mr_reality_label") if reality else "",
+            "mr_myth_label": label("mr_myth_label") if reality else ""}
 
 
 # ── variety: the background of each picture (22 Nov 2026 variety research) ──────────────────────────────────────
@@ -2940,7 +2964,8 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "dg_bands": ["..."], "dg_cols": ["..."], "dg_rows": ["..."], "dg_marks": ["..."], "dg_events": [{{"when": "...", "what": "..."}}],
 "compare_kind": "turn|levels|myth (contrast posts)", "turn_a": "...", "turn_b": "...", "turn_wins": true,
 "lv_title": "...", "lv_heads": ["...", "..."], "lv_rows": [{{"situation": "...", "a": "...", "b": "..."}}], "lv_verdict": "...",
-"mr_myth": "...", "mr_reality": "...", "mr_why": "...", "mr_reality_label": "...", "mr_myth_label": "...",
+"mr_myth": "...", "mr_reality": "...", "mr_verdict": "False|Myth|Not any more|Half true", "mr_when": "...",
+"mr_source": "...", "mr_reality_label": "...", "mr_myth_label": "...",
 "alt_text": "...", "key_line": "...", "post_text": "..."}}"""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
 
