@@ -1030,6 +1030,11 @@ function setFind(v) { filters.q = v; const el = $("#find"); if (el && el.value !
 let catFilter = "all";
 const inCat = l => catFilter === "all" || catOf(l)[0] === catFilter;
 let stageKey = "contact", stageTrack = "all", stageSort = "best", closedFilter = "all", leadsShown = 60;
+// Touched: a teammate has acted on the lead (a call, a message, a note or a stage change logged under their name; research
+// and imports carry no name), apart from the entry that added it by hand, or a LinkedIn DM is logged (21 Dec 2026: Rishav,
+// "can we have a filter so someone can see only not touched ones", before a new rep's first calls).
+const isTouched = l => !!l.dm_at || (l.history || []).some((h, i) => h.by && !(i === 0 && l.created_by));
+let touchFilter = "all";
 let scope = "me", teamWeek = 0;   // the progress box: your numbers or the team's; the Team tab: this week (0) or last (-1)
 function viewLeads() {
   const fq = findQuery(filters.q);
@@ -1042,6 +1047,8 @@ function viewLeads() {
   if (stageKey === "lost" && closedFilter === "notint") list = list.filter(isNotInt);
   if (stageKey === "contact" && stageTrack !== "all")
     list = list.filter(l => stageTrack === "wa" ? l.stage === "tocall" && !!waTo(l) : stageTrack === "call" ? l.stage === "tocall" && !waTo(l) : l.stage === "new");
+  const nTouched = list.filter(isTouched).length, nFresh = list.length - nTouched;
+  if (touchFilter !== "all") list = list.filter(l => isTouched(l) === (touchFilter === "touched"));
   const n = {};
   list.forEach(l => { const k = catOf(l)[0]; n[k] = (n[k] || 0) + 1; });
   const before = list.length;
@@ -1058,6 +1065,7 @@ function viewLeads() {
   const closedSel = stageKey === "lost" ? `<select id="f-closed" aria-label="Closed">${[["all", "All closed"], ["notint", `Not interested (${leads.filter(isNotInt).length})`], ["wrongnum", `Wrong numbers (${leads.filter(isWrongNum).length})`]].map(([v, l]) => opt(v, l, closedFilter)).join("")}</select>` : "";
   const head = `${steps}<div class="filters">
     ${catSel}${trackSel}${closedSel}<select id="f-owner" aria-label="Owner">${opt("all", "Everyone's leads", filters.owner)}${opt("mine", "My leads", filters.owner)}</select>
+    <select id="f-touch" aria-label="Touched">${opt("all", "Touched or not", touchFilter)}${opt("untouched", `Not touched yet (${nFresh})`, touchFilter)}${opt("touched", `Already touched (${nTouched})`, touchFilter)}</select>
     <select id="f-stage-sort" aria-label="Order">${opt("best", "Best first", stageSort)}${opt("new", "Newest added", stageSort)}</select>
     ${canWrite ? `<button class="btn" data-act="go-dms">Log LinkedIn DMs</button>` : ""}</div>`;
   if (!leads.length) return head + emptyState("No leads yet.");
@@ -1451,6 +1459,7 @@ document.addEventListener("change", async e => {
   else if (e.target.id === "f-closed") { closedFilter = e.target.value; leadsShown = 60; renderMain(); }
   else if (e.target.id === "f-stage-sort") { stageSort = e.target.value; renderMain(); }
   else if (e.target.id === "f-owner") { filters.owner = e.target.value; renderMain(); }
+  else if (e.target.id === "f-touch") { touchFilter = e.target.value; leadsShown = 60; renderMain(); }
   else if (e.target.id === "d-due" && openId && e.target.value) { await patchLead(openId, { next_due: e.target.value }, `Next date set to ${fmtDay(e.target.value)}`); }
 });
 document.addEventListener("submit", async e => {
