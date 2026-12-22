@@ -1,0 +1,483 @@
+"""Deterministic infographic cards. Layouts use explicit, ordered rows from Write."""
+import io
+import re
+from PIL import Image, ImageDraw
+from decimal import Decimal
+
+from comparison_cards import Card, WHITE, INK, GOLD
+import carousel as C
+import editorial as E
+
+LAYOUTS = ("swimlane","heatmap","waterfall","sankey","scatter","multiples")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def number(raw, signed=False):
+    sign = r"[+-]" if signed else ""
+    require(re.fullmatch(sign + r"\d{1,8}(?:\.\d{1,2})?",raw),
+            "Prefix each change with + or -." if signed else "Use nonnegative numbers with at most two decimals.")
+    return Decimal(raw)
+
+
+def unique(values):
+    return len({s.casefold() for s in values}) == len(values)
+
+
+def axis_limit(peak):
+    """Four equal intervals with short ticks, always including the largest value."""
+    unit = Decimal(10) ** (peak.adjusted()-1)
+    return next(step*unit*4 for step in (3,4,5,6,8,10,15,20,25) if step*unit*4>=peak)
+
+
+def parse(text, layout):
+    require(layout in LAYOUTS and len(text)<=5000, "Choose a layout and use at most 5000 characters.")
+    lines = [s.strip() for s in text.splitlines() if s.strip()]
+    require(lines and lines[0].lower().startswith("title:"), "Begin with Title: and a short headline.")
+    title = lines.pop(0)[6:].strip()
+    require(0<len(title)<=70, "Use a headline of 1–70 characters.")
+    data = [[v.strip() for v in row.split("|")] for row in lines]
+    require(data and all(all(row) and len(row)==len(data[0]) for row in data),
+            "Use | between values. Fill every cell and keep all rows the same width.")
+    cols = len(data[0])
+    header = []
+    if layout in ("heatmap","multiples","scatter"):
+        header = data.pop(0)
+        require(unique(header), "Use distinct column names.")
+    else:
+        require(cols==2, "Each row needs a label | value.")
+    if layout=="swimlane":
+        owners = list(dict.fromkeys(k for k,_ in data))
+        require(2<=len(owners)<=3 and unique(owners) and 3<=len(data)<=5,
+                "Use 2–3 distinct roles across 3–5 steps, in order.")
+        return title,owners,data
+    require(unique([r[0] for r in data]) or layout=="waterfall", "Give each row a distinct label.")
+    if layout=="heatmap":
+        require(3<=cols<=6 and 2<=len(data)<=5, "Use 2–5 rows and 2–5 value columns.")
+    elif layout=="multiples":
+        require(4<=cols<=9 and 2<=len(data)<=4, "Use 2–4 series with 3–8 periods.")
+    elif layout=="scatter":
+        require(cols==3 and 3<=len(data)<=12, "Add two axis labels and 3–12 rows of label | x | y.")
+    elif layout=="waterfall":
+        require(4<=len(data)<=6,"Enter a start, 2–4 signed changes and an end.")
+        running = number(data[0][1])
+        for _,change in data[1:-1]:
+            running += number(change,True)
+            require(running>=0, "The running total cannot fall below zero.")
+        require(running==number(data[-1][1]), "The final total must equal the start plus all changes.")
+    elif layout=="sankey":
+        require(3<=len(data)<=5 and all(re.fullmatch(r"[1-9]\d{0,7}",v) for _,v in data),
+                "Use a positive whole count followed by 2–4 positive outcome counts.")
+        require(int(data[0][1])==sum(int(v) for _,v in data[1:]),"Outcomes must add up to the group total.")
+    rows = [[row[0]]+[number(v,layout=="waterfall" and 0<i<len(data)-1) for v in row[1:]]
+            for i,row in enumerate(data)]
+    return title,header,rows
+
+
+
+def period_order(labels):
+    """Only draw time trends when the spacing can be checked."""
+    months = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+    keys = [s.lower() for s in labels]
+    if all(re.fullmatch(r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?",s) for s in keys):
+        values = [months.index(s[:3]) for s in keys]
+        if len(set(values))!=len(values):
+            return False
+        steps = [(b-a)%12 for a,b in zip(values,values[1:])]
+        return len(set(steps))==1 and sum(steps)<12
+    matches = [re.fullmatch(r"(q|week |day |month )?(\d{1,4})",s) for s in keys]
+    if not all(matches) or len({m[1] for m in matches})!=1:
+        return False
+    values = [int(m[2]) for m in matches]
+    if matches[0][1] is None and not all(1000<=v<=2999 for v in values):
+        return False
+    if matches[0][1]=="q" and not all(1<=v<=4 for v in values):
+        return False
+    steps = [b-a for a,b in zip(values,values[1:])]
+    return len(set(steps))==1 and steps[0]>0
+
+
+def recommend(raw):
+    """Return a layout and explanation, or defer unstructured input to the existing chart path."""
+    if "|" not in raw:
+        return None
+    require(len(raw)<=5000,"Paste up to 5000 characters.")
+    lines = [s.strip() for s in raw.splitlines() if s.strip()]
+    if not lines[0].lower().startswith("title:"):
+        if sum("|" in s for s in lines)<2:
+            return None
+        raise ValueError("Add Title: and a headline above your table, or choose a format manually.")
+    require(len(lines)>1,"Add the table below your title.")
+    table = [[s.strip() for s in line.split("|")] for line in lines[1:]]
+    header = table[0]
+    first_table_row = next((r for r in table if len(r)>1),[])
+    if len(first_table_row)==3 and first_table_row[0].casefold()=="metric":
+        import report_charts
+        layout = "report" if len(header)==1 else "radar"
+        report_charts.parse(raw,layout)
+        return (layout,"Report combines counts and metric scores." if layout=="report"
+                else "Radar compares two sets of scores on the same scale.")
+    require(all(len(r)==len(header) and all(r) for r in table),"Fill every cell and use the same number of columns on each row.")
+    if len(header)==2:
+        values = [r[1] for r in table]
+        if any(re.match(r"[+-]\d",s) for s in values):
+            layout,why = "waterfall","Waterfall shows how signed changes lead to the final total."
+        elif all(re.fullmatch(r"\d+",s) for s in values):
+            require(re.search(r"\b(total|enrolled|started|entrants|applicants|cohort|received|all)\b",header[0],re.I),
+                    "Choose Sankey if the first count is the whole group. For separate values, choose Bars.")
+            layout,why = "sankey","Sankey shows how the starting group splits into outcomes."
+        elif all(any(c.isalpha() for c in s) and not re.match(r"^[+-]?\d",s) for s in values):
+            layout,why = "swimlane","The handoff diagram shows who owns each step."
+        else:
+            raise ValueError("Use role and action pairs, a total with outcomes, or signed changes.")
+    elif len(header)>=3:
+        grid = header[0].casefold() in {"time","hour","day","weekday","week","month","date"}
+        if len(header)>=4 and period_order(header[1:]) and not grid:
+            layout,why = "multiples","Small multiples compare series over equally spaced periods."
+        elif len(header)==3 and not grid and not period_order(header[1:]):
+            named_axes = [s.lower() for s in header[1:]]==["x","y"] or any(
+                re.search(r"\b(per|rate|cost|price|orders|sales|revenue|returns|volume|score|time|hours|visits|spend|profit|minutes|distance|age|height|weight)\b",s,re.I)
+                for s in header[1:])
+            require(len(table)>=4 and (named_axes or len(table)>6),
+                    "Choose Heatmap for one measure across categories or Scatter plot for two measures.")
+            layout,why = "scatter","Scatter plot compares two measures for each observation."
+        else:
+            require(grid or period_order(header[1:]) or header[0].casefold() in {"region","location","category","team","store","site"},
+                    "Choose Heatmap for a single measure across categories or Small multiples for equally spaced periods.")
+            layout,why = "heatmap","Heatmap highlights high and low values across a grid. Use one unit throughout."
+    else:
+        raise ValueError("Use | between the cells in each row.")
+    _,head,rows = parse(raw,layout)
+    return layout,why+" "+takeaway(layout,head,rows)
+
+
+def takeaway(layout,head,rows):
+    if layout=="swimlane":
+        changes = sum(a[0]!=b[0] for a,b in zip(rows,rows[1:]))
+        return f"{len(rows)} steps · {len(head)} roles · {changes} "+("handoff" if changes==1 else "handoffs")
+    if layout=="scatter":
+        peak = max(r[2] for r in rows)
+        leaders = [r[0] for r in rows if r[2]==peak]
+        if len(leaders)==len(rows):
+            return f"{head[2]} is constant at {peak}"
+        return f"Highest {head[2]} · {peak} ({', '.join(leaders)})"
+    if layout=="sankey":
+        peak = max(v for _,v in rows[1:])
+        leaders = [name for name,v in rows[1:] if v==peak]
+        label = leaders[0] if len(leaders)==1 else f"{len(leaders)} joint leaders"
+        return f"{label} · {peak} of {rows[0][1]}"+(" each" if len(leaders)>1 else "")
+    if layout=="waterfall":
+        delta = rows[-1][1]-rows[0][1]
+        return f"Net change {delta:+}" if delta else "No net change"
+    if layout=="multiples":
+        changes = [r[-1]-r[1] for r in rows]
+        largest = max(map(abs,changes))
+        leaders = [f"{r[0]} ({v:+})" for r,v in zip(rows,changes) if abs(v)==largest]
+        return ("Largest change from first to last period — " + ", ".join(leaders)
+                if largest else "Every series ends at its starting value")
+    cells = [(v,row[0],col) for row in rows for col,v in zip(head[1:],row[1:])]
+    peak = max(v for v,_,_ in cells)
+    highs = [(r,c) for v,r,c in cells if v==peak]
+    if len(highs)==len(cells):
+        return f"All values equal {peak}"
+    if len(highs)>1:
+        return f"Peak of {peak} across {len(highs)} cells"
+    r,c = highs[0]
+    return f"Peak of {peak} · {c} at {r}" if head[0].casefold()=="time" else f"Peak of {peak} · {r} / {c}"
+
+
+class Graphic(Card):
+    def center(self,s,x,y,w,h,size=37,ink=None):
+        self.text(str(s),x,y,w,h,size,28,"bold",ink or self.ink,"center")
+
+    def swimlane(self,roles,rows):
+        w = 948//len(roles)
+        step = 770//len(rows)
+        height = min(154,step-40)
+        for i,role in enumerate(roles):
+            x = 72+i*w
+            self.d.rounded_rectangle((x,348,x+w-12,1210),26,self.tint)
+            self.center(role,x+10,351,w-32,72,39,self.hot)
+            self.d.line((x+24,424,x+w-36,424),fill=C._mix(self.tint,self.hot,.4),width=2)
+        for i,(role,action) in enumerate(rows):
+            x = 72+roles.index(role)*w
+            cy = 432+i*step+step//2
+            y = cy-height//2
+            if i:
+                prev = 72+roles.index(rows[i-1][0])*w
+                start = prev+w//2-6
+                bottom = y-step+height
+                if prev == x:
+                    self.d.line((start,bottom,start,y-6),fill=self.hot,width=6)
+                    self.d.polygon([(start-13,y-21),(start,y-3),(start+13,y-21)],self.hot)
+                else:
+                    direction = 1 if prev<x else -1
+                    end = x+7 if prev<x else x+w-19
+                    corner = start+direction*22
+                    self.d.line((start,bottom,start,cy-22),fill=self.hot,width=6)
+                    angles = (90,180) if direction==1 else (0,90)
+                    self.d.arc((corner-25,cy-47,corner+25,cy+3),*angles,fill=self.hot,width=6)
+                    self.d.line((corner,cy,end-direction*9,cy),fill=self.hot,width=6)
+                    self.d.polygon([(end-direction*20,cy-14),(end,cy),(end-direction*20,cy+14)],self.hot)
+            fill = GOLD if i==len(rows)-1 else C._mix(WHITE,self.bg,.06)
+            self.d.rounded_rectangle((x+12,y,x+w-24,y+height),17,fill)
+            self.d.rounded_rectangle((x+22,y-15,x+84,y+26),15,INK,outline=fill,width=2)
+            self.center(f"{i+1:02}",x+22,y-14,62,39,28,fill)
+            self.center(action,x+20,y+29,w-52,height-35,37,INK)
+
+    def heatmap(self,head,rows):
+        cells = [(v,row[0],col) for row in rows for col,v in zip(head[1:],row[1:])]
+        low = min(v for v,_,_ in cells)
+        peak = max(v for v,_,_ in cells)
+        caption = takeaway("heatmap",head,rows)
+        self.summary = caption
+        self.text(caption,72,337,936,75,42,28,color=self.accent)
+
+        def shade(fraction):
+            return C._mix(self.bg,self.accent,.09+.91*float(fraction))
+
+        w = 755//(len(head)-1)
+        h = 595//len(rows)
+        self.center(head[0],72,423,170,87,32)
+        for j,title in enumerate(head[1:]):
+            self.center(title,256+j*w,423,w-8,87,37)
+        for i,row in enumerate(rows):
+            y = 522+i*h
+            self.center(row[0],72,y,170,h-8,35)
+            for j,v in enumerate(row[1:]):
+                x = 256+j*w
+                color = shade((v-low)/(peak-low) if peak!=low else 0)
+                ink = WHITE if E._ratio(color,WHITE)>E._ratio(color,(0,0,0)) else (0,0,0)
+                self.d.rounded_rectangle((x,y,x+w-10,y+h-10),14,color)
+                if v==peak and low!=peak:
+                    self.d.rounded_rectangle((x+7,y+7,x+w-17,y+h-17),10,outline=ink,width=3)
+                self.center(v,x+12,y,w-34,h-10,49,ink)
+        if peak!=low:
+            self.text(f"Min {low}",72,1134,276,72,34,28,color=self.accent,align="right")
+            for i in range(6):
+                x = 372+57*i
+                self.d.rounded_rectangle((x,1152,x+51,1188),6,shade(i/5))
+            self.text(f"Max {peak}",732,1134,276,72,34,28,color=self.accent)
+
+
+    def waterfall(self,head,rows):
+        start,end = rows[0][1],rows[-1][1]
+        delta = end-start
+        summary = takeaway("waterfall",head,rows)
+        self.d.rounded_rectangle((72,344,1008,440),18,self.tint)
+        ink = E._legible(self.accent,self.tint,self.ink)
+        # Suppress undefined ratios and changes that would round to zero.
+        pct = 100*delta/start if start else None
+        show_pct = pct is not None and Decimal("0.05")<abs(pct)<100000
+        self.text(summary,100,352,570 if show_pct else 880,80,46,28,color=ink)
+        self.summary = summary
+        if show_pct:
+            rate = f"{pct:+.1f}".removesuffix(".0")
+            self.summary += f" ({rate}% vs start)"
+            self.text(rate+"% vs start",682,352,298,80,34,28,color=ink,align="right")
+
+        runs = [start]
+        for row in rows[1:-1]:
+            runs.append(runs[-1]+row[1])
+        scale = max(runs) or 1
+        stride = 936//len(rows)
+        w = stride-40
+        self.rule(1040)
+        for i,(name,v) in enumerate(rows):
+            x = 92+i*stride
+            total = i in (0,len(rows)-1)
+            a,b = (0,v) if total else (runs[i-1],runs[i])
+            y,z = [1040-round(490*n/scale) for n in (a,b)]
+            color = self.ink if total else ((174,63,40) if v<0 else (16,115,95))
+            if i:
+                level = z if total else y
+                self.d.line((x-40,level,x,level),fill=self.ink,width=3)
+            require(not v or y!=z, "A change is too small to see on this scale.")
+            if y!=z:
+                self.d.rectangle((x,min(y,z),x+w-1,max(y,z)-1),fill=color)
+            label = str(v) if total or not v else f"{v:+}"
+            self.center(label,x-14,min(y,z)-88,w+28,74,50,E._legible(color,self.bg,self.ink))
+            self.center(name,x-14,1059,w+28,142,36)
+
+    def sankey(self,head,rows):
+        name,total = rows[0]
+        values = [value for _,value in rows[1:]]
+        # Round cumulative boundaries so every source pixel belongs to one flow.
+        # Reserve room for captions independently of the width of each ribbon.
+        for span in range(520,359,-1):
+            edges = [round(span*sum(values[:i])/total) for i in range(len(rows))]
+            widths = [b-a for a,b in zip(edges,edges[1:])]
+            bands = [max(h,134) for h in widths]
+            if sum(bands)+24*(len(values)-1)<=856:
+                break
+        require(min(widths)>=6,"An outcome is too narrow to display. Choose a bar chart.")
+        gap = min(118,(856-sum(bands))//(len(values)-1))
+        band_y = 348+(856-sum(bands)-gap*(len(values)-1))//2
+        origin = 805-span//2
+        self.d.rectangle((72,origin,95,origin+span-1),fill=WHITE)
+        # Supersample just the ribbons to smooth the cubic curves.
+        scale = 3
+        field = Image.new("RGB",(500*scale,860*scale),self.bg)
+        draw = ImageDraw.Draw(field)
+        for i,(label,value) in enumerate(rows[1:]):
+            h = widths[i]
+            mid = band_y+bands[i]//2
+            top = mid-h//2
+            band_y += bands[i]+gap
+            color = [(138,221,202),(195,184,255),GOLD,(246,162,135)][i]
+            start = origin+edges[i]
+            shade = C._mix(self.bg,color,.75)
+            for x in range(field.width):
+                t = x/(field.width-1)
+                # Keep the upper left clear for the source caption.
+                t = max(0,(t-.26)/.74)
+                yy = round(scale*(start-346+(top-start)*t*t*(3-2*t)))
+                draw.line((x,yy,x,yy+scale*h-1),fill=shade)
+            self.d.rectangle((596,top,614,top+h-1),fill=color)
+            share = f"{100*value/total:.1f}".removesuffix(".0")+"%"
+            self.text(str(value),638,mid-65,218,65,60,29,"bold",color)
+            self.text(share,864,mid-60,144,58,36,28,"bold",color,"right")
+            self.text(label,638,mid+4,370,62,36,28)
+        self.image.paste(field.resize((500,860),Image.Resampling.LANCZOS),(96,346))
+        self.text(name,72,origin-204,280,72,38,28)
+        self.text(str(total),72,origin-128,228,94,86,32,"display",self.hot)
+
+    def scatter(self,head,rows):
+        xmax,ymax = [axis_limit(max(r[k] for r in rows) or Decimal(1)) for k in (1,2)]
+        self.label_axes(head[2],head[1])
+        for i in range(5):
+            x,y = 242+i*161,1040-i*135
+            self.d.line((242,y,886,y),fill=self.tint,width=3)
+            self.center(format(ymax*i/4,"f") if ymax*i%4 else int(ymax*i/4),72,y-26,150,52,32)
+            self.center(format(xmax*i/4,"f") if xmax*i%4 else int(xmax*i/4),x-77,1060,154,53,32)
+        points = [(242+round(x*644/xmax),1040-round(y*540/ymax)) for _,x,y in rows]
+        peak = max(r[2] for r in rows)
+        # Keep the halo only where it fits without hiding a neighbouring observation.
+        radii = []
+        for i,(x,y) in enumerate(points):
+            clear = all(i==j or max(abs(x-u),abs(y-v))>=64 for j,(u,v) in enumerate(points))
+            radii.append(31 if rows[i][2]==peak and clear else 20)
+        boxes = [(x-r,y-r,x+r,y+r) for (x,y),r in zip(points,radii)]
+        def overlap(a,b):
+            return a[0]<b[2] and b[0]<a[2] and a[1]<b[3] and b[1]<a[3]
+
+        used = []
+        for i,((name,x,y),(u,v)) in enumerate(zip(rows,points)):
+            require(not any(overlap(boxes[i],b) for b in boxes[:i]), "Overlapping points. Use fewer observations.")
+            if radii[i]==31:
+                self.d.ellipse(boxes[i],fill=C._mix(self.bg,self.accent,.18))
+                self.d.ellipse((u-23,v-23,u+23,v+23),fill=self.accent,outline=self.bg,width=3)
+            else:
+                self.d.ellipse(boxes[i],fill=self.accent if y==peak else C._mix(self.ink,self.bg,.18))
+
+        # Place highlighted labels first. Fall back to the original name in dense plots.
+        for i in sorted(range(len(rows)),key=lambda j:rows[j][2]==peak,reverse=True):
+            name,_,y = rows[i]
+            u,v = points[i]
+            r = radii[i]+8
+            highlight = y==peak
+            candidates = [f"{name}  ·  {y}",name] if highlight else [name]
+            for label in candidates:
+                size = 36 if highlight else 33
+                font = E.sans(size/E.S,"bold",self.font)
+                width = round(self.d.textlength(label,font=font))+8
+                if width>300 and label!=name:
+                    continue
+                width = min(width,300)
+                offsets = [(r,-24),(-r-width,-24),(-width//2,-r-48),(-width//2,r),
+                           (r,-56),(-r-width,-56),(r,8),(-r-width,8)]
+                for dx,dy in offsets:
+                    rect = (u+dx,v+dy,u+dx+width,v+dy+48)
+                    if rect[0]<219 or rect[2]>1008 or rect[1]<431 or rect[3]>1059:
+                        continue
+                    if not any(overlap(rect,b) for b in boxes+used):
+                        self.d.rectangle(rect,fill=self.bg)
+                        self.center(label,u+dx,v+dy,width,48,size,self.accent if highlight else self.ink)
+                        used.append(rect)
+                        break
+                else:
+                    continue
+                break
+            else:
+                raise ValueError("The point labels overlap. Use fewer observations.")
+
+    def label_axes(self,vertical,horizontal):
+        self.center(vertical,72,350,936,75,40)
+        self.center(horizontal,72,1130,936,82,40)
+
+    def multiples(self,head,rows):
+        peak = max(max(row[1:]) for row in rows)
+        changes = [row[-1]-row[1] for row in rows]
+        largest = max(map(abs,changes))
+        self.summary = takeaway("multiples",head,rows)
+        wide = len(rows)<4
+        w = 936 if wide else 456
+        stride = 810//(len(rows) if wide else 2)
+        h = stride-20
+        self.text(head[0],72,336,438,68,37,28)
+        scale_label = f"Shared scale  0 – {peak}" if peak else "All values are zero"
+        self.text(scale_label,525,336,483,68,32,28,color=self.accent,align="right")
+        stacked = not wide and any(len(str(d))>=5 or len(str(r[1]))+len(str(r[-1]))>10
+                                   for d,r in zip(changes,rows))
+        for i,row in enumerate(rows):
+            x = 72 if wide else 72+(i%2)*480
+            y = 418+(i if wide else i//2)*stride
+            change = changes[i]
+            # Emphasize absolute endpoint movement, regardless of direction.
+            focus = largest>0 and abs(change)==largest
+            bg = self.accent if focus else WHITE
+            ink = WHITE if focus else self.ink
+            line = WHITE if focus else self.accent
+            self.d.rounded_rectangle((x,y,x+w,y+h),22,bg,outline=bg if focus else self.tint,width=3)
+            self.text(row[0],x+25,y+15,400 if wide else w-50,68,43,28,color=ink)
+            first,last = row[1],row[-1]
+            value_y = y+91 if wide else y+h-(139 if stacked else 83)
+            value_w = 406 if wide or stacked else 260
+            self.text(f"{first} → {last}",x+25,value_y,value_w,62,39,28,color=ink)
+            delta = f"{change:+}" if change else "0"
+            badge = 252 if stacked or wide else 136
+            left = x+25 if wide else x+(w-badge)//2 if stacked else x+295
+            top = y+h-(73 if stacked else 83)
+            self.d.rounded_rectangle((left,top,left+badge,top+62),14,WHITE if focus else self.tint)
+            self.center(delta,left+5,top,badge-10,62,37,E._legible(self.accent,self.tint,self.ink))
+
+            x0,x1 = x+(442 if wide else 34),x+w-34
+            y0,y1 = y+(40 if wide else 110),y+h-(40 if wide else 165 if stacked else 114)
+            for level in [y0,(y0+y1)//2,y1]:
+                self.d.line((x0,level,x1,level),fill=C._mix(bg,ink,.22),width=2)
+            points = [(x0+round((x1-x0)*j/(len(row)-2)),y1-round(v*(y1-y0)/(peak or 1)))
+                      for j,v in enumerate(row[1:])]
+            self.d.line(points,fill=line,width=8,joint="curve")
+            for u,v in points:
+                self.d.ellipse((u-9,v-9,u+9,v+9),fill=line)
+            u,v = points[-1]
+            self.d.ellipse((u-14,v-14,u+14,v+14),fill=bg,outline=line,width=7)
+        self.center("  ·  ".join(head[1:]),72,1222,936,60,30)
+
+    def __init__(self,company,layout):
+        dark = layout in ("swimlane","sankey")
+        super().__init__(company,dark)
+        self.hot = E._legible(GOLD,self.bg,self.ink) if dark else self.accent
+        self.tint = C._mix(self.bg,self.ink if dark else self.accent,.11)
+
+
+def render(raw,layout,source,company):
+    title,head,rows = parse(raw,layout)
+    card = Graphic(company or {},layout)
+    names = {"swimlane":"Handoffs","heatmap":"Heatmap","waterfall":"Waterfall",
+             "sankey":"Flow breakdown","scatter":"Scatter plot","multiples":"Small multiples"}
+    card.text((company or {}).get("name") or names[layout],72,41,936,66,37,25)
+    card.rule(128)
+    card.text(title,72,143,936,185,90,49,"display")
+    getattr(card,layout)(head,rows)
+    card.rule(1288 if layout=="multiples" else 1237)
+    card.center(source.strip() or names[layout],72,1290 if layout=="multiples" else 1254,936,
+                55 if layout=="multiples" else 77,30)
+    buf=io.BytesIO()
+    card.image.save(buf,"PNG")
+    summary = getattr(card,"summary","") or takeaway(layout,head,rows)
+    alt = raw.strip()+("\n"+summary if summary else "")
+    return buf.getvalue(),title,alt+("\n"+source.strip() if source.strip() else "")

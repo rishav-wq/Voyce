@@ -35,7 +35,10 @@ let _companiesP = null;   // the /companies request started at sign-in, used onc
 // The setup strip waits for both answers, so a set-up account never sees it flash.
 let _profilesKnown = false, _liKnown = false;
 function getActiveProfileId() { return localStorage.getItem("cm_profile_id") || ""; }
-function setActiveProfile(id) { localStorage.setItem("cm_profile_id", id); }
+function setActiveProfile(id) {
+  if (id !== getActiveProfileId()) document.dispatchEvent(new Event("visual-context-change"));
+  localStorage.setItem("cm_profile_id", id);
+}
 // "Writing as" changed, by the picker or by opening a draft written as someone else
 function pickProfile(id) {
   setActiveProfile(id);
@@ -2085,7 +2088,7 @@ const _CARD_THEMES = [["light", "Cream", "#f4f0e8", "#24365e"], ["mint", "Mint",
   ["sky", "Sky", "#eaf2fb", "#047857"], ["sage", "Sage", "#ecf1e8", "#1e305c"], ["lavender", "Lavender", "#f1edfb", "#5b21b6"],
   ["peach", "Peach", "#fdefe5", "#0f666b"], ["rose", "Rose", "#fcedf1", "#881337"], ["sand", "Sand", "#f3ede0", "#166534"],
   ["forest", "Forest", "#112b22", "#78e2b2"], ["dark", "Charcoal", "#16181d", "#d6aa48"]];
-const _FORMAT_NAMES = { compare: "Comparison", myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
+const _FORMAT_NAMES = { cheat_sheet: "Cheat sheet", compare: "Comparison", myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
 const _DESIGNED = ["hook_smart", "hook", "hook_native", "hook_highlight", "hook_modern", "illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
 // Drawn by the image model: changeable in words under the picture, and made one at a time
 const _DRAWN_FORMATS = ["concept", "photo_card", "scene", "notebook"];
@@ -2438,11 +2441,96 @@ function useTodayIdea(i) {
 
 // The format tiles: examples until a post is written, then each one is made on click
 let _fmtPostExample = null;
+// Advice is tied to the current editor text and profile. A suggestion never starts a generation.
+(() => {
+  const button = document.getElementById("visual-suggest");
+  const result = document.getElementById("visual-result");
+  const formats = document.getElementById("formats");
+  if (!button || !result || !formats) return;
+  let current = null;
+  function clear() {
+    current = null;
+    button.disabled = false;
+    result.replaceChildren();
+    formats.querySelector(".visual-pick")?.classList.remove("visual-pick");
+  }
+  function valid(snapshot) {
+    if (current !== snapshot) return false;
+    if (snapshot.profile_id !== getActiveProfileId() || snapshot.post_text !== _postText().trim()
+        || formats.dataset.mode !== "make") {
+      clear();
+      return false;
+    }
+    return true;
+  }
+  function append(tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    result.append(el);
+    return el;
+  }
+  document.addEventListener("visual-context-change", clear);
+  document.getElementById("linkedin-content")?.addEventListener("input", clear);
+  const editor = document.getElementById("linkedin-content");
+  if (editor) new MutationObserver(() => { if (current) valid(current); })
+    .observe(editor, {childList:true, characterData:true, subtree:true});
+  button.addEventListener("click", async () => {
+    clear();
+    const snapshot = {profile_id:getActiveProfileId(), post_text:_postText().trim()};
+    if (!snapshot.post_text) { result.textContent = "Write your post first."; return; }
+    current = snapshot;
+    button.disabled = true;
+    result.textContent = "Checking the post and available formats…";
+    try {
+      await _refreshToken();
+      if (!valid(snapshot)) return;
+      const res = await fetch("/visual/suggest", {
+        method:"POST", headers:authHeaders(), body:JSON.stringify(snapshot)
+      });
+      const pick = await res.json();
+      if (!valid(snapshot)) return;
+      if (!res.ok) {
+        result.textContent = typeof pick.detail === "string" ? pick.detail : "Check your post and try again.";
+        return;
+      }
+      result.replaceChildren();
+      append("strong", pick.label);
+      append("div", pick.reason);
+      for (const line of pick.evidence) append("blockquote", line);
+      append("div", pick.mode === "model" ? "AI suggestion based on your draft" : "Based on the structure of your draft").className = "va-note";
+      const tile = [...formats.querySelectorAll(".fmt")].find(el => el.dataset.fmt === pick.tile);
+      if (!tile || pick.tile === "post") return;
+      const show = append("button", pick.tile === "data_chart" ? "Open chart editor" : "Show this format");
+      show.type = "button";
+      show.className = "action-btn";
+      show.onclick = () => {
+        if (!valid(snapshot)) return;
+        if (pick.tile === "data_chart") { openDataChart(); return; }
+        if (tile.closest("#fmt-extra")) toggleMoreStyles(true);
+        const variant = tile.querySelector(".fmt-variant");
+        if (variant && [...variant.options].some(option => option.value === pick.variant)
+            && variant.value !== pick.variant) {
+          variant.value = pick.variant;
+          variant.dispatchEvent(new Event("change"));
+        }
+        tile.classList.add("visual-pick");
+        tile.scrollIntoView({block:"center", behavior:"smooth"});
+        tile.querySelector(".fmt-make")?.focus({preventScroll:true});
+      };
+    } catch {
+      if (valid(snapshot)) result.textContent = "Couldn’t check this draft. Try again or pick a format below.";
+    } finally {
+      if (current === snapshot) button.disabled = false;
+    }
+  });
+})();
+
 function _syncFormats() {
   const f = document.getElementById("formats");
   if (!f) return;
   const out = document.getElementById("output-section");
   const hasPost = !!(out && out.classList.contains("visible")) && !!_postText().trim();
+  if (!hasPost) document.dispatchEvent(new Event("visual-context-change"));
   f.dataset.mode = hasPost ? "make" : "examples";
   document.getElementById("formats-k").textContent = hasPost ? "Make it" : "What Voyce makes from your idea";
   document.getElementById("formats-sub").textContent = hasPost
@@ -2734,13 +2822,26 @@ function pairInputs(style) {
 
 function showCardSample(select) {
   const tile = select.closest(".fmt");
-  const name = select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
+  const name = select.value === "sheet_auto" ? "sheet_check" : select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
   const thumb = tile.querySelector(".fmt-thumb img");
   thumb.src = "/static/write-examples/" + name + ".jpg";
   thumb.alt = select.selectedOptions[0].textContent + " sample";
   const cost = tile.querySelector(".fmt-cost");
   cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
   const guidance = {
+    sheet_check: "Four checks and a closing action.",
+    sheet_diagnose: "Two symptoms and what to inspect.",
+    sheet_annotate: "Include a short passage with three parts.",
+    sheet_timer: "Four steps with minutes for each.",
+    sheet_lookup: "Four signals and what to check.",
+    sheet_fill: "Include a completed example.",
+    sheet_anatomy: "Four lines from a worked example.",
+    sheet_radial: "One idea with four related questions.",
+    sheet_roadmap: "Four ordered steps.",
+    sheet_rewrite: "Two before-and-after wording pairs.",
+    sheet_pocket: "Three situations and responses.",
+    sheet_score: "Four yes/no questions.",
+    sheet_flow: "Two yes/no decisions and their outcomes.",
     pair_edit: "Include both lines in your post.",
     pair_matrix: "Compare two options on three criteria.",
     pair_bridge: "Show a handoff with and without a next step.",
@@ -2770,7 +2871,7 @@ async function makeFormat(kind, el) {
       const radio = document.querySelector(`input[name="img-style"][value="${kind}"]`);
       if (radio) { radio.checked = true; _syncDesignRow(); }
       let extra = null;
-      if (kind.startsWith("pair_")) {
+      if (kind.startsWith("pair_") || kind.startsWith("sheet_")) {
         extra = {style: kind};
         if (["pair_photo","pair_data","pair_slope"].includes(kind)) {
           extra.comparison = await pairInputs(kind);
@@ -2794,11 +2895,17 @@ async function makeFormat(kind, el) {
 const reportExample = "Title: Website performance\nPassed: 15\nTo review: 2\nUnmeasured: 1";
 const radarExample = "Metric | With rebuild | Original site\nPhone | 96 | 49\nFreshness | 89 | 40\nTrust | 94 | 67\nConversion | 90 | 52\nAI answers | 97 | 58\nStructured data | 95 | 32\nSearch | 48 | 27\nAccessibility | 54 | 35\nSpeed | 57 | 47";
 const chartHints = {
+  swimlane: ["Use two or three roles. Enter each step in order, one owner and one action per line.","Title: After the demo, who moves next?\nPartner | Share the buyer’s goal\nSeller | Draft the next step\nBuyer | Confirm the owner\nSeller | Send the recap"],
+  heatmap: ["Header plus 2–5 rows and 2–5 columns. Use one measure throughout. No blank cells.","Title: Checkout wait in minutes\nTime | Mon | Tue | Wed | Thu | Fri\n10 am | 3 | 5 | 4 | 6 | 7\nNoon | 7 | 8 | 9 | 8 | 10\n3 pm | 4 | 7 | 8 | 11 | 16\n6 pm | 6 | 6 | 8 | 9 | 12"],
+  waterfall: ["Starting amount, 2–4 signed changes, then the final total. All running totals must be nonnegative.","Title: How a 40-hour brief became 52 hours\nPlan | 40\nNew scope | +16\nQA savings | -8\nReview | +4\nFinal | 52"],
+  sankey: ["Start with a total count. Split it into 2–4 non-overlapping outcomes for the same group.","Title: Where learners stood at week six\nEnrolled | 60\nCompleted | 42\nIn progress | 12\nWithdrew | 6"],
+  scatter: ["Name the two measures in the header, then add 3–12 short labels and their X and Y values.","Title: Which store deserves a closer look?\nStore | Orders per day | Returns per 100 orders\nA | 12 | 4\nB | 21 | 2\nC | 31 | 8\nD | 41 | 4\nE | 48 | 10\nF | 53 | 5\nG | 62 | 3\nH | 69 | 6"],
+  multiples: ["Compare 2–4 series with 3–8 shared, equally spaced periods. Use the same unit for every series.","Title: First response time in minutes\nChannel | Jan | Feb | Mar | Apr | May | Jun\nEmail | 6 | 7 | 7 | 5 | 4 | 3\nChat | 2 | 3 | 2 | 2 | 3 | 2\nPhone | 3 | 3 | 4 | 5 | 7 | 8\nSocial | 8 | 6 | 5 | 5 | 4 | 4"],
   report: ["Enter counts first, then two scores per metric from 0 to 100. The first count sets the centre percentage. Omit totals.", reportExample + "\n\n" + radarExample],
   radar: ["Compare two series on 4 to 10 metrics. Use whole scores from 0 to 100 on the same scale.", "Title: Website performance\n" + radarExample],
   breakdown: ["Use 2 to 4 separate categories. The first count sets the centre percentage. Omit the total.", reportExample],
   "auto": [
-    "Choose from the data",
+    "Paste numbers or a screenshot. For a table, begin with Title: and a headline, then separate columns with |. Use Suggest format to check it for free.",
     "2023: 1200\n2024: 2050\n2025: 3900"
   ],
   "bars": [
@@ -2855,7 +2962,7 @@ function updateChartHint() {
   const [hint, example] = chartHints[selected?.value] || chartHints.auto;
   document.getElementById("chart-hint").textContent = hint;
   const ta = document.getElementById("chart-data");
-  const structured = ["report", "breakdown", "radar"].includes(selected?.value);
+  const structured = ["report", "breakdown", "radar", "swimlane", "heatmap", "waterfall", "sankey", "scatter", "multiples"].includes(selected?.value);
   ta.placeholder = example;
   ta.rows = structured ? Math.min(15, example.split("\n").length + 1) : 5;
   document.getElementById("report-tools").hidden = !structured;
@@ -2875,6 +2982,47 @@ document.getElementById("report-example")?.addEventListener("click", () => {
   ta.value = ta.placeholder;
   ta.dispatchEvent(new Event("input"));
   ta.focus();
+});
+
+let chartSuggestionVersion = 0;
+function resetChartSuggestion() {
+  chartSuggestionVersion++;
+  const data = document.getElementById("chart-data").value.trim();
+  const auto = document.querySelector('input[name="chart-layout"]:checked')?.value === "auto";
+  if (auto) document.getElementById("chart-data").rows = Math.max(5, Math.min(15, data.split("\n").length + 1));
+  const btn = document.getElementById("chart-suggest");
+  btn.hidden = !auto || !data.includes("|") || !!document.getElementById("chart-shot").files?.length;
+  btn.disabled = false;
+  document.getElementById("chart-suggestion").textContent = "";
+}
+document.getElementById("chart-shot")?.addEventListener("change", resetChartSuggestion);
+document.getElementById("chart-data")?.addEventListener("input", resetChartSuggestion);
+document.getElementById("chart-layouts")?.addEventListener("change", resetChartSuggestion);
+document.getElementById("chart-suggest")?.addEventListener("click", async event => {
+  const version = ++chartSuggestionVersion;
+  const btn = event.currentTarget;
+  const result = document.getElementById("chart-suggestion");
+  const chart_data = document.getElementById("chart-data").value;
+  btn.disabled = true;
+  result.textContent = "Checking your table…";
+  try {
+    await _refreshToken();
+    if (version !== chartSuggestionVersion) return;
+    const res = await fetch("/chart/suggest", {
+      method: "POST", headers: authHeaders(), body: JSON.stringify({chart_data})
+    });
+    const answer = await res.json();
+    if (version !== chartSuggestionVersion) return;
+    if (!res.ok) {
+      result.textContent = typeof answer.detail === "string" ? answer.detail : "Check the rows and try again.";
+      return;
+    }
+    result.textContent = answer.reason;
+  } catch {
+    if (version === chartSuggestionVersion) result.textContent = "Couldn’t check the table. Try again or choose a format.";
+  } finally {
+    if (version === chartSuggestionVersion) btn.disabled = false;
+  }
 });
 
 function openDataChart(el) {
@@ -2910,14 +3058,14 @@ async function makeDataChart(btn) {
   const shotInput = document.getElementById("chart-shot");
   const shot = shotInput && !shotInput.hidden && shotInput.files && shotInput.files[0];
   const source = (document.getElementById("chart-source") || {}).value || "";
-  if (!data.trim() && !shot) { toast("Paste your numbers or add a screenshot first.", "warn"); return; }
+  if (!data.trim() && !shot) { toast(shotInput?.hidden ? "Enter your data or insert an example first." : "Paste your numbers or add a screenshot first.", "warn"); return; }
   if (shot && shot.size > 10 * 1024 * 1024) { toast("That screenshot is over 10 MB: try a smaller one.", "warn"); return; }
   if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Making…"; }
   try {
     const before = _attachB64;
     const extra = { style: "data_chart", chart_data: data, chart_source: source,
                     chart_layout: document.querySelector('input[name="chart-layout"]:checked')?.value || "auto",
-                    chart_wide: document.getElementById("chart-size")?.value === "wide",
+                    chart_wide: !!document.querySelector('input[name="chart-layout"][value="report"]:checked') && document.getElementById("chart-size")?.value === "wide",
                     chart_image_b64: shot ? await _fileAsBase64(shot) : "" };
     openPreview();   // the chart is drawn inside the post, like every other picture
     await attachGenerateImage(extra);

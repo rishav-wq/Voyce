@@ -32,6 +32,7 @@ from autonomous import run_for_company, get_post_log, update_post_engagement
 from linkedin_data import parse_linkedin_upload, parse_pasted_posts, parse_post_screenshots
 import linkedin as li
 import report_charts
+import infographics
 import auth as auth_module
 import hook_card
 import payments
@@ -2272,6 +2273,44 @@ def _fetch_article_meta(url: str) -> dict:
     }
 
 
+class VisualSuggestion(BaseModel):
+    post_text: str = Field(min_length=1, max_length=6000)
+    profile_id: str = Field(default="", max_length=128)
+
+
+@app.post("/visual/suggest")
+def suggest_visual(request: VisualSuggestion, x_token: str = Header(None)):
+    import author_photos
+    import visual_advisor
+
+    user = _require_user(x_token)
+    _rate_limit(f"visual-suggest:{user['id']}", 10)
+    profile = _resolve_profile(user["id"], request.profile_id) or {}
+    if request.profile_id and profile.get("id") != request.profile_id:
+        raise HTTPException(status_code=404, detail="Select an available profile and try again.")
+    if not request.post_text.strip():
+        raise HTTPException(status_code=400, detail="Write your post first.")
+    return visual_advisor.suggest(request.post_text, profile,
+                                  author_photos.count(profile.get("id", "")) > 0, llm.quick_json)
+
+
+class ChartSuggestion(BaseModel):
+    chart_data: str = Field(max_length=5000)
+
+
+@app.post("/chart/suggest")
+def suggest_chart(request: ChartSuggestion, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    _rate_limit(f"chart-suggest:{user['id']}", 40)
+    try:
+        match = infographics.recommend(request.chart_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not match:
+        return {"layout":"auto", "reason":"For simple numbers, Auto chooses the chart during generation."}
+    return {"layout":match[0], "reason":match[1]}
+
+
 @app.post("/generate/image")
 async def generate_image_manual(request: GenerateRequest, x_token: str = Header(None)):
     user = _require_user(x_token)
@@ -2339,27 +2378,57 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
         if ref:   # a picture they like: every drawing in this request follows its look
             import llm as _llm
             style_token = _llm.style_reference.set(ref)
-        if request.style.startswith("pair_"):
+        chart_layout = request.chart_layout
+        if request.style == "data_chart" and chart_layout == "auto" and not request.chart_image_b64:
+            try:
+                match = infographics.recommend(request.chart_data)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
+            if match:
+                chart_layout, explanation = match
+                notice = explanation.split(". ",1)[0].rstrip(".") + "."
+        if request.style == "data_chart" and chart_layout in infographics.LAYOUTS:
+            if request.chart_image_b64:
+                raise HTTPException(status_code=400, detail="CHART_DATA:Paste the rows for this layout.")
+            try:
+                png, title, alt = infographics.render(request.chart_data, chart_layout,
+                                                        request.chart_source, profile)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
+            text = request.post_text or (request.content if request.input_type == "text" else raw_text)
+            auth_module.increment_gens(user["id"])
+            _remember_write(user["id"], (profile or {}).get("id", ""), "image", request, text, fmt=chart_layout)
+            return {"image_base64": base64.b64encode(png).decode(), "format": "diagram",
+                    "kind": chart_layout, "headline": title, "alt_text": alt,
+                    "post_text": text, "notice": notice, "options": [], "theme": ""}
+        if request.style.startswith(("pair_", "sheet_")):
             import io as image_io
             import comparison_cards as pairs
             style = request.style
-            if style not in pairs.STYLES:
+            is_sheet = style.startswith("sheet_")
+            if not is_sheet and style not in pairs.STYLES:
                 raise HTTPException(status_code=400, detail="Choose a comparison layout.")
             text = request.post_text or (request.content if request.input_type == "text" else raw_text)
             owner = profile or {"name": user.get("name", "")}
             try:
-                if style in ("pair_photo", "pair_data", "pair_slope"):
-                    fields = request.comparison
+                author = li.author_for_profile(profile, user["id"])
+                if is_sheet:
+                    import cheat_sheets
+                    fields = cheat_sheets.extract(text, style)
+                    img, alt = cheat_sheets.render(fields, owner, author)
+                    style = "sheet_" + fields["kind"]
                 else:
-                    fields = pairs.from_post(text, style)
-                img, alt = pairs.render(style, fields, owner, li.author_for_profile(profile, user["id"]))
+                    fields = (request.comparison if style in ("pair_photo", "pair_data", "pair_slope")
+                              else pairs.from_post(text, style))
+                    img, alt = pairs.render(style, fields, owner, author)
             except pairs.CopyError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             buf = image_io.BytesIO()
             img.save(buf, "PNG")
             auth_module.increment_gens(user["id"])
             _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt=style)
-            return {"image_base64": base64.b64encode(buf.getvalue()).decode(), "format": "compare",
+            return {"image_base64": base64.b64encode(buf.getvalue()).decode(),
+                    "format": "cheat_sheet" if is_sheet else "compare",
                     "kind": style, "headline": fields.get("title") or fields.get("a"), "alt_text": alt,
                     "post_text": text, "notice": "", "options": [], "theme": ""}
         if request.style in ("myth", "myth_news", "myth_art", "myth_conversation", "myth_markup"):
@@ -2442,18 +2511,18 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                                               theme=request.theme, meta=meta)
             opts = [{"png": png_bytes, **meta}]
             headline = content.get("card_headline", "")
-        elif request.style == "data_chart" and request.chart_layout in report_charts.LAYOUTS:
+        elif request.style == "data_chart" and chart_layout in report_charts.LAYOUTS:
             if request.chart_image_b64:
                 raise HTTPException(status_code=400, detail="CHART_DATA:Paste the counts or scores for this format.")
             try:
                 png_bytes, headline, alt = report_charts.render(
-                    request.chart_data, request.chart_layout, request.chart_source, profile, request.chart_wide)
+                    request.chart_data, chart_layout, request.chart_source, profile, request.chart_wide)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
-            content = {"format": "diagram", "diagram_kind": request.chart_layout,
+            content = {"format": "diagram", "diagram_kind": chart_layout,
                        "post_text": raw_text, "alt_text": alt}
             caption = None
-            opts = [{"png": png_bytes, "format": "diagram", "kind": request.chart_layout}]
+            opts = [{"png": png_bytes, "format": "diagram", "kind": chart_layout}]
         elif request.style == "data_chart":
             # the author's own numbers, pasted or in a screenshot, as an honest chart (30 Nov 2026); drawn by
             # Voyce, so it uses a generation, not an AI picture, and the post's text stays as written

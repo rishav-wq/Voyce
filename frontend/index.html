@@ -862,8 +862,21 @@
     .fmt-toggle[aria-expanded="true"]::after { content: "▴"; }
     .fmt-extra { margin-top: 10px; } .fmt-extra[hidden] { display: none; }
     .fmt-more { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: #6d7482; }
-    .data-chart { display: grid; gap: 8px; margin-top: 14px; padding: 16px; border: 1px solid #dfe3ea; border-radius: 10px; background: #fff; max-width: 560px; }
+    .formats:not([data-mode="make"]) #visual-advice, #visual-result:empty { display: none; }
+    #visual-advice { margin: 12px 0 16px; padding: 15px; background: #f6f8fc; border: 1px solid #dbe3f3; border-radius: 12px; color: #213253; font-size: 14px; }
+    .va-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+    .va-note { margin-top: 6px; color: #52607b; font-size: 13px; }
+    #visual-result { margin-top: 14px; padding-top: 12px; border-top: 1px solid #dbe3f3; overflow-wrap: anywhere; line-height: 1.5; }
+    #visual-result strong { display:block; font-size: 18px; }
+    #visual-result blockquote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid #758ab4; color: #364765; background: white; }
+    #visual-result button { margin-top: 10px; }
+    .fmt.visual-pick { outline: 3px solid #395eb8; outline-offset: 2px; }
+    .data-chart > * { min-width: 0; }
+    .data-chart input[type="file"] { max-width: 100%; }
+    .data-chart { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; margin-top: 14px; padding: 16px; border: 1px solid #dfe3ea; border-radius: 10px; background: #fff; max-width: 560px; }
     .chart-layouts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; border: 0; margin: 4px 0; padding: 0; min-width: 0; }
+    #chart-suggest[hidden], #chart-suggestion:empty { display: none; }
+    #chart-suggestion { padding: 10px 12px; background: #eff4ff; color: #24365e; border-radius: 8px; overflow-wrap: anywhere; }
     .chart-layouts legend { font-size: 13px; font-weight: 600; color: #24365e; padding: 0; }
     .chart-layouts label { position: relative; cursor: pointer; }
     .chart-layouts label:first-of-type { grid-column: 1/-1; }
@@ -1277,6 +1290,14 @@
     <!-- Every format, shown before anything is made. With a post written, each one is a click away. -->
     <section class="formats" id="formats" data-mode="examples">
       <div class="sec-k"><span id="formats-k">What Voyce makes from your idea</span> <span id="formats-sub">examples · write your post above, then make any of these from it</span></div>
+      <aside id="visual-advice" aria-label="Visual recommendation">
+        <div class="va-head">
+          <b>Which visual fits this post?</b>
+          <button type="button" class="action-btn" id="visual-suggest">Suggest a visual</button>
+        </div>
+        <div class="va-note">Uses the edited post and active profile. No image is made.</div>
+        <div id="visual-result" role="status" aria-live="polite"></div>
+      </aside>
       <!-- The six that do best on LinkedIn (picture research, 22 Nov 2026) on show; the rest one click away -->
       <div class="fmt-grid">
         <div class="fmt" data-fmt="post">
@@ -1312,6 +1333,27 @@
       </div>
       <button type="button" class="fmt-toggle" id="fmt-toggle" aria-expanded="false" aria-controls="fmt-extra" onclick="toggleMoreStyles()">More styles</button>
       <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
+        <div class="fmt" data-fmt="sheet">
+          <div class="fmt-hd"><b>Cheat sheet</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/sheet_check.jpg" alt="Checklist sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Cheat sheet style" onchange="showCardSample(this)">
+            <option value="sheet_auto">Choose from post</option>
+            <option value="sheet_check">Checklist</option>
+            <option value="sheet_diagnose">Diagnostic tree</option>
+            <option value="sheet_annotate">Annotated example</option>
+            <option value="sheet_timer">Timed playbook</option>
+            <option value="sheet_lookup">Troubleshooting</option>
+            <option value="sheet_fill">Fill-in template</option>
+            <option value="sheet_anatomy">Visual anatomy</option>
+            <option value="sheet_radial">Radial framework</option>
+            <option value="sheet_roadmap">Roadmap</option>
+            <option value="sheet_rewrite">Do this instead</option>
+            <option value="sheet_pocket">Pocket guide</option>
+            <option value="sheet_score">Self-check</option>
+            <option value="sheet_flow">Decision flowchart</option>
+          </select>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
         <div class="fmt" data-fmt="pair">
           <div class="fmt-hd"><b>Comparison</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/pair_editorial.jpg" alt="Editorial comparison sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
@@ -1390,13 +1432,24 @@
           <label title="A segmented ring and two radar series"><input type="radio" name="chart-layout" value="report"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="9" cy="12" r="7"/><path d="M30 3L39 10L35 20H25L22 10Z M30 7L36 11L32 16L26 14Z"/></svg>Report</span></label>
           <label title="Compare two sets of scores"><input type="radio" name="chart-layout" value="radar"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 2L31 9L27 21H13L9 9Z M20 6L26 11L25 18L17 15L12 10Z"/></svg>Radar</span></label>
           <label title="Two to four categories that add up to a whole"><input type="radio" name="chart-layout" value="breakdown"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="20" cy="12" r="9" stroke-width="4" stroke-dasharray="32 2 12 2 7 2"/></svg>Breakdown</span></label>
+          <label title="Use two or three roles. Enter each step in order, one owner and one action per line."><input type="radio" name="chart-layout" value="swimlane"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 2V22M15 2V22M28 2V22M5 6H11V12H21V18H36"/></svg>Handoffs</span></label>
+          <label title="Header plus 2–5 rows and 2–5 columns. Use one measure throughout. No blank cells."><input type="radio" name="chart-layout" value="heatmap"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M5 3H35V21H5ZM5 12H35M15 3V21M25 3V21M8 6H12V9H8Z"/></svg>Heatmap</span></label>
+          <label title="Starting amount, 2–4 signed changes, then the final total. All running totals must be nonnegative."><input type="radio" name="chart-layout" value="waterfall"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 21V11H8V21ZM12 11V3H18V11ZM22 3V7H28V3ZM32 21V7H38V21Z"/></svg>Waterfall</span></label>
+          <label title="Start with a total count. Split it into 2–4 non-overlapping outcomes for the same group."><input type="radio" name="chart-layout" value="sankey"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6C22 6 17 2 37 2V9C17 9 22 13 3 13ZM3 13C22 13 17 17 37 17V22C17 22 22 18 3 18Z"/></svg>Sankey</span></label>
+          <label title="Name the two measures in the header, then add 3–12 short labels and their X and Y values."><input type="radio" name="chart-layout" value="scatter"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 2V21H38M9 14h3v3H9ZM19 7h3v3h-3ZM29 11h3v3h-3Z"/></svg>Scatter plot</span></label>
+          <label title="Compare 2–4 series with 3–8 shared, equally spaced periods. Use the same unit for every series."><input type="radio" name="chart-layout" value="multiples"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 9L6 3L16 8M22 4L28 8L38 2M1 21L8 19L16 14M22 14L29 21L38 18"/></svg>Small multiples</span></label>
         </fieldset>
-        <div id="chart-hint" class="data-chart-note" aria-live="polite">Choose from the data</div>
+        <div id="chart-hint" class="data-chart-note" aria-live="polite">Paste numbers or a screenshot. For a table, begin with Title: and a headline, then separate columns with |. Use Suggest format to check it for free.</div>
         <div id="report-tools" hidden>
           <button type="button" class="action-btn" id="report-example">Insert example</button>
+          <label id="report-size" hidden>Report size
+            <select id="chart-size"><option value="portrait">Portrait</option><option value="wide">Wide</option></select>
+          </label>
         </div>
-        <label for="chart-data">Your numbers <span class="data-chart-note">one per line, each with what it is</span></label>
+        <label for="chart-data">Your data <span class="data-chart-note">follow the format below</span></label>
         <textarea id="chart-data" rows="5" maxlength="5000" placeholder="2023: 1,200 enquiries&#10;2024: 2,050 enquiries&#10;2025: 3,900 enquiries"></textarea>
+        <button type="button" class="action-btn" id="chart-suggest" hidden>Suggest format</button>
+        <div id="chart-suggestion" class="data-chart-note" role="status" aria-live="polite"></div>
         <label for="chart-shot" id="chart-shot-label">Or a screenshot <span class="data-chart-note">your analytics, a results slide, a report</span></label>
         <input type="file" id="chart-shot" accept="image/png,image/jpeg,image/webp">
         <label for="chart-source">Where they come from <span class="data-chart-note">optional</span></label>
@@ -1653,7 +1706,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=56"></script>
+  <script src="/static/app.js?v=60"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script
