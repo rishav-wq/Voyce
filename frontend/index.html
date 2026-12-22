@@ -818,6 +818,7 @@
     .photos-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .photos-grid button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 2px 6px; cursor: pointer; }
     .photos-grid .empty { grid-column: 1 / -1; color: #6b7280; font-size: 13px; }
+    .fmt-variant { display:block; width:100%; min-width:0; font:inherit; font-size:13px; padding:6px; border:1px solid #cbd2de; background:white; color:#24365e; border-radius:6px; margin-top:6px; }
     .fmt-ai { font-size: 10.5px; font-weight: 700; color: #8a3b12; background: #fdeee2; border-radius: 6px; padding: 2px 6px; }
     /* a profile's own picture template (2 Dec 2026): "Your design", made for them */
     .fmt-own { font-size: 10.5px; font-weight: 700; color: #1f5c3a; background: #e3f4ea; border-radius: 6px; padding: 2px 6px; margin-left: auto; }
@@ -1116,6 +1117,11 @@
           <div class="img-seg" role="radiogroup" aria-label="Image design">
             <label title="Voyce picks the design that fits the post"><input type="radio" name="img-style" value="illustration" checked><span>Auto</span></label>
             <label title="One picture that makes the post's point, with its headline on it"><input type="radio" name="img-style" value="concept"><span>Idea picture</span></label>
+            <label><input type="radio" name="img-style" value="myth_news"><span>News desk</span></label>
+            <label><input type="radio" name="img-style" value="myth_conversation"><span>Conversation</span></label>
+            <label><input type="radio" name="img-style" value="myth_markup"><span>Editor’s markup</span></label>
+            <label title="Choose a fact check, conversation or annotated card from the post"><input type="radio" name="img-style" value="myth"><span>Myth vs Truth</span></label>
+            <label title="Use one AI picture for custom artwork when needed. Dates and sources use the news layout."><input type="radio" name="img-style" value="myth_art"><span>Illustrated myth · AI</span></label>
             <label title="Your framework hand-drawn in a real notebook, photographed"><input type="radio" name="img-style" value="notebook"><span>Notebook</span></label>
             <label title="Your sharpest line on a book page, typewriter, whiteboard, poster, notebook or sticky note, every word exact"><input type="radio" name="img-style" value="handwritten"><span>Quote on an object</span></label>
             <label title="Steps, a comparison, a 2x2 or one big number, drawn with every word exact"><input type="radio" name="img-style" value="diagram"><span>Diagram</span></label>
@@ -1123,6 +1129,11 @@
             <label title="Your own photo, posted as it is"><input type="radio" name="img-style" value="your_photo"><span>Your photo</span></label>
             <label title="A realistic photo of a moment from the post's world, with its point in one short line"><input type="radio" name="img-style" value="photo_text"><span>Photo + headline</span></label>
             <label title="Headline and numbered points"><input type="radio" name="img-style" value="list"><span>List card</span></label>
+            <label title="AI picks a takeaway or the opening line from your post, paired with your headshot"><input type="radio" name="img-style" value="hook_smart"><span>Best line · AI pick</span></label>
+            <label title="Your opening line, name and headshot in editorial type"><input type="radio" name="img-style" value="hook"><span>Hook · Editorial</span></label>
+            <label title="Your opening line in a social post with a bold closing phrase"><input type="radio" name="img-style" value="hook_native"><span>Hook · Native social</span></label>
+            <label title="Your opening line with one word highlighted"><input type="radio" name="img-style" value="hook_highlight"><span>Hook · Highlighter</span></label>
+            <label title="Your opening line, name and headshot in bold sans serif"><input type="radio" name="img-style" value="hook_modern"><span>Hook · Modern</span></label>
             <label title="One strong line, large"><input type="radio" name="img-style" value="quote"><span>Quote card</span></label>
             <label title="Your one line, handwritten in pen on paper and signed"><input type="radio" name="img-style" value="note"><span>Handwritten note</span></label>
             <label title="A few lines from your 'book', the point in bold at the end"><input type="radio" name="img-style" value="page"><span>Book page</span></label>
@@ -1290,6 +1301,18 @@
       </div>
       <button type="button" class="fmt-toggle" id="fmt-toggle" aria-expanded="false" aria-controls="fmt-extra" onclick="toggleMoreStyles()">More styles</button>
       <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
+        <div class="fmt" data-fmt="myth">
+          <div class="fmt-hd"><b>Myth vs Truth</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/myth.jpg" alt="Myth vs Truth sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Myth vs Truth style" onchange="showCardSample(this)"><option value="myth">Auto</option><option value="myth_news">News desk</option><option value="myth_conversation">Conversation</option><option value="myth_markup">Editor’s markup</option><option value="myth_art">Illustrated · AI</option></select>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
+        <div class="fmt" data-fmt="hook">
+          <div class="fmt-hd"><b>Author card</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/hook.jpg" alt="Author card sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Author card style" onchange="showCardSample(this)"><option value="hook">Editorial</option><option value="hook_native">Native social</option><option value="hook_highlight">Highlighter</option><option value="hook_modern">Modern</option><option value="hook_smart">Pick best line · AI</option></select>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
         <div class="fmt" data-fmt="data_chart">
           <div class="fmt-hd"><b>Chart from your numbers</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/data-chart.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="openDataChart(this)">Make it</button></div>
@@ -1582,7 +1605,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=52"></script>
+  <script src="/static/app.js?v=55"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

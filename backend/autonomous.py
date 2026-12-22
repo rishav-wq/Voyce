@@ -15,6 +15,7 @@ import notes as notes_mod
 from search import search_industry_news, format_news_context, enrich_lead
 import linkedin as li
 import auth as auth_module
+import hook_card
 import db
 import notify
 
@@ -1927,6 +1928,14 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                         "alt": cap[:200], "extra": [_photo_jpeg(p) for p in album[1:]] if MULTI_IMAGE else []}
         except Exception as e:
             logger.warning(f"[Autonomous] album skipped: {e}")
+        # Explicit profile preference, after real proof and before generated imagery.
+        if company.get("card_prefer") in hook_card.STYLES:
+            try:
+                pic = hook_card.make(post_text, company, li.author_for_profile(company, company.get("user_id", "")))
+                if pic:
+                    return pic
+            except Exception:
+                logger.exception("[Autonomous] hook card unavailable")
         # The author's own picture template (sketch_banner.py, 2 Dec 2026: MB Sam's standard image), after their real
         # photos and before anything generic; when it can't be made, the usual picture below
         try:
@@ -1991,6 +2000,7 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
             # rule below turns into text.
             items = content.get("dg_items") or content.get("nb_items") or []
             if ((len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)
+                    or (content.get("compare_kind") == "myth" and content.get("mr_myth") and content.get("mr_reality"))
                     or (content.get("turn_a") and content.get("turn_b"))):     # 16 Dec 2026: the compare cards' pair
                 content.update(format="note_card", post_shape="contrast")
             elif len(items) >= 3:
@@ -3083,6 +3093,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 log_entry["picture_format"] = payload["picture_format"]
                 if pic and pic.get("kind"):
                     log_entry["picture_kind"] = pic["kind"]
+                    payload["picture_kind"] = pic["kind"]
                 if pic and pic.get("band"):
                     log_entry["picture_band"] = pic["band"]
                 elif card_png:
@@ -3586,6 +3597,8 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         published.update(picture_format="", picture_kind="")
     elif "picture_format" in pend:
         published["picture_format"] = pend.get("picture_format") or ""
+        if "picture_kind" in pend:
+            published["picture_kind"] = pend["picture_kind"]
     # One row per post: the "Waiting for approval" row becomes the posted one.
     # Appending a second row left the first saying "waiting" forever.
     if not db.post_log.update_one({"pending_id": pending_id},

@@ -2085,8 +2085,8 @@ const _CARD_THEMES = [["light", "Cream", "#f4f0e8", "#24365e"], ["mint", "Mint",
   ["sky", "Sky", "#eaf2fb", "#047857"], ["sage", "Sage", "#ecf1e8", "#1e305c"], ["lavender", "Lavender", "#f1edfb", "#5b21b6"],
   ["peach", "Peach", "#fdefe5", "#0f666b"], ["rose", "Rose", "#fcedf1", "#881337"], ["sand", "Sand", "#f3ede0", "#166534"],
   ["forest", "Forest", "#112b22", "#78e2b2"], ["dark", "Charcoal", "#16181d", "#d6aa48"]];
-const _FORMAT_NAMES = { concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
-const _DESIGNED = ["illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
+const _FORMAT_NAMES = { myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
+const _DESIGNED = ["hook_smart", "hook", "hook_native", "hook_highlight", "hook_modern", "illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
 // Drawn by the image model: changeable in words under the picture, and made one at a time
 const _DRAWN_FORMATS = ["concept", "photo_card", "scene", "notebook"];
 let _imgTheme = "";   // "" = surprise me (the author's brand look when the profile has one)
@@ -2132,7 +2132,7 @@ function _syncDesignRow() {
   const style = (document.querySelector('input[name="img-style"]:checked') || {}).value || "illustration";
   // An idea picture is drawn whole, so each colour would be a new picture: one at a time
   const three = document.querySelector(".img-three");
-  if (three) three.style.display = ["concept", "notebook"].includes(style) ? "none" : "";
+  if (three) three.style.display = (style.startsWith("myth") || ["concept", "notebook"].includes(style)) ? "none" : "";
 }
 document.querySelectorAll('input[name="img-style"]').forEach(r => r.addEventListener("change", _syncDesignRow));
 _paintSwatches();
@@ -2189,7 +2189,7 @@ async function attachGenerateImage(extra = null) {
       body: JSON.stringify(
         imgStyle === "source"
           ? { input_type: "url", content: articleUrl, style: "source", post_text: source, profile_id: getActiveProfileId() }
-          : { input_type: "text", content: source, style: imgStyle, profile_id: getActiveProfileId(), theme: _imgTheme,
+          : { input_type: "text", content: source, style: imgStyle, post_text: imgStyle === "illustration" ? post : "", profile_id: getActiveProfileId(), theme: _imgTheme,
               reference_b64: _styleRefB64 && _AI_STYLES.includes(imgStyle) ? _styleRefB64 : "",
               options: (document.getElementById("img-three") || {}).checked && _DESIGNED.includes(imgStyle) ? 3 : 1,
               ...(extra || {}) }
@@ -2464,7 +2464,7 @@ function _syncFormats() {
   const f = document.getElementById("formats");
   if (!f) return;
   f.addEventListener("click", e => {
-    if (f.dataset.mode !== "examples" || !e.target.closest(".fmt")) return;
+    if (f.dataset.mode !== "examples" || !e.target.closest(".fmt") || e.target.closest(".fmt-variant")) return;
     toast("Write your post first: type an idea above and press Write my post. Then each of these is one click.", "warn");
     const ta = document.getElementById("content-input");
     if (ta) { ta.focus({ preventScroll: true }); ta.scrollIntoView({ behavior: "smooth", block: "center" }); }
@@ -2683,6 +2683,18 @@ async function teachUploadPdf(input) {
     toast(e.message, "error");
     if (btn) { btn.disabled = false; btn.textContent = label; }
   } finally { input.value = ""; }
+}
+
+function showCardSample(select) {
+  const tile = select.closest(".fmt");
+  const name = select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
+  const thumb = tile.querySelector(".fmt-thumb img");
+  thumb.src = "/static/write-examples/" + name + ".jpg";
+  thumb.alt = select.selectedOptions[0].textContent + " sample";
+  const cost = tile.querySelector(".fmt-cost");
+  cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
+  cost.classList.toggle("ai", select.value === "myth_art");
+  tile.classList.remove("made");
 }
 
 async function makeFormat(kind, el) {
@@ -3050,7 +3062,7 @@ async function _deletePhoto(id) {
 
 // ── A picture they like as a style reference (Nov 2026): AI pictures follow its look, never its words ──────
 let _styleRefB64 = null;
-const _AI_STYLES = ["illustration", "concept", "notebook", "scene", "photo_text"];
+const _AI_STYLES = ["myth_art", "illustration", "concept", "notebook", "scene", "photo_text"];
 async function setStyleRef(event) {
   const file = event.target.files && event.target.files[0];
   event.target.value = "";

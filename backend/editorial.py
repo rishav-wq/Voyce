@@ -730,7 +730,7 @@ def _compare_layout(content, company, L, author, avatar):
 # The old two-column grid sat in the middle top creators skip: 3-5 rows, 30 px heads (11 px on a phone), sides told
 # apart only by a small x against a dot. Three replacements, each drawn only when asked for by name until routing
 # picks them: the Turn (one mirrored pair at poster size), the Sheet in Levels mode (one task at two levels, 3-6
-# situations) and Myth/Reality (the reality first and largest). Emphasis is the accent as text colour plus a weight
+# situations) and Myth/Reality (claim, verdict, correction). Emphasis is the accent as text colour plus a weight
 # step (option A: no highlighter box behind words). Every side is told apart by more than one channel: words,
 # weight, a lightness gap, position, and a drawn tick or cross where one side is wrong.
 
@@ -955,86 +955,144 @@ def myth_verdict(v) -> str:
     return next((x for x in MYTH_VERDICTS if x.lower() == k), "Myth")
 
 
+def _fact_lines(d, text, face, width):
+    """Balance complete words across lines, including the last line of a short headline."""
+    words = text.split()
+    best = {len(words): (0, [])}
+    widths = [_tw(d, word, face) for word in words]
+    space = _tw(d, " ", face)
+    for i in reversed(range(len(words))):
+        used = 0
+        for j in range(i+1, len(words)+1):
+            used += widths[j-1] + (space if j > i+1 else 0)
+            if used > width:
+                break
+            if j not in best:
+                continue
+            cost = ((width-used)/width)**2 + best[j][0] + .18
+            if j < len(words) and words[j-1].lower() in ("an", "a", "the", "to", "of", "and", "for"):
+                cost += .26
+            if j < len(words) and words[j-1].endswith((".", "!", "?")):
+                cost -= .35
+            if j == len(words) and i and j == i+1:
+                cost += .32
+            if i not in best or cost < best[i][0]:
+                best[i] = cost, [words[i:j]] + best[j][1]
+    return best.get(0, (0, []))[1]
+
+
 def _myth_layout(content, company, L, author, avatar):
-    """Myth/Reality as a fact check (20 Dec 2026: Rishav picked this from three drawn options). FACT CHECK and the
-    site; the claim in quotes, readable (the old card struck it through in grey and put the fact first, so the fact
-    was read before the belief it answers); a red verdict tag (False / Myth / Not any more / Half true) with the date
-    beside it; the fact on the deep field under its own label, always larger than the claim; the source under it;
-    the byline on paper. The claim and the fact are sized together; None when they cannot fit (the quote card)."""
+    import myth_cards
+    try:
+        image = myth_cards.render(content, company, L, author, avatar)
+        if image is not None:
+            return image
+    except Exception:
+        logger.exception("Myth variant unavailable, falling back to the full fact check")
+    image = _news_layout(content, company, L, author, avatar)
+    if image is not None:
+        image.info["myth_design"] = "news"
+    return image
+
+
+def _news_layout(content, company, L, author, avatar):
+    """A quoted belief, a verdict across the fold and an evidence-led correction."""
     t, dk = L["light"], L["dark"]
+
     name, title = _who(company, author)
-    claim = _smart(" ".join(str(content.get("mr_myth") or "").split()))
-    fact = _smart(" ".join(str(content.get("mr_reality") or "").split()))
-    verdict = myth_verdict(content.get("mr_verdict"))
-    when = " ".join(str(content.get("mr_when") or "").split())
-    source = " ".join(str(content.get("mr_source") or "").split())
-    claim_label = " ".join(str(content.get("mr_myth_label") or "").split()) or "The claim"
-    fact_label = " ".join(str(content.get("mr_reality_label") or "").split()) or "The fact"
-    emph = content.get("card_emphasis", "")
-    words0 = [(w, h and bool(emph)) for w, h in _split_emph(fact, emph)]
-    fk, fs = sans(32, "bold", L["font"]), sans(30, "bold", L["font"])
-    fv, fw = sans(36, "bold", L["font"]), sans(30, "regular", L["font"])
-    by_top = H - M - 100 * S - 30 * S
-    bottom = by_top - 46 * S                       # the deep field ends here; the byline sits on paper below it
-    for cpx in (58, 54, 50, 46):
-        img, d = _page(t)
-        y = M
-        _spaced(d, "Fact check", M, y, fk, t["accent"], 0.12)
-        _mark(d, t, L, y)
-        y += _lh(d, fk) + 26 * S
-        d.line([(M, y), (W - M, y)], fill=t["rule"], width=max(2, S // 2))
-        y += 46 * S
-        _spaced(d, claim_label, M, y, fs, t["muted"], 0.12)
-        y += _lh(d, fs) + 20 * S
-        fm = sans(cpx, "semi", L["font"])
-        q = _rs_for("\u201c" + claim + "\u201d", fm)
-        lines = _wrap(d, [(w, False) for w in q.split()], lambda h: fm, W - 2 * M)
-        if len(lines) > 3:
+    def field(key):
+        return " ".join(str(content.get(key) or "").split())
+
+    claim = _smart(field("mr_myth")).strip('“”"')
+    fact = _smart(field("mr_reality"))
+    if not claim or not fact:
+        return None
+    img, d = _page(t)
+    width = W - 2*M
+    verdict = myth_verdict(field("mr_verdict"))
+    when, source = field("mr_when"), field("mr_source")
+    label = field("mr_reality_label") or "The reality"
+    heading = field("mr_myth_label") or "Fact check"
+    font = L["font"]
+    small = sans(32, "bold", font)
+    note = sans(33, "regular", font)
+    vt = sans(47, "bold", font)
+    badge_w = _spaced_w(d, verdict, vt, .055) + 70*S
+    badge_h = 98*S
+    # Reserve the source and date first. A truncated effective date changes the meaning.
+    date = _rs_for(when, note)
+    inline = _tw(d, date, note) + badge_w + 42*S <= width
+    notes = []
+    for val in ("" if inline else date, "Source: " + source if source else ""):
+        if val:
+            lines = _fact_lines(d, _rs_for(val, note), note, width)
+            if not lines:
+                return None
+            notes.extend(" ".join(row) for row in lines)
+    footer = H - 202*S
+    note_y = footer - len(notes)*43*S - 28*S
+    body_end = note_y - (24*S if notes else 0)
+    # Scale the pair together, keeping both statements in view on smaller phones.
+    for size in range(106, 45, -4):
+        cf = _tt("Newsreader-DisplaySemiBold.ttf", size) or sans(size, "bold", font)
+        ff = sans(min(94, size+6), "semi", font)
+        cs, fs = round(cf.size*1.07), round(ff.size*1.17)
+        crows = _fact_lines(d, _rs_for("“"+claim+"”", cf), cf, width-6*S)
+        frows = _fact_lines(d, _rs_for(fact, ff), ff, width-6*S)
+        if not crows or not frows:
             continue
-        for ln in lines:
-            d.text((M, y), " ".join(w for w, _ in ln), font=fm, fill=t["ink"])
-            y += _lh(d, fm) + 8 * S
-        y += 26 * S
-        # the verdict tag, and the date beside it
-        vt = verdict.upper()
-        cap = d.textbbox((0, 0), "H", font=fv)
-        gh = cap[3] - cap[1]
-        tw = gh + int(gh * 0.5) + _spaced_w(d, vt, fv, 0.1)
-        px, py = 26 * S, 18 * S
-        d.rectangle([M, y, M + tw + 2 * px, y + gh + 2 * py], fill=_MYTH_RED)
-        _glyph_label(d, vt, M + px, y + py - cap[1], fv, (255, 255, 255), "cross", 0.1)
-        if when:
-            cw = d.textbbox((0, 0), "H", font=fw)
-            wx = M + tw + 2 * px + 24 * S
-            d.text((wx, y + py + (gh - (cw[3] - cw[1])) // 2 - cw[1]),
-                   C._fit_one_line(d, _rs_for(when[0].upper() + when[1:], fw), fw, W - M - wx), font=fw, fill=t["muted"])
-        top = y + gh + 2 * py + 50 * S
-        y = top + 56 * S + _lh(d, fs) + 24 * S
-        src = _rs_for("Source: " + source, fw) if source else ""
-        n_src = min(2, len(_wrap(d, [(w, False) for w in src.split()], lambda h: fw, W - 2 * M))) if src else 0
-        sy = bottom - 46 * S - n_src * (_lh(d, fw) + 6 * S)
-        room = sy - (36 * S if src else 0) - y
-        fit = None
-        for fpx in (80, 74, 68, 64, 60, 56, 52):
-            if fpx < cpx + 6:
-                break
-            ff = sans(fpx, "semi", L["font"])
-            gap = int(fpx * S * 0.06)
-            words = [(_rs_for(w, ff), h) for w, h in words0]
-            if _measure_rich(d, words, W - 2 * M, ff, ff, gap)[1] <= room:
-                fit = (ff, gap, words)
-                break
-        if fit:
+        ch, fh = len(crows)*cs, len(frows)*fs
+        spare = body_end - (156*S + ch + 92*S + 166*S + fh)
+        if spare >= 0:
             break
     else:
         return None
-    ff, gap, words = fit
-    d.rectangle([0, top, W, bottom], fill=dk["bg"])
-    _spaced(d, fact_label, M, top + 56 * S, fs, dk["accent"], 0.12)
-    _draw_rich(d, words, M, y, W - 2 * M, ff, ff, dk["ink"], dk["accent"], gap)
-    if src:
-        _plain(d, src, M, sy, W - 2 * M, fw, dk["muted"], 6 * S, max_lines=2)
-    _byline(img, d, t, L, name, title, H - M, avatar=avatar, rule=False)
+
+    split = 156*S + ch + 92*S + spare//2
+    d.rectangle((0, 0, W, split), fill=dk["bg"])
+    heading = heading if _spaced_w(d, heading, small, .1) <= width else "Fact check"
+    heading_w = _spaced(d, heading, M, 55*S, small, dk["ink"], .1)
+    site = re.sub(r"^(https?://)?(www\.)?", "", L.get("site") or "").strip("/")
+    if site and _spaced_w(d, site, small, .04) + heading_w + 60*S <= width:
+        _spaced(d, site, W-M, 55*S, small, dk["ink"], .04, right=True)
+    d.line((M, 114*S, W-M, 114*S), fill=C._mix(dk["bg"], dk["ink"], .32), width=2*S)
+    y = 156*S + spare//4
+    for row in crows:
+        d.text((M, y+round(cf.size*.77)), " ".join(row), font=cf, anchor="ls", fill=dk["ink"])
+        y += cs
+
+    # A qualification is not a flat denial. Give the two conditional verdicts their own colour.
+    badge = (247, 191, 76) if verdict in ("Half true", "Not any more") else _MYTH_RED
+    fg = (38, 26, 12) if verdict in ("Half true", "Not any more") else (255, 255, 255)
+    top = split-badge_h//2
+    d.rectangle((M, top, M+badge_w, top+badge_h), fill=badge)
+    cap = d.textbbox((0, 0), "H", font=vt)
+    _spaced(d, verdict, M+35*S, split-(cap[1]+cap[3])//2, vt, fg, .055)
+    if inline and date:
+        d.text((W-M, split-36*S), date, font=note, fill=dk["ink"], anchor="rs")
+
+    y = split + 97*S + spare//5
+    if _spaced_w(d, label, small, .09) > width:
+        label = "The reality"
+    _spaced(d, label, M, y, small, _legible(t["accent"], t["bg"], t["ink"]), .09)
+    y += 69*S
+    emphasis = _smart(field("mr_emphasis") or field("card_emphasis"))
+    highlights = iter(flag for _, flag in _split_emph(fact, emphasis))
+    marker = C._mix(t["bg"], t["accent"], .16)
+    for row in frows:
+        x, baseline = M, y+round(ff.size*.82)
+        for word in row:
+            ww = _tw(d, word, ff)
+            if next(highlights, False):
+                d.rectangle((x, baseline-ff.size*.72, x+ww, baseline+ff.size*.12), fill=marker)
+            d.text((x, baseline), word, font=ff, fill=t["ink"], anchor="ls")
+            x += ww + _tw(d, " ", ff)
+        y += fs
+    for line in notes:
+        d.text((M, note_y), line, font=note, fill=t["body"])
+        note_y += 43*S
+    d.line((M, footer, W-M, footer), fill=C._mix(t["bg"], t["ink"], .26), width=2*S)
+    _byline(img, d, t, L, name, title, H-55*S, avatar=avatar, rule=False)
     return img
 
 
@@ -1335,6 +1393,8 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         layout = "quote"
         drawn = _quote_layout(content, company, L, author, avatar)
     img = _done(drawn)
+    if layout == "myth":
+        img.info["myth_design"] = drawn.info.get("myth_design", "news")
     if EDITORIAL_JUDGE:
         try:
             score = C._craft_score(img)

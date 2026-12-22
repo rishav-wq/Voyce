@@ -11,12 +11,13 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
 import auth as auth_module
+import hook_card
 import db
 import notes      # its sign-in check
 import ratelimit
 
 router = APIRouter()
-MODES = ("make", "photo", "upload", "none")
+MODES = hook_card.STYLES + ("make", "photo", "upload", "none")
 # A carousel caption's lines about the slides ("Swipe through…", "Save this carousel") once it's one picture
 _SLIDES_LINE = re.compile(r"\bswip(e|ing)\b|\bcarousel\b|\b(each|every|these|the) slides?\b|\bslides? (below|ahead)\b", re.I)
 
@@ -41,6 +42,14 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
     import carousel as C
     text = pend.get("post_text") or ""
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")[:200] or "post picture"
+    if mode in hook_card.STYLES or (mode == "make" and company.get("card_prefer") in hook_card.STYLES):
+        import linkedin
+        author = linkedin.author_for_profile(company, pend.get("user_id", ""))
+        card = hook_card.make(text, company, author, style="" if mode == "make" else mode)
+        if card:
+            return card["png"], card["format"], card["alt"], card["kind"]
+        if mode != "make":
+            raise HTTPException(status_code=400, detail="Use a complete opening line of up to 180 characters without links or emoji.")
     if mode == "photo":
         doc = db.author_photos.find_one({"company_id": company["id"], "id": photo_id}, {"_id": 0, "image": 1})
         if not doc:
@@ -98,6 +107,8 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
         from PIL import Image
         from carousel import slide_previews
         img, pic_fmt, alt, pic_kind = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
+        if pic_kind in hook_card.STYLES:
+            upd.update(card_kind="", card_line="", card_who="")
         upd["picture_kind"] = pic_kind
         upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), extra_b64=[], alt_text=alt, picture_format=pic_fmt,
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))

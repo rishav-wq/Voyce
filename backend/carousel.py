@@ -1279,7 +1279,14 @@ The formats:
       post dates it, "In force 1 Dec 2026"; empty for a timeless belief) + mr_source (optional, max 10 words, who or
       what says so exactly as the post names it: a rule, a report, "our last 40 proposals") + mr_reality_label
       (optional, 2-5 words over the fact: "What the rule says", "What 40 proposals showed"; never a date) +
-      mr_myth_label (optional, 2-4 words over the claim: "What most plants assume"; empty gives THE CLAIM).
+      mr_myth_label (optional, 2-4 words over the claim, leave blank for FACT CHECK).
+      Choose one concrete assumption the reader might act on. Name the decision or outcome in 5-9 words when possible.
+      Keep qualifications. Never add "always" or "never" to make a claim easier to knock down. The correction should
+      reveal the overlooked condition, consequence or next action from this post. Avoid "It depends", bare negation,
+      invented stakes or a teaser. mr_emphasis = 1-4 consecutive words copied from mr_reality that explain the difference,
+      including a necessary "not" or "only". Leave empty if no short phrase works.
+      mr_design: news for rules or dated evidence, conversation for a workplace exchange, markup for a
+      provocative opinion. Leave optional labels empty when they just repeat "the claim" or "the fact".
     A number on any of these only when the post states it.
   "matrix": dg_title + dg_x / dg_y (each axis's name, max 5 words, low to high) + dg_cells (4 cells,
     max 4 words each, in order top left, top right, bottom left, bottom right) + dg_pick (0-3: the
@@ -2818,6 +2825,11 @@ def _compare_fields(result: dict, raw_text: str) -> dict:
     if not (myth and reality):
         myth = reality = ""
 
+    emphasis = " ".join(str(result.get("mr_emphasis") or "").split())
+    if not reality or not 1 <= len(emphasis.split()) <= 4 or not re.search(
+            r"(?<!\w)" + re.escape(emphasis) + r"(?!\w)", reality, re.I):
+        emphasis = ""
+
     def label(key):
         v = line(key, 6, 40)
         return "" if re.search(r"\d", v) else v
@@ -2835,6 +2847,9 @@ def _compare_fields(result: dict, raw_text: str) -> dict:
             "lv_title": line("lv_title", 10), "lv_heads": heads, "lv_rows": rows,
             "lv_verdict": line("lv_verdict", 12),
             "mr_myth": myth, "mr_reality": reality, "mr_why": line("mr_why", 16) if reality else "",
+            "mr_design": result.get("mr_design") if reality and result.get("mr_design") in
+                         ("news", "conversation", "markup") else "",
+            "mr_emphasis": emphasis,
             "mr_verdict": editorial.myth_verdict(result.get("mr_verdict")) if reality else "",
             "mr_when": line("mr_when", 6, 40) if reality else "",
             "mr_source": source("mr_source") if reality else "",
@@ -2965,7 +2980,7 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "compare_kind": "turn|levels|myth (contrast posts)", "turn_a": "...", "turn_b": "...", "turn_wins": true,
 "lv_title": "...", "lv_heads": ["...", "..."], "lv_rows": [{{"situation": "...", "a": "...", "b": "..."}}], "lv_verdict": "...",
 "mr_myth": "...", "mr_reality": "...", "mr_verdict": "False|Myth|Not any more|Half true", "mr_when": "...",
-"mr_source": "...", "mr_reality_label": "...", "mr_myth_label": "...",
+"mr_source": "...", "mr_reality_label": "...", "mr_myth_label": "...", "mr_emphasis": "...", "mr_design": "news|conversation|markup",
 "alt_text": "...", "key_line": "...", "post_text": "..."}}"""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
 
@@ -3378,6 +3393,12 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                             band={"photo": "photo", "object": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
                                   "list": "paper", "stat": "dark", "turn": "paper", "levels": "paper",
                                   "myth": "dark"}.get(layout, "paper"))
+                if layout == "myth":
+                    import myth_cards
+                    meta["alt"] = myth_cards.alt(content)
+                    meta["myth_design"] = img.info.get("myth_design", "news")
+                    if meta["myth_design"] in ("markup", "signature"):
+                        meta["band"] = "paper"
                 if layout == "photo":
                     meta["alt"] = _photo_alt(img, brand)
                 buf = io.BytesIO()

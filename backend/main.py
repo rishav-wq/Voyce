@@ -33,6 +33,7 @@ from linkedin_data import parse_linkedin_upload, parse_pasted_posts, parse_post_
 import linkedin as li
 import report_charts
 import auth as auth_module
+import hook_card
 import payments
 import partners
 import partner_panel
@@ -2337,6 +2338,62 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
         if ref:   # a picture they like: every drawing in this request follows its look
             import llm as _llm
             style_token = _llm.style_reference.set(ref)
+        if request.style in ("myth", "myth_news", "myth_art", "myth_conversation", "myth_markup"):
+            import editorial
+            import myth_cards
+            if request.style == "myth_art" and not ai_left:
+                raise HTTPException(status_code=402, detail="AI_PICTURES_USED:" + _ai_pictures_used_message(gen_info))
+            text = request.post_text or request.content
+            fields = myth_cards.from_post(text, request.style)
+            if not fields:
+                raise HTTPException(status_code=400, detail="Include a specific belief and what corrects it in your post.")
+            owner = profile or {"name": user.get("name", "")}
+            author = li.author_for_profile(profile, user["id"])
+            img, kind = editorial.render(fields, owner, author=author, layout="myth")
+            if kind != "myth" or img is None:
+                raise HTTPException(status_code=400, detail="Try a shorter claim and correction so both fit on the card.")
+            design = img.info.get("myth_design", "news")
+            import io as image_io
+            buf = image_io.BytesIO()
+            img.save(buf, "PNG")
+            if design == "illustrated":
+                auth_module.increment_ai_pics(user["id"])
+                notice = "One AI picture used."
+            elif request.style == "myth_art":
+                notice = "Used a drawn card instead. No AI picture charged."
+            elif request.style != "myth" and request.style != "myth_" + design:
+                notice = "Used the news layout to fit the full correction and its context."
+            auth_module.increment_gens(user["id"])
+            _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt="myth")
+            return {"image_base64": base64.b64encode(buf.getvalue()).decode(), "format": "myth",
+                    "kind": design, "headline": fields["mr_myth"], "alt_text": myth_cards.alt(fields),
+                    "post_text": text, "notice": notice, "options": [], "theme": ""}
+        # Write sends the edited post in content. A hook card must never rewrite it.
+        prefer = (profile or {}).get("card_prefer")
+        explicit_hook = request.style in hook_card.STYLES
+        if explicit_hook or (request.style == "illustration" and prefer in hook_card.STYLES
+                             and request.post_text.strip() and not ref):
+            import carousel
+            text = request.post_text or request.content
+            owner = profile or {"name": user.get("name", "")}
+            author = li.author_for_profile(profile, user["id"])
+            style = request.style if explicit_hook else prefer
+            selection = hook_card.select_copy(text, style)
+            headline = selection[0]
+            first_theme = request.theme or hook_card.preferred_theme(owner, style)
+            cards = []
+            for theme in carousel._option_themes(first_theme, max(1, min(request.options, 3)), owner):
+                card = hook_card.make(text, owner, author, theme, style, selection)
+                if card:
+                    cards.append({"image_base64": base64.b64encode(card["png"]).decode(),
+                                  "format": card["format"], "kind": style, "theme": theme, "alt_text": card["alt"]})
+            if cards:
+                auth_module.increment_gens(user["id"])
+                _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt="tweet_card")
+                return {**cards[0], "headline": headline, "post_text": text, "notice": "",
+                        "options": cards if len(cards) > 1 else []}
+            if explicit_hook:
+                raise HTTPException(status_code=400, detail="Use a complete opening line of up to 180 characters without links or emoji.")
         # The caption gets the same editor, copied-line check and length fit as a text post, while the
         # image is drawn (21 Nov 2026 audit: image captions skipped all three)
         from concurrent.futures import ThreadPoolExecutor
@@ -4789,7 +4846,7 @@ def set_news_sites(company_id: str, request: NewsSitesRequest, x_token: str = He
 
 class PictureStyleRequest(BaseModel):
     style: str | None = None
-    card_prefer: str | None = None   # "" mix (default) | "words": the author's line on quote or photo cards, no grids
+    card_prefer: str | None = None   # mix, words or one of hook_card.STYLES
 
 
 @app.put("/companies/{company_id}/picture-style")
@@ -4806,8 +4863,12 @@ def set_picture_style(company_id: str, request: PictureStyleRequest, x_token: st
     if request.style is not None:
         upd["picture_style"] = picture_style.clean(request.style)
     if request.card_prefer is not None:
-        if request.card_prefer not in ("", "words"):
+        if request.card_prefer not in ("", "words") + hook_card.STYLES:
             raise HTTPException(status_code=400, detail="Unknown card setting.")
+        if request.card_prefer == "hook_rotate":
+            import carousel
+            if len(carousel._valid_brand_looks(company)) != 3:
+                raise HTTPException(status_code=400, detail="Editorial rotation needs three brand colours saved as separate looks.")
         upd["card_prefer"] = request.card_prefer
     if upd:
         db.companies.update_one({"id": company_id}, {"$set": upd})
