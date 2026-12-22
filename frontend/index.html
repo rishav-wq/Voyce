@@ -818,6 +818,17 @@
     .photos-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .photos-grid button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 2px 6px; cursor: pointer; }
     .photos-grid .empty { grid-column: 1 / -1; color: #6b7280; font-size: 13px; }
+    #pair-input { width:min(440px,94vw); max-height:90vh; padding:20px; border:0; border-radius:16px; color:#172d41; }
+    #pair-input::backdrop { background:#10203088; }
+    #pair-input input,#pair-input textarea { box-sizing:border-box; width:100%; display:block; font:inherit; padding:9px; border:1px solid #cbd2de; margin:4px 0 12px; border-radius:6px; }
+    #pair-input label,#pair-input legend { display:block; min-width:0; font-size:14px; }
+    #pair-input fieldset { border:none; margin:0 0 12px; padding:0; min-width:0; }
+    #pair-input .pair-columns { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    #pair-input [role=alert] { color:#923630; }
+    #pair-input h3 { margin:0 0 16px; }
+    #pair-input button { font:inherit; font-weight:600; border-radius:9px; border:1px solid #ccd3de; color:#253753; background:white; padding:10px; cursor:pointer; }
+    #pair-input button[type=submit] { background:var(--primary,#24365e); color:white; border:0; }
+    #pair-input small { line-height:1.35; display:block; color:#465770; }
     .fmt-variant { display:block; width:100%; min-width:0; font:inherit; font-size:13px; padding:6px; border:1px solid #cbd2de; background:white; color:#24365e; border-radius:6px; margin-top:6px; }
     .fmt-ai { font-size: 10.5px; font-weight: 700; color: #8a3b12; background: #fdeee2; border-radius: 6px; padding: 2px 6px; }
     /* a profile's own picture template (2 Dec 2026): "Your design", made for them */
@@ -1301,6 +1312,20 @@
       </div>
       <button type="button" class="fmt-toggle" id="fmt-toggle" aria-expanded="false" aria-controls="fmt-extra" onclick="toggleMoreStyles()">More styles</button>
       <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
+        <div class="fmt" data-fmt="pair">
+          <div class="fmt-hd"><b>Comparison</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/pair_editorial.jpg" alt="Editorial comparison sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Comparison style" onchange="showCardSample(this)">
+            <option value="pair_editorial">Two perspectives</option>
+            <option value="pair_photo">Before and after</option>
+            <option value="pair_edit">Draft and revision</option>
+            <option value="pair_bridge">Illustrated handoff</option>
+            <option value="pair_matrix">Decision guide</option>
+            <option value="pair_data">Paired bars</option>
+            <option value="pair_slope">Slope chart</option>
+          </select>
+          <div class="fmt-cost">Uses 1 generation</div>
+        </div>
         <div class="fmt" data-fmt="myth">
           <div class="fmt-hd"><b>Myth vs Truth</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/myth.jpg" alt="Myth vs Truth sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
@@ -1605,7 +1630,30 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=55"></script>
+  <dialog id="pair-input" aria-labelledby="pair-title">
+    <form>
+      <h3 id="pair-title">Compare two periods</h3>
+      <label>Headline<input required name="headline" maxlength="68" placeholder="Median days per stage"></label>
+      <div class="pair-columns">
+        <label>First label<input name="first" maxlength="16" required placeholder="April"></label>
+        <label>Second label<input name="second" maxlength="16" required placeholder="May"></label>
+      </div>
+      <fieldset class="pair-images">
+        <legend>Choose two matching views</legend>
+        <label>Before<input type="file" name="before" accept="image/jpeg,image/png,image/webp" required></label>
+        <label>After<input type="file" name="after" accept="image/jpeg,image/png,image/webp" required></label>
+      </fieldset>
+      <fieldset class="pair-figures">
+        <legend>Enter three rows using the same units</legend>
+        <textarea name="figures" aria-label="Three rows of comparison data" required rows="4" maxlength="400" placeholder="Proposal to signature | 9 | 5&#10;Demo to proposal | 6 | 4&#10;Enquiry to demo | 3 | 2"></textarea>
+        <small>Use positive numbers or zero. The difference is the second value minus the first.</small>
+      </fieldset>
+      <label>Source (optional)<input name="credit" maxlength="58"></label>
+      <p role="alert"></p>
+      <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
+    </form>
+  </dialog>
+  <script src="/static/app.js?v=56"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

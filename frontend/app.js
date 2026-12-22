@@ -2085,7 +2085,7 @@ const _CARD_THEMES = [["light", "Cream", "#f4f0e8", "#24365e"], ["mint", "Mint",
   ["sky", "Sky", "#eaf2fb", "#047857"], ["sage", "Sage", "#ecf1e8", "#1e305c"], ["lavender", "Lavender", "#f1edfb", "#5b21b6"],
   ["peach", "Peach", "#fdefe5", "#0f666b"], ["rose", "Rose", "#fcedf1", "#881337"], ["sand", "Sand", "#f3ede0", "#166534"],
   ["forest", "Forest", "#112b22", "#78e2b2"], ["dark", "Charcoal", "#16181d", "#d6aa48"]];
-const _FORMAT_NAMES = { myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
+const _FORMAT_NAMES = { compare: "Comparison", myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
 const _DESIGNED = ["hook_smart", "hook", "hook_native", "hook_highlight", "hook_modern", "illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
 // Drawn by the image model: changeable in words under the picture, and made one at a time
 const _DRAWN_FORMATS = ["concept", "photo_card", "scene", "notebook"];
@@ -2685,6 +2685,53 @@ async function teachUploadPdf(input) {
   } finally { input.value = ""; }
 }
 
+function pairInputs(style) {
+  const dialog = document.getElementById("pair-input"), form = dialog.querySelector("form");
+  const photos = style === "pair_photo";
+  const profile = getActiveProfileId();
+  if (dialog.dataset.profile !== String(profile) || dialog.dataset.photos !== String(photos)) form.reset();
+  dialog.dataset.profile = String(profile);
+  dialog.dataset.photos = String(photos);
+  dialog.querySelector("h3").textContent = photos ? "Compare two photos" : "Compare two periods";
+  form.elements.headline.placeholder = photos ? "What changed?" : "Median days per stage";
+  form.querySelector(".pair-images").disabled = form.querySelector(".pair-images").hidden = !photos;
+  form.querySelector(".pair-figures").disabled = form.querySelector(".pair-figures").hidden = photos;
+  const error = form.querySelector("[role=alert]"), submit = form.querySelector("[type=submit]");
+  error.textContent = "";
+  function read(file) {
+    if (!file.size || file.size > 5000000) throw Error("Choose images up to 5 MB each.");
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(Error("Could not read the photo."));
+      reader.readAsDataURL(file);
+    });
+  }
+  return new Promise(resolve => {
+    let result = null;
+    dialog.onclose = () => {
+      if (photos) form.reset();
+      dialog.onclose = form.onsubmit = null;
+      resolve(result);
+    };
+    form.onsubmit = async function handleSubmit(event) {
+      event.preventDefault();
+      submit.disabled = true;
+      try {
+        const input = new FormData(form);
+        const fields = {title: input.get("headline"), left: input.get("first"), right: input.get("second"), source: input.get("credit")};
+        if (photos) fields.images = await Promise.all(["before","after"].map(key => read(input.get(key))));
+        else fields.data = input.get("figures");
+        if (!dialog.open || form.onsubmit !== handleSubmit) return;
+        if (profile === getActiveProfileId()) result = fields;
+        dialog.close();
+      } catch (err) { error.textContent = err.message; }
+      finally { submit.disabled = false; }
+    };
+    dialog.showModal();
+  });
+}
+
 function showCardSample(select) {
   const tile = select.closest(".fmt");
   const name = select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
@@ -2693,6 +2740,15 @@ function showCardSample(select) {
   thumb.alt = select.selectedOptions[0].textContent + " sample";
   const cost = tile.querySelector(".fmt-cost");
   cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
+  const guidance = {
+    pair_edit: "Include both lines in your post.",
+    pair_matrix: "Compare two options on three criteria.",
+    pair_bridge: "Show a handoff with and without a next step.",
+    pair_photo: "Choose two photos.",
+    pair_data: "Enter three pairs of values.",
+    pair_slope: "Enter three pairs of values."
+  };
+  if (guidance[select.value]) cost.textContent += " · " + guidance[select.value];
   cost.classList.toggle("ai", select.value === "myth_art");
   tile.classList.remove("made");
 }
@@ -2713,9 +2769,17 @@ async function makeFormat(kind, el) {
     } else {
       const radio = document.querySelector(`input[name="img-style"][value="${kind}"]`);
       if (radio) { radio.checked = true; _syncDesignRow(); }
+      let extra = null;
+      if (kind.startsWith("pair_")) {
+        extra = {style: kind};
+        if (["pair_photo","pair_data","pair_slope"].includes(kind)) {
+          extra.comparison = await pairInputs(kind);
+          if (!extra.comparison) return;
+        }
+      }
       const before = _attachB64;
       openPreview();   // the picture is drawn inside the post, so the post is open while it's made
-      await attachGenerateImage();
+      await attachGenerateImage(extra);
       if (tile && _attachB64 && _attachB64 !== before) {
         document.querySelectorAll(".fmt.made:not([data-fmt='carousel'])").forEach(x => x.classList.remove("made"));
         tile.classList.add("made");   // one picture per post: the one on the post now

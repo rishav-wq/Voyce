@@ -1087,6 +1087,7 @@ class GenerateRequest(BaseModel):
     options: int = 1              # image cards: 1-3 colour versions to choose from (drawn, not generated)
     reference_b64: str = ""       # AI pictures: a picture the user likes, whose look the new one follows
     instruction: str = ""         # the author's brief for this post: tone, angle, who it's for, length (steer.py)
+    comparison: dict | None = None
     chart_layout: str = "auto"
     chart_wide: bool = False
     chart_data: str = ""          # style "data_chart": the author's own numbers, pasted
@@ -2338,6 +2339,29 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
         if ref:   # a picture they like: every drawing in this request follows its look
             import llm as _llm
             style_token = _llm.style_reference.set(ref)
+        if request.style.startswith("pair_"):
+            import io as image_io
+            import comparison_cards as pairs
+            style = request.style
+            if style not in pairs.STYLES:
+                raise HTTPException(status_code=400, detail="Choose a comparison layout.")
+            text = request.post_text or (request.content if request.input_type == "text" else raw_text)
+            owner = profile or {"name": user.get("name", "")}
+            try:
+                if style in ("pair_photo", "pair_data", "pair_slope"):
+                    fields = request.comparison
+                else:
+                    fields = pairs.from_post(text, style)
+                img, alt = pairs.render(style, fields, owner, li.author_for_profile(profile, user["id"]))
+            except pairs.CopyError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            buf = image_io.BytesIO()
+            img.save(buf, "PNG")
+            auth_module.increment_gens(user["id"])
+            _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt=style)
+            return {"image_base64": base64.b64encode(buf.getvalue()).decode(), "format": "compare",
+                    "kind": style, "headline": fields.get("title") or fields.get("a"), "alt_text": alt,
+                    "post_text": text, "notice": "", "options": [], "theme": ""}
         if request.style in ("myth", "myth_news", "myth_art", "myth_conversation", "myth_markup"):
             import editorial
             import myth_cards
