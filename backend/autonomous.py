@@ -1682,10 +1682,9 @@ _LINE_KINDS = ("quote", "poster", "object", "quote_card", "statement_card", "not
 ROTATE_LAST = 2
 
 
-def _kind_key(fmt: str, kind: str) -> str:
-    """One name per look: an editorial compare and a v2 compare diagram are the same picture to a reader."""
-    fmt, kind = str(fmt or ""), str(kind or "")
-    return kind if fmt in ("editorial", "diagram", "concept") and kind else fmt
+def _kind_key(fmt, kind, design=""):
+    from visual_rotation import key
+    return key(fmt, kind, design)
 
 
 def _recent_kinds(company_id: str, n: int = ROTATE_LAST) -> list:
@@ -1697,9 +1696,9 @@ def _recent_kinds(company_id: str, n: int = ROTATE_LAST) -> list:
     try:
         rows = db.post_log.find({"company_id": company_id,
                                  "status": {"$in": list(_DAILY_STATUSES) + ["held", "delivery_unknown", "publishing"]}},
-                                {"_id": 0, "picture_format": 1, "picture_kind": 1, "post_format": 1},
+                                {"_id": 0, "picture_format": 1, "picture_kind": 1, "picture_design": 1, "post_format": 1},
                                 sort=[("timestamp", -1)], limit=n)
-        return [_kind_key(r.get("picture_format"), r.get("picture_kind"))
+        return [_kind_key(r.get("picture_format"), r.get("picture_kind"), r.get("picture_design"))
                 or ("carousel" if r.get("post_format") == "carousel" else "text") for r in rows]
     except Exception:
         return []
@@ -1722,18 +1721,31 @@ def _other_drawing(content: dict, company: dict, author, recent: list) -> tuple:
     import io
     import editorial
     compare = ("compare",) if editorial.COMPARE_CARDS == "2" else editorial.COMPARE_V3   # 16 Dec 2026 compare cards
-    for layout in ("list",) + compare + ("stat",):
-        if layout in recent:
+    # Use only populated alternatives that can explain this post's argument.
+    shape = content.get("post_shape")
+    candidates = []
+    if editorial._framework(content) or (shape in ("list","mechanism","self_check","journey") and len(editorial._items(content)) >= 3):
+        candidates.append("list")
+    if shape == "contrast" and not editorial._framework(content):
+        candidates.extend(compare)
+    if shape == "stat" and content.get("dg_number"):
+        candidates.append("stat")
+    for layout in candidates:
+        if layout in recent and layout not in ("list", "myth"):
             continue
         try:
             img, got = editorial.render(content, company, author=author, layout=layout)
         except Exception:
             continue
         if img is not None and got == layout:   # render falls back to a quote card when the post has no words for it
+            design = img.info.get("guide_layout") or img.info.get("myth_design", "")
+            if _kind_key("editorial", layout, design) in recent:
+                continue
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             return buf.getvalue(), {"format": "editorial", "kind": layout, "theme": "",
-                                    "band": {"stat": "dark", "myth": "dark"}.get(layout, "paper")}
+                                    "design": design, "alt": img.info.get("guide_alt", ""),
+                                    "band": "dark" if layout=="stat" or (layout=="myth" and design not in ("markup","signature")) else "paper"}
     return None, {}
 
 
@@ -1998,6 +2010,8 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
             # shape is set to match (15 Dec 2026 audit: the plan was rewritten as a diagram the chooser never read,
             # and a how-it-works post with two ready columns went out as text). Else a line card at most, which the
             # rule below turns into text.
+            if fmt == "explainer":
+                content["_local_explainer"] = True
             items = content.get("dg_items") or content.get("nb_items") or []
             if ((len(content.get("dg_left") or []) >= 2 and len(content.get("dg_right") or []) >= 2)
                     or (content.get("compare_kind") == "myth" and content.get("mr_myth") and content.get("mr_reality"))
@@ -2033,6 +2047,9 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
         if want_ai:
             content["forced"] = True
         content["_post_text"] = post_text   # the photo fit check reads the post itself
+        if AUTO_ROUTE_V2:
+            recent = _recent_kinds(company.get("id", ""))
+            company = {**company, "_recent_visuals": recent}
         meta: dict = {}
         png = C.render_ai_image_png(content, company, author=author, meta=meta)
         if want_ai and meta.get("format") != want_ai:
@@ -2045,9 +2062,8 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
         if not png:
             return None
         if AUTO_ROUTE_V2:
-            got = _kind_key(meta.get("format"), meta.get("kind"))
+            got = _kind_key(meta.get("format"), meta.get("kind"), meta.get("design"))
             if got not in _REAL_PICTURES:
-                recent = _recent_kinds(company.get("id", ""))
                 if got in _LINE_KINDS or got == "tweet_card":
                     # a line on a card: only on an opinion, as the post-style card, never a question, never twice running
                     opinion = ((content.get("post_shape") or "").lower() in ("claim", "argument")
@@ -2078,8 +2094,9 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
             import editorial
             line = editorial._headline(content)   # the words on the card, for editing them on the review page
         return {"line": line, "png": png, "format": meta.get("format") or content.get("format", ""), "kind": meta.get("kind", ""),
+                "design": meta.get("design", ""),
                 "band": C.picture_band(meta, content, company),
-                "alt": (meta.get("alt") or content.get("alt_text") or first or "post picture")[:200]}
+                "alt": (meta.get("alt") or content.get("alt_text") or first or "post picture")[:300]}
     except Exception as e:
         logger.warning(f"[Autonomous] daily picture failed, posting text: {e}")
         return None
@@ -3094,6 +3111,8 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                 if pic and pic.get("kind"):
                     log_entry["picture_kind"] = pic["kind"]
                     payload["picture_kind"] = pic["kind"]
+                if pic and pic.get("design"):
+                    log_entry["picture_design"] = payload["picture_design"] = pic["design"]
                 if pic and pic.get("band"):
                     log_entry["picture_band"] = pic["band"]
                 elif card_png:
@@ -3594,9 +3613,10 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
     # The picture that went out (4 Dec 2026): none when it fell back to text, else the draft's own, which a change
     # before approval may have replaced. A draft without the field (a carousel, an old draft) leaves the log's as it is.
     if fell_back:
-        published.update(picture_format="", picture_kind="")
+        published.update(picture_format="", picture_kind="", picture_design="")
     elif "picture_format" in pend:
         published["picture_format"] = pend.get("picture_format") or ""
+        published["picture_design"] = pend.get("picture_design") or ""
         if "picture_kind" in pend:
             published["picture_kind"] = pend["picture_kind"]
     # One row per post: the "Waiting for approval" row becomes the posted one.

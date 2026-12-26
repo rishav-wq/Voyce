@@ -1235,6 +1235,8 @@ THE AUTHOR'S OWN METHOD: when the post names the author's own method or framewor
 behind every programme I plan: Clarity, Compassion, Competence, Confidence and Charisma"), fill fw_name (its name,
 e.g. "The five C's") and fw_parts (its parts in the post's order, in the post's own words). Voyce then draws the
 method itself; never invent, rename or reorder a part. Leave both empty for anyone else's framework.
+Set fw_structure to "peers" only for independent parts of a whole (pillars, criteria, dimensions),
+"steps" only for an explicitly ordered process, otherwise "". Keep every part in original order.
 The formats:
 - "concept": ONE visual metaphor built from ordinary physical things that makes the post's argument
   at a glance, with a two-part headline drawn on the image (see CONCEPT below).
@@ -1341,13 +1343,23 @@ The formats:
     date exactly as given, "what": max 8 words}, oldest first) + dg_pick (the turning point, 0-based).
     ONLY dates and facts the post or the author's profile states: never a year you worked out or made up.
   In every diagram the shape IS the argument: one accent on the one element that matters.
-- "explainer": a hand-drawn explainer sketch in the style of Sketchplanations: simple black ink lines on warm
-  paper that show the post's MECHANISM, with a few hand-lettered labels and ONE red accent on the thing to
-  notice. ex_title = max 6 words; ex_scene = 2-4 sentences saying exactly what is drawn where: one simple scene,
-  or two panels side by side with short headers (e.g. "WHAT BOARDS HEAR" / "WHAT YOU GET", "EARLY" / "LATER");
-  ordinary objects, simple stick figures, speech bubbles; specific to THIS post. ex_labels = 2-6 hand-lettered
-  labels, max 4 words each, every word easy to spell (the panel headers and any speech-bubble words count as
-  labels); ex_accent = what gets the red accent. Never lightbulbs, rockets, gears, puzzle pieces, handshakes,
+- "explainer": an editorial illustration showing the post's MECHANISM. A separate renderer adds all text.
+  ex_title = max 6 words. ex_scene = 2-4 sentences describing one concrete landscape scene. Describe physical
+  details only, no typography, arrows, labels or numbers. Show the specific
+  objects and action from this post. Prefer visible states over gestures or feelings. Keep important
+  qualifiers in the label itself (e.g. "No owner" when the owner field is empty), so the point survives
+  even without the drawing. ex_targets = one short physical description for each ex_label in the same
+  order (e.g. "empty red outline around a white rectangle"). Refer to shape, colour and location without
+  quoting the label. For empty fields keep the inside paper-white. For a filled document describe parallel
+  bars, never handwriting, letters, numbers or words. Do not label an abstract conclusion or a feeling.
+  ex_labels = 2-6 self-contained labels, each naming a visible part or
+  condition in 4 words or fewer. Each needs a distinct visible target. Avoid isolated pronouns and vague
+  captions. Name the specific subject in ex_title. For a cutaway or screen, list parts top to bottom
+  when the post gives no particular order. Keep the author's own terms and order when specified.
+  For explicitly named planning horizons, roles or gap analyses, retain each label with its own detail
+  ("Now: simplify setup"). For coaching questions retain question marks. For a sales funnel keep the actual
+  stages in order. Never add a part to complete a diagram. The title and signature do not count as labels.
+  ex_accent = what gets the red accent. Never lightbulbs, rockets, gears, puzzle pieces, handshakes,
   chess, robots, brains, mountains or charts going up.
 - "your_photo": the author's own photo, posted as it is (no text on it: the caption tells the story);
   card_headline = the post's point in max 9 words (used only when the account asks for a line on its photos),
@@ -1909,7 +1921,7 @@ def _craft_score(im, point: str = "") -> int | None:
 
 
 def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K", compose=None, quick: bool = False,
-                   judge_min: int = 0, point: str = ""):
+                   judge_min: int = 0, point: str = "", marker_count: int = 0):
     """Draw an image (a second drawing if the first fails or can't be finished), finish it
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
@@ -1942,7 +1954,13 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
 
     def _verdict(im) -> dict:
         try:
-            result = look_json(check, _small_jpeg(im.copy()), system=_IMAGE_CHECK_SYSTEM)
+            system = _IMAGE_CHECK_SYSTEM
+            if 2 <= marker_count <= 4:
+                from explainer_callouts import marker_instructions
+                system += marker_instructions(marker_count)
+            result = look_json(check, _small_jpeg(im.copy()), system=system)
+            if marker_count and isinstance(result,dict) and result.get("ok") is True:
+                im.info["marker_centers"] = result.get("markers")
             return result if isinstance(result, dict) else {}
         except Exception:
             return {}
@@ -2050,31 +2068,9 @@ def _words_check(kind: str, words: list, shows: str) -> str:
 
 
 def _explainer_image(content: dict, company: dict | None):
-    """The hand-drawn explainer sketch (22 Nov 2026 image-type audit): the post's mechanism in Sketchplanations' style,
-    simple ink lines on warm paper, a few hand-lettered labels, one red accent. Teaching visuals earn the most
-    reposts (our 111 top posts: 10-20 per 100 reactions); on four real posts this scored 6-8 with the craft judge,
-    level with the metaphor Idea picture and above our notebooks. Checked like every drawing, then gated."""
-    title = (content.get("ex_title") or "").strip()
-    labels = [str(l).strip() for l in content.get("ex_labels") or [] if str(l).strip()][:6]
-    sig = _signature_name(company)
-    words = ([title] if title else []) + labels + ([sig] if sig else [])
-    prompt = ("A hand-drawn explainer sketch in the style of Sketchplanations: simple, confident black ink lines on warm "
-              "off-white paper, lots of empty space, flat, no shading, no photo, no frame, no desk. "
-              "Draw the mechanism with objects, arrows and labelled parts, like a clean diagram from a good textbook; "
-              "no speech bubbles, no crowd scenes, no cartoon faces (a person, if needed, is one simple featureless figure); "
-              "at most one small scene, never a strip of panels. "
-              + (f'Hand-lettered title at the top: "{title}". ' if title else "")
-              + f"{content.get('ex_scene', '')} Hand-lettered labels, exactly these words and no others: "
-              + "; ".join(f'"{w}"' for w in labels)
-              + f". The only colour is a red accent on {content.get('ex_accent') or 'the one thing to notice'}. "
-              + (f'Signed small at the bottom right in the same hand: "{sig}". ' if sig else "")
-              + "Spell every word exactly as given; no other text, no logos. Vertical 4:5, everything large enough to "
-                "read on a phone.")
-    check = _words_check("a hand-drawn explainer sketch", words,
-                         f"a simple ink sketch: {content.get('ex_scene', '')} Red accent on {content.get('ex_accent', '')}.")
-    return _checked_image(prompt, check, ratio="4:5", size=AI_IMAGE_SIZE,
-                          compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["explainer"],
-                          point=content.get("post_text", ""))
+    """The opt-in standalone explainer. Only reviewed art reaches the final card."""
+    import explainer_art
+    return explainer_art.render(content,company)
 
 
 def _notebook_image(content: dict, company: dict | None):
@@ -2175,7 +2171,10 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
     g = lambda k: content.get(k) or ""
     try:
         if kind == "steps" and len(g("dg_items")) >= 3:
-            img = designs.steps_card(t, g("dg_title"), g("dg_items"), name, title, avatar)
+            from teaching_cards import render
+            img = render(t, kind, g("dg_title"), g("dg_items"), name, title, avatar)
+            if img is None:
+                img = designs.steps_card(t, g("dg_title"), g("dg_items"), name, title, avatar)
         elif kind == "compare" and g("dg_left") and g("dg_right"):
             img = designs.compare_card(t, g("dg_title"), g("dg_left_head") or "Most do", g("dg_right_head") or "What works",
                                        g("dg_left"), g("dg_right"), name, title, avatar)
@@ -2217,7 +2216,10 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
             img = designs.stat_card(t, g("dg_number"), g("dg_line"), g("dg_source"), name, title, avatar, tag=g("dg_title"))
         # round 2 kinds (22 Nov 2026)
         elif kind == "checklist" and len(g("dg_items")) >= 3:
-            img = designs.checklist_card(t, g("dg_title"), g("dg_items"), g("dg_line"), name, title, avatar)
+            from teaching_cards import render
+            img = render(t, kind, g("dg_title"), g("dg_items"), name, title, avatar, note=g("dg_line"))
+            if img is None:
+                img = designs.checklist_card(t, g("dg_title"), g("dg_items"), g("dg_line"), name, title, avatar)
         elif kind == "ladder" and len(g("dg_levels")) >= 3 and g("dg_title"):
             img = designs.ladder_card(t["accent"], g("dg_title"), g("dg_levels"), g("dg_from") or "Least",
                                       g("dg_to") or "Most", _signature_name(company), surface=_surface_of(content))
@@ -2250,6 +2252,9 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
         return None
     if meta is not None:
         meta.update(format="diagram", theme=theme, kind=kind)
+        if img.info.get("guide_alt"):
+            meta["alt"] = img.info["guide_alt"]
+            meta["design"] = img.info.get("guide_layout", "")
         if kind in ("ladder", "pairs"):
             meta["band"] = _BAND_OF_SURFACE[_surface_of(content)]
     buf = io.BytesIO()
@@ -2775,6 +2780,16 @@ def _comparison_side(value, kind):
     return [" ".join(words)] if 1 <= len(words) <= 18 else []
 
 
+def _explainer_targets(result):
+    """Discard misaligned object descriptions rather than shifting a numbered key."""
+    targets, labels = result.get("ex_targets"), result.get("ex_labels")
+    if not (isinstance(targets,list) and isinstance(labels,list) and 2 <= len(targets)==len(labels)<=6):
+        return []
+    if any(not isinstance(x,str) or not x.strip() or len(x)>150 for x in targets + labels):
+        return []
+    return [" ".join(x.split()) for x in targets]
+
+
 def _short_list(xs, n: int, words: int) -> list:
     """Up to n non-empty strings, each cut to its first `words` words."""
     out = []
@@ -2964,7 +2979,7 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "image_concept": "... (concept, photo_card and scene)", "image_words": ["... (concept)"],
 "card_tag": "...", "card_headline": "...", "card_emphasis": "...", "card_subtext": "...", "tweet_text": "... (tweet_card)",
 "page_setup": "... (page_card)",
-"ex_title": "... (explainer)", "ex_scene": "...", "ex_labels": ["..."], "ex_accent": "...",
+"ex_title": "... (explainer)", "ex_scene": "...", "ex_labels": ["..."], "ex_targets": ["..."], "ex_accent": "...",
 "card_points": ["...", "..."], "card_icons": ["...", "..."],
 "nb_title": "...", "nb_items": ["..."], "nb_lines": ["..."], "nb_style": "sections|flow|checklist", "nb_footer": "...",
 "diagram_kind": "ladder|pairs|steps|compare|matrix|stat|chart|line|share|spectrum|venn|gap|checklist|change|scorecard|table|timeline", "dg_title": "...", "dg_items": ["..."],
@@ -2974,6 +2989,7 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "dg_points": [{{"label": "...", "value": "..."}}], "dg_share_value": "...", "dg_share_label": "...", "dg_rest_label": "...",
 "fw_name": "... (only when the post names the AUTHOR'S OWN method or framework: its name, e.g. The five C's)",
 "fw_parts": ["... its 3-7 parts in the post's order, each in the post's own words, max 4 words"],
+"fw_structure": "... peers or steps, otherwise empty",
 "dg_from": "...", "dg_to": "...", "dg_stops": ["..."], "dg_a": "...", "dg_b": "...", "dg_overlap": "...",
 "dg_top": "...", "dg_bottom": "...", "dg_gap": "...", "dg_before_num": "...", "dg_after_num": "...", "dg_num_label": "...",
 "dg_bands": ["..."], "dg_cols": ["..."], "dg_rows": ["..."], "dg_marks": ["..."], "dg_events": [{{"when": "...", "what": "..."}}],
@@ -3058,6 +3074,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "dg_bars":       _chart_bars(result.get("dg_bars"), raw_text),
         "dg_points":     _chart_points(result.get("dg_points"), raw_text),
         **_framework_parts(result.get("fw_name"), result.get("fw_parts"), raw_text),
+        "fw_structure": g("fw_structure") if g("fw_structure") in ("peers","steps") else "",
         "dg_pick_any":   pick if kind != "chart" or result.get("dg_pick") is not None else -1,
         **_chart_share(g("dg_share_value"), g("dg_share_label"), g("dg_rest_label"), raw_text),
         "dg_from":       " ".join(g("dg_from").split()[:4]),
@@ -3086,6 +3103,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "ex_title":      " ".join(g("ex_title").split()[:7]),
         "ex_scene":      " ".join(g("ex_scene").split()[:90]),
         "ex_labels":     _short_list(result.get("ex_labels"), 6, 5),
+        "ex_targets":    _explainer_targets(result),
         "ex_accent":     " ".join(g("ex_accent").split()[:12]),
         "image_concept": (result.get("image_concept") or "").strip(),
         "image_words":   [str(x).strip() for x in (result.get("image_words") or []) if str(x).strip()][:12],
@@ -3330,7 +3348,8 @@ def render_ai_image_options(content: dict, company: dict, author: dict | None = 
         meta: dict = {}
         png = render_ai_image_png(content, company, author=author, theme=th, meta=meta,
                                   photo=(photo if photo is not None else False) if fmt in ("photo_card", "your_photo") else None)
-        out.append({"png": png, "format": meta.get("format", fmt), "theme": meta.get("theme", "")})
+        out.append({"png": png, "format": meta.get("format", fmt), "theme": meta.get("theme", ""),
+                    **{k:meta[k] for k in ("kind","design","alt") if meta.get(k)}})
     return out
 
 
@@ -3393,10 +3412,14 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                             band={"photo": "photo", "object": "photo", "quote": "paper", "poster": "tint", "compare": "paper",
                                   "list": "paper", "stat": "dark", "turn": "paper", "levels": "paper",
                                   "myth": "dark"}.get(layout, "paper"))
+                if img.info.get("guide_layout"):
+                    meta["design"] = img.info["guide_layout"]
+                if img.info.get("guide_alt"):
+                    meta["alt"] = img.info["guide_alt"]
                 if layout == "myth":
                     import myth_cards
                     meta["alt"] = myth_cards.alt(content)
-                    meta["myth_design"] = img.info.get("myth_design", "news")
+                    meta["myth_design"] = meta["design"] = img.info.get("myth_design", "news")
                     if meta["myth_design"] in ("markup", "signature"):
                         meta["band"] = "paper"
                 if layout == "photo":
@@ -3428,11 +3451,25 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             return _png(img)
         fmt = "quote_card"   # the line on a designed card
     if fmt == "explainer" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2:
-        img = _explainer_image(content, company)
+        try:
+            img = _explainer_image(content, company)
+        except Exception:
+            logging.exception("[Carousel] explainer unavailable, drawing its labels")
+            img = None
         if img is not None:
-            meta.update(format="explainer", theme="")
+            meta.update(format="explainer", theme="", alt=img.info.get("guide_alt",""),
+                        design=img.info.get("guide_layout","numbered_art"))
             return _png(img)
-        # the sketch didn't pass (words or the craft gate): the same point on an exact card Voyce draws
+        from teaching_cards import render
+        look = _pick_card_theme(theme, company)
+        name, avatar = _card_author(brand, author)
+        img = render(_v2_look(_card_look(look, company), company), "explainer",
+                     content.get("ex_title") or content.get("key_line"), content.get("ex_labels"),
+                     name, (company or {}).get("designation", ""), avatar)
+        if img is not None:
+            meta.update(format="list_card", theme=look, kind="breakdown", alt=img.info["guide_alt"],
+                        design=img.info.get("guide_layout", ""))
+            return _png(img)
         if content.get("dg_left") and content.get("dg_right"):
             content, fmt = {**content, "format": "diagram", "diagram_kind": "compare"}, "diagram"
         elif len(content.get("dg_items") or []) >= 3:
@@ -3514,7 +3551,15 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
         if CARD_DESIGN == "v2":
             try:
                 import designs
-                img = designs.list_card(_v2_look(_card_look(theme, company), company), content.get("card_tag", ""),
+                from teaching_cards import render
+                look = _v2_look(_card_look(theme, company), company)
+                img = render(look, "list", content.get("card_headline") or content.get("key_line"),
+                             designs.points_from(content.get("card_points")), name,
+                             (company or {}).get("designation", ""), avatar_img, content.get("card_tag"))
+                if img is not None:
+                    meta["alt"] = img.info["guide_alt"]
+                    meta["design"] = img.info.get("guide_layout", "")
+                img = img or designs.list_card(look, content.get("card_tag", ""),
                                         content.get("card_headline") or content.get("key_line", ""),
                                         content.get("card_emphasis", ""), designs.points_from(content.get("card_points")),
                                         content.get("card_icons") or [], name, (company or {}).get("designation", ""),
@@ -4681,7 +4726,10 @@ def render_carousel_slides(content: dict, company: dict, author: dict | None = N
     total = 1 + (1 if context else 0) + len(c_slides) + (1 if recap else 0) + 1
     # A brand kit look, when one is asked for here or picked as the profile's carousel look
     kit = _brand_kit_theme(company, theme or (company or {}).get("carousel_theme", ""))
-    t = kit or _ed_theme(_carousel_theme_for(company, theme), _brand_accent(company))
+    # Preserve the profile's accent across redraws even without a saved colour set.
+    studio = content.get("deck_style") in ("memo","route","pulse")
+    fixed = studio and not theme and not (company or {}).get("carousel_theme")
+    t = kit or _ed_theme("light" if fixed else _carousel_theme_for(company, theme), _brand_accent(company))
     name, avatar = _card_author((company or {}).get("name", "") or "Voyce", author)
     title = (company or {}).get("designation", "")
     t_cover = _ed_contrast(t) if t.get("cover") == "dark" else t
@@ -4697,14 +4745,22 @@ def render_carousel_slides(content: dict, company: dict, author: dict | None = N
             import deck_lines
             font = str(((company or {}).get("brand_kit") or {}).get("font") or "")
             dark = t_cover if t_cover is not t else _ed_contrast(t)
-            try:
-                import deck_report   # "The Report" look (18 Dec 2026): off unless DECK_LOOK=report or the profile asks
-                if deck_report.on(company):
-                    return deck_report.render(content, t, dark, name, title, avatar, brand=bool(kit))
-            except Exception:
-                logging.exception("[Carousel] report look failed; drawing the lines one")
-            return deck_lines.render(content, t, dark, name, title, avatar, font)
+            import deck_studio
+            style = deck_studio.selected(content, company)
+            branded = bool(kit or theme or (company or {}).get("carousel_theme") or _brand_accent(company))
+            if style in deck_studio.PALETTES:
+                pages = deck_studio.render(content, style, t, dark, name, avatar, font, branded)
+            elif style == "report":
+                import deck_report
+                pages = deck_report.render(content, t, dark, name, title, avatar, brand=bool(kit))
+            else:
+                pages = deck_lines.render(content, t, dark, name, title, avatar, font)
+            if content.get("cover_art") and not content.get("hide_art"):
+                pages[0] = deck_studio.illustrated(content, style, t, dark, name, avatar, font, branded)
+            return pages
         except Exception:
+            if content.get("deck_style"):
+                raise  # Never replace an explicitly requested deck with a different PDF.
             logging.exception("[Carousel] lines deck drawing failed; drawing the v2 one")
     if CARD_DESIGN == "v2":
         try:

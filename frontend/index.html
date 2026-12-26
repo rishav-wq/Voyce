@@ -618,6 +618,10 @@
     .carousel-looks[hidden] { display: none; }
     .carousel-looks button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; border: 1px solid #d3d8e0;
       border-radius: 999px; background: #fff; color: #333; font: inherit; cursor: pointer; }
+    .carousel-layouts { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .carousel-art { padding: 10px 0; border-top: 1px solid #dde2ea; }
+    .carousel-layouts button { min-height: 36px; }
+    .carousel-layouts small { flex-basis: 100%; font-size: 12px; }
     .carousel-looks button.on { border-color: #24365e; box-shadow: 0 0 0 1px #24365e; font-weight: 600; }
     .carousel-looks button:disabled { cursor: wait; opacity: .6; }
     .carousel-looks i { width: 13px; height: 13px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); }
@@ -1706,7 +1710,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=60"></script>
+  <script src="/static/app.js?v=64"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

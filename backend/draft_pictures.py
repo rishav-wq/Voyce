@@ -35,7 +35,7 @@ def _jpeg(im) -> bytes:
 
 
 def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> tuple:
-    """(image bytes, picture_format, alt text, picture_kind) for the draft."""
+    """(image bytes, picture_format, alt text, picture_kind, picture_design) for the draft."""
     from PIL import Image
     import author_photos
     import autonomous
@@ -47,14 +47,14 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
         author = linkedin.author_for_profile(company, pend.get("user_id", ""))
         card = hook_card.make(text, company, author, style="" if mode == "make" else mode)
         if card:
-            return card["png"], card["format"], card["alt"], card["kind"]
+            return card["png"], card["format"], card["alt"], card["kind"], ""
         if mode != "make":
             raise HTTPException(status_code=400, detail="Use a complete opening line of up to 180 characters without links or emoji.")
     if mode == "photo":
         doc = db.author_photos.find_one({"company_id": company["id"], "id": photo_id}, {"_id": 0, "image": 1})
         if not doc:
             raise HTTPException(status_code=404, detail="That photo isn't in your photos any more.")
-        return _jpeg(C._portrait_crop(Image.open(io.BytesIO(base64.b64decode(doc["image"]))))), "your_photo", first, "photo"
+        return _jpeg(C._portrait_crop(Image.open(io.BytesIO(base64.b64decode(doc["image"]))))), "your_photo", first, "photo", ""
     if mode == "upload":
         try:
             im = author_photos._decode(upload_b64)
@@ -63,7 +63,7 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
                 "too large": "That picture is too large: use one under 12 MB.",
                 "too small": "That picture is too small: use one at least 400 pixels across.",
             }.get(str(e), "That file isn't a picture we can read."))
-        return _jpeg(im), "upload", first, ""
+        return _jpeg(im), "upload", first, "", ""
     # "make": drawn from the post the way the daily picture is (its job, no repeat of the last one, the weekly AI cap).
     # With the plan's AI pictures used up, the post's line on a handwritten note.
     info = auth_module.get_gen_info(pend.get("user_id", ""))
@@ -74,13 +74,13 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
     if pic:
         if pic.get("format") in autonomous._AI_DRAWN:
             auth_module.increment_ai_pics(pend.get("user_id", ""))
-        return pic["png"], pic.get("format", ""), pic.get("alt") or first, pic.get("kind", "")
+        return pic["png"], pic.get("format", ""), pic.get("alt") or first, pic.get("kind", ""), pic.get("design", "")
     meta: dict = {}
     png = autonomous._tweet_card_for(text, company, meta)
     if not png:
         raise HTTPException(status_code=502, detail="Couldn't draw a picture for this post just now. Try again in a minute.")
     # what was really drawn (the post-style card under the v2 routing, not a handwritten note)
-    return png, meta.get("format") or "note_card", first, meta.get("kind", "")
+    return png, meta.get("format") or "note_card", first, meta.get("kind", ""), ""
 
 
 def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> dict:
@@ -95,7 +95,7 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
     if not company:
         raise HTTPException(status_code=404, detail="Not found")
     text = pend.get("post_text") or ""
-    upd: dict = {}
+    upd: dict = {"picture_design": "", "picture_kind": ""}
     if pend.get("format") == "carousel":
         new_text = drop_slide_lines(text)
         if new_text != text:
@@ -106,10 +106,11 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
     else:
         from PIL import Image
         from carousel import slide_previews
-        img, pic_fmt, alt, pic_kind = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
+        img, pic_fmt, alt, pic_kind, design = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
         if pic_kind in hook_card.STYLES:
             upd.update(card_kind="", card_line="", card_who="")
         upd["picture_kind"] = pic_kind
+        upd["picture_design"] = design
         upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), extra_b64=[], alt_text=alt, picture_format=pic_fmt,
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))
     if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
@@ -119,7 +120,7 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
     # a redrawn compare was remembered as "editorial", so the no-repeat rule missed it).
     db.post_log.update_many({"pending_id": pend["id"]},
                             {"$set": {"picture_format": upd.get("picture_format", ""),
-                                      "picture_kind": upd.get("picture_kind", "")}})
+                                      "picture_kind": upd.get("picture_kind", ""), "picture_design": upd["picture_design"]}})
     return {"format": upd["format"], "slide_previews": upd.get("slide_previews", []), "post_text": text,
             "picture_format": upd.get("picture_format", "")}
 

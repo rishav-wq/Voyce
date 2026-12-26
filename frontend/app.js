@@ -762,7 +762,11 @@ function _loadPdfJs() {
   if (!_pdfjsLoading) _pdfjsLoading = new Promise((res, rej) => {
     const sc = document.createElement("script");
     sc.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; res(); };
+    sc.onload = () => {
+      if (!window.pdfjsLib?.GlobalWorkerOptions) { sc.onerror(); return; }
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      res();
+    };
     sc.onerror = () => { _pdfjsLoading = null; rej(new Error("slide tool didn't load")); };
     document.head.appendChild(sc);
   });
@@ -1472,7 +1476,7 @@ function _syncDraft() {
   const text = _postText().trim();
   if (!text) return;
   const a = _authorCache[d.profileId || "_me"] || {};
-  const next = { text, img: _attachB64 || "", mime: _attachMime, upload: _attachIsUpload,
+  const next = { text, renderedAlt: _attachB64 ? _attachedAlt : "", img: _attachB64 || "", mime: _attachMime, upload: _attachIsUpload,
                  photo: a.photo || d.photo || "", name: a.name || d.name || "" };
   if (Object.keys(next).every(k => (d[k] ?? "") === (next[k] ?? ""))) return;
   if (next.text !== d.text) d.upd = Date.now();
@@ -1505,7 +1509,7 @@ async function openDraft(id) {
     el.textContent = d.text;
     _resetPostButton(); _makeEditable(); _applyFold();
     _attachB64 = d.img || null; _attachMime = d.mime || "image/png"; _attachIsUpload = !!d.upload;
-    if (d.img) _renderAttachment(`data:${_attachMime};base64,${d.img}`); else _attachState("empty");
+    if (d.img) _renderAttachment(`data:${_attachMime};base64,${d.img}`, d.renderedAlt); else _attachState("empty");
     saveDraft();
     hideVariants(); window._tagPool = null; hideHashtags();   // they belonged to the other post
     document.getElementById("output-section").classList.add("visible");
@@ -1642,6 +1646,7 @@ async function postToLinkedIn() {
       const blob = new Blob([bytes], { type: _attachMime });
       const fd = new FormData();
       fd.append("file", blob, "post-image." + _attachExt());
+      if (_attachedAlt) fd.append("alt_text", _attachedAlt);
       fd.append("text", text);
       fd.append("profile_id", getActiveProfileId());
       res = await fetch("/post/linkedin/image", { method: "POST", headers: { "x-token": getToken() }, body: fd });
@@ -1724,6 +1729,7 @@ async function confirmKeep() {
       try { (await _carouselSlides()).slice(0, 20).forEach((b, i) => fd.append("slides", b, `slide-${i + 1}.jpg`)); } catch (_) {}
     } else if (_attachB64) {
       fd.append("kind", "image");
+      if (_attachedAlt) fd.append("alt_text", _attachedAlt);
       const bytes = Uint8Array.from(atob(_attachB64), c => c.charCodeAt(0));
       fd.append("file", new Blob([bytes], { type: _attachMime }), "post-image." + _attachExt());
     }
@@ -1862,9 +1868,43 @@ function _paintLooks() {
   if (!box) return;
   const prof = (_profiles || []).find(p => p.id === _carouselProfileId);   // the author's looks, whoever is picked now
   const looks = (((prof && prof.brand_kit) || {}).looks || []).slice(0, 3);
-  if (!_carouselContent || looks.length < 2) { box.hidden = true; box.replaceChildren(); return; }
+  const typed = _carouselContent?.deck === "lines" && _carouselContent.lines_slides?.length;
+  if (!_carouselContent || (!typed && looks.length < 2)) { box.hidden = true; box.replaceChildren(); return; }
   box.hidden = false;
-  box.replaceChildren(_el("span", "", "Look:"), ...looks.map((l, i) => {
+  box.replaceChildren();
+  if (typed) {
+    const layout = _carouselContent.deck_style || "lines";
+    const row = _el("div", "carousel-layouts");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Carousel layout");
+    row.append(_el("span", "", "Layout"));
+    for (const key of ["lines", "report", "memo", "route", "pulse"]) {
+      const b = _el("button", key === layout ? "on" : "", key[0].toUpperCase() + key.slice(1));
+      b.type = "button";
+      b.setAttribute("aria-pressed", String(key === layout));
+      b.onclick = () => _redrawCarousel(_carouselLook, key);
+      row.append(b);
+    }
+    row.append(_el("small", "", "Switch layouts without using another generation."));
+    box.append(row);
+    const art = _el("div", "carousel-layouts carousel-art");
+    if (_carouselContent.cover_art) {
+      const toggle = _el("button", "", _carouselContent.hide_art ? "Show illustration" : "Hide illustration");
+      toggle.type = "button";
+      toggle.onclick = () => _redrawCarousel(_carouselLook, layout, "toggle");
+      art.append(toggle);
+    }
+    const draw = _el("button", "", _carouselContent.cover_art ? "Replace illustration · 1 AI picture" : "Illustrate cover · 1 AI picture");
+    draw.type = "button";
+    draw.setAttribute("aria-describedby","cover-art-terms");
+    draw.onclick = () => _redrawCarousel(_carouselLook, layout, "create");
+    const terms = _el("small", "", "On request, Claude plans from selected slide text. Gemini receives the scene and brand style. Claude or Gemini describes the image at phone size. Claude checks that description against the selected slide text. Only a successful illustration uses a picture credit.");
+    terms.id = "cover-art-terms";
+    art.append(draw, terms);
+    box.append(art);
+  }
+  if (looks.length < (typed ? 1 : 2)) return;
+  box.append(_el("span", "", "Colours"), ...looks.map((l, i) => {
     const key = i ? `brand-${i + 1}` : "brand";
     const b = _el("button", key === _carouselLook ? "on" : "");
     b.type = "button";
@@ -1878,23 +1918,46 @@ function _paintLooks() {
   }));
 }
 
-async function _redrawCarousel(look) {
-  if (look === _carouselLook || !_carouselContent) return;
+async function _redrawCarousel(look, layout = _carouselContent?.deck_style, artAction = "") {
+  if (!_carouselContent || (!artAction && look === _carouselLook && layout === _carouselContent.deck_style)) return;
+  const original = _carouselContent, draftId = _activeCarouselDraftId, profileId = _carouselProfileId;
+  const previousPdf = _carouselPdfBase64;
+  const content = layout ? {...original, deck_style:layout} : original;
+  const illustrate = artAction === "create";
+  if (artAction === "toggle") content.hide_art = !original.hide_art;
   const box = document.getElementById("carousel-looks");
+  const status = _el("small", "", illustrate ? "Illustrating and checking the cover…" : "Redrawing slides…");
+  status.setAttribute("role","status");
+  box.append(status);
   box.querySelectorAll("button").forEach(x => { x.disabled = true; });
   try {
     await _refreshToken();
     const res = await fetch("/render/carousel", {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ profile_id: _carouselProfileId, content: _carouselContent, theme: look })
+      body: JSON.stringify({ profile_id: profileId, content, theme: look, illustrate })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Couldn't redraw the carousel.");
+    if (data.cover_art) {
+      content.cover_art = data.cover_art;
+      content.hide_art = false;
+      refreshMeter();
+    }
+    if (original !== _carouselContent || draftId !== _activeCarouselDraftId) {
+      // A draft switch during illustration must never apply a paid cover to the next post.
+      const prior = _drafts.find(item => item.id === draftId);
+      if (prior && data.cover_art && prior.pdf === previousPdf) {
+        Object.assign(prior,{pdf:data.pdf_base64,content,look,upd:Date.now(),mupd:Date.now()});
+        _putDraft(prior); _renderDrafts(); _pushDraft(prior);
+      }
+      return;
+    }
+    _carouselContent = content;
     _carouselPdfBase64 = data.pdf_base64;
     _carouselLook = look;
     const d = _drafts.find(x => x.id === _activeCarouselDraftId);
-    if (d) { d.pdf = data.pdf_base64; d.look = look; d.mupd = Date.now(); _putDraft(d); _renderDrafts(); _pushDraft(d); }
+    if (d) { d.pdf = data.pdf_base64; d.content = content; d.look = look; d.upd = Date.now(); d.mupd = Date.now(); _putDraft(d); _renderDrafts(); _pushDraft(d); }
     _showCarouselSlides();
   } catch (err) {
     showError(err.message);
@@ -2062,15 +2125,21 @@ function _attachState(state) {
   if (load)  load.style.display  = state === "loading" ? "flex" : "none";
 }
 
-function _renderAttachment(dataUrl) {
+let _attachedAlt = "";
+function _renderAttachment(dataUrl, renderedAlt = "") {
+  _attachedAlt = renderedAlt || "";
   const img = document.getElementById("li-attach-img");
-  if (img) img.src = dataUrl;
+  if (img) {
+    img.src = dataUrl;
+    img.alt = _attachedAlt || "Attached image";
+  }
   _attachState("has");
 }
 
 function attachRemove() {
   _setImageMeta("", ""); _showImageOptions([], ""); _syncImageEdit("");
   _attachB64 = null;
+  _attachedAlt = "";
   _attachMime = "image/png";
   _attachIsUpload = false;
   _attachState("empty");
@@ -2158,7 +2227,7 @@ function _showImageOptions(options, format) {
     b.append(im, document.createTextNode(_themeName(o.theme)));
     b.onclick = () => {
       _attachB64 = o.image_base64; _attachMime = "image/png"; _attachIsUpload = false;
-      document.getElementById("li-attach-img").src = "data:image/png;base64," + o.image_base64;
+      _renderAttachment("data:image/png;base64," + o.image_base64, o.rendered_alt);
       box.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
       _setImageMeta(format, o.theme);
       saveDraft();
@@ -2228,7 +2297,7 @@ async function attachGenerateImage(extra = null) {
     _attachB64  = data.image_base64;
     _attachMime = "image/png";
     _attachIsUpload = false;
-    _renderAttachment("data:image/png;base64," + data.image_base64);
+    _renderAttachment("data:image/png;base64," + data.image_base64, data.rendered_alt);
     const fmt = imgStyle === "source" ? "source" : data.format;
     _setImageMeta(fmt, data.theme);
     _syncImageEdit(fmt);
@@ -3195,7 +3264,7 @@ async function attachEditImage(ev) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Couldn't change the picture.");
     _attachB64 = data.image_base64; _attachMime = "image/png"; _attachIsUpload = false;
-    _renderAttachment("data:image/png;base64," + data.image_base64);
+    _renderAttachment("data:image/png;base64," + data.image_base64, data.rendered_alt);
     _showImageOptions([], "");
     if (inp) inp.value = "";
     saveDraft();

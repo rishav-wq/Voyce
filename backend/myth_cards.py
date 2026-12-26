@@ -30,9 +30,15 @@ def choose(content, company):
     if content.get("_request_art") and content.get("mr_object"):
         return "illustrated"
     hint = content.get("mr_design")
-    if hint in ("conversation", "markup", "news"):
-        return hint
-    return "conversation" if CONVERSATION.search(pair + " " + str(company.get("industry", ""))) else "markup"
+    import visual_rotation
+    dialogue = CONVERSATION.search(pair + " " + str(company.get("industry", "")))
+    choice = hint if hint in ("conversation","markup","news") else ("conversation" if dialogue else "markup")
+    recent = visual_rotation.recent(company)
+    if "myth:" + choice in recent:
+        for option in (("markup","conversation") if dialogue else ("markup",)):
+            if "myth:" + option not in recent:
+                return option
+    return choice
 
 
 def _fit(d, text, width, height, sizes, font, leading):

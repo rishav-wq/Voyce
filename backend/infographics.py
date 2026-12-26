@@ -436,7 +436,8 @@ class Graphic(Card):
             first,last = row[1],row[-1]
             value_y = y+91 if wide else y+h-(139 if stacked else 83)
             value_w = 406 if wide or stacked else 260
-            self.text(f"{first} → {last}",x+25,value_y,value_w,62,39,28,color=ink)
+            # Some brand fonts lack the arrow glyph. Keep both endpoints readable.
+            self.text(f"{first} to {last}",x+25,value_y,value_w,62,39,28,color=ink)
             delta = f"{change:+}" if change else "0"
             badge = 252 if stacked or wide else 136
             left = x+25 if wide else x+(w-badge)//2 if stacked else x+295

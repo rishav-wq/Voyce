@@ -529,8 +529,16 @@ def _framework(s, t, num, total, **kw):
         lb = d.textbbox((0, 0), letter, font=fl)
         d.text((x - lb[0], yy + (rh - (lb[3] - lb[1])) // 2 - lb[1]), letter, font=fl, fill=t["accent_text"])
         lx = x + max(lb[2] - lb[0], int(fl.size * 0.62)) + 26 * S
-        word = C._fit_one_line(d, it, fw, x + cw - lx)
-        d.text((lx, yy + (rh - L._lh(d, fw)) // 2), word, font=fw, fill=t["ink"])
+        # Fit a complete label alongside its initial, including multiword names.
+        available = x + cw - lx
+        for px in range(44 if cols == 2 else 50, 21, -2):
+            fw = _sans(px,"semi")
+            lines = C._wrap(d,it,fw,available)
+            step = max(L._lh(d,fw), int(px*S*1.2))
+            if len(lines)*step <= rh-10*S and all(d.textlength(t,font=fw)<=available for t in lines):
+                break
+        for j,line in enumerate(lines):
+            d.text((lx,yy+(rh-len(lines)*step)//2+j*step),line,font=fw,fill=t["ink"])
     _foot(d, t, num, total)
     return img
 

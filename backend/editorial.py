@@ -27,6 +27,7 @@ import logging
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import carousel as C
+import visual_rotation
 
 logger = logging.getLogger("voyce.editorial")
 
@@ -463,7 +464,7 @@ def _items(content: dict) -> list:
     for k in ("dg_items", "dg_levels", "nb_items", "card_points", "checklist"):
         v = content.get(k)
         if isinstance(v, list) and len([x for x in v if str(x).strip()]) >= 3:
-            return [_smart(" ".join(str(x).split())) for x in v if str(x).strip()][:6]
+            return [_smart(" ".join(str(x).split())) for x in v if str(x).strip()][:7]
     return []
 
 
@@ -1101,68 +1102,26 @@ def _list_or_tipsheet(content, company, L, author, avatar):
     the list layout for everyone else, or when the tip sheet can't be drawn."""
     try:
         import deck_report
-        if deck_report.on(company):
+        structured = _framework(content) and content.get("fw_structure") in ("peers", "steps")
+        if (deck_report.on(company) and not structured and len(_items(content)) <= 6
+                and "tipsheet" not in visual_rotation.recent(company)):
             import cards_report
             img = cards_report.tipsheet(content, company, author, avatar)
             if img is not None:
+                img.info["guide_layout"] = "tipsheet"
                 return img
     except Exception as e:
         logger.warning(f"[Editorial] tip sheet failed, drawing the list layout: {e}")
-    return _list_layout(content, company, L, author, avatar)
-
-
-def _list_layout(content, company, L, author, avatar):
-    t = L["light"]
-    img, d = _page(t)
+    from teaching_cards import render
+    kind = "framework" if _framework(content) else content.get("diagram_kind")
+    if kind not in ("framework", "steps", "checklist"):
+        kind = "list"
     name, title = _who(company, author)
-    items = _items(content)
-    _mark(d, t, L, M)
-    eyebrow = _eyebrow_text(content)
-    if eyebrow:
-        _spaced(d, eyebrow, M, M, sans(LABEL_PX, "semi", L["font"]), t["accent"], LABEL_TRACK)
-    head = _rs(_smart(content.get("dg_title") or content.get("nb_title") or "") or _headline(content))
-    words = [(w, False) for w in head.split()]
-    # a short list gets a bigger title; five or six points keep the room for themselves
-    t_sizes = (100, 90, 80, 72, 66, 60, 54) if len(items) <= 4 else (78, 72, 66, 60, 54)
-    fp, fh, gap, hh = _fit_rich(d, words, W - 2 * M, t_sizes, lambda p: serif(p), lambda p: serif(p), 3, 0.02)
-    y = _draw_rich(d, words, M, M + 70 * S, W - 2 * M, fp, fh, t["ink"], t["ink"], gap) + 60 * S
-    avail = (H - M - 190 * S) - y
-    num_w = 96 * S
-    fnum = sans(56, "bold", L["font"])
-    tw = W - 2 * M - num_w
-    keep = list(items)
-
-    def heights(fi, its):
-        return [max(len(_wrap(d, [(w, False) for w in it.split()], lambda h: fi, tw)) * (_lh(d, fi) + 6 * S) - 6 * S,
-                    _lh(d, fi)) for it in its]
-    # The largest size that fits, never under 34 px (it shrank to 23 before 11 Dec 2026); past that the last point is
-    # left off the card (the post still has it), never fewer than three.
-    while True:
-        for px in (48, 44, 40, 37, 34):
-            fi = sans(px, "semi", L["font"])
-            hs = heights(fi, keep)
-            min_gap = int(fi.size * 1.0)
-            if sum(hs) + min_gap * len(keep) <= avail:
-                break
-        else:
-            if len(keep) > 3:
-                keep = keep[:-1]
-                continue
-        break
-    # the room left goes into the spacing between points first (the 25-27% empty band under the list), the rest above
-    extra = max(0, avail - sum(hs) - min_gap * len(keep))
-    row_gap = min_gap + min(extra // max(1, len(keep)), int(fi.size * 1.6))
-    y += max(0, int((avail - sum(hs) - row_gap * len(keep)) * 0.4)) + row_gap // 3   # the title gets air too
-    for i, (it, h) in enumerate(zip(keep, hs), 1):
-        fn_i = sans(fi.size / S * 1.15, "bold", L["font"])     # 1 not 01 (the serif's 0 read as an O), in the sans
-        d.text((M, y + _lh(d, fi) - _lh(d, fn_i)), str(i), font=fn_i, fill=t["accent"])
-        _plain(d, it, M + num_w, y, tw, fi, t["ink"], 6 * S)
-        y += h + row_gap // 2
-        if i < len(keep):
-            d.line([(M, y), (W - M, y)], fill=t["rule"], width=max(1, S // 2))
-        y += row_gap - row_gap // 2
-    _byline(img, d, t, L, name, title, H - M, avatar=avatar)
-    return img
+    heading = content.get("dg_title") or content.get("nb_title") or _headline(content)
+    return render(dict(L["light"], font=L["font"]), kind, heading, _items(content),
+                  name, title, avatar, _eyebrow_text(content),
+                  content.get("dg_line") if kind=="checklist" else "",
+                  structure=content.get("fw_structure", ""), avoid=visual_rotation.recent(company))
 
 
 def _stat_layout(content, company, L, author, avatar):
@@ -1328,6 +1287,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
     import author_photos
     cid = (company or {}).get("id", "")
     has_photo = photo is not None or (bool(cid) and author_photos.count(cid) > 0)
+    automatic = not layout and not content.get("forced")
     layout = layout if layout in LAYOUTS + ("explainer", "object") + COMPARE_V3 else choose_layout(
         content, has_photo, last_kind or (company or {}).get("last_picture_kind", ""),
         prefer=str((company or {}).get("card_prefer") or ""))
@@ -1344,6 +1304,21 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         content = {**content, "dg_title": content.get("fw_name") or content.get("dg_title") or "", "dg_items": fw}
     L = _looks(company)
     _, avatar = C._card_author((company or {}).get("name", ""), author)
+    # Auto may have converted an explainer to a note or list. Try a local
+    # illustration only when the chooser hasn't selected a photo or framework.
+    local_candidate = (automatic and layout in ("quote", "list") and not fw
+                       and (company or {}).get("card_prefer") != "words"
+                       and (content.get("post_shape") == "mechanism" or content.get("_local_explainer"))
+                       and content.get("ex_title") and content.get("ex_labels"))
+    if layout == "explainer" or local_candidate:
+        from teaching_cards import render as guide
+        name, title = _who(company, author)
+        args = (dict(L["light"], font=L["font"]), "explainer", content.get("ex_title") or _headline(content),
+                content.get("ex_labels"), name, title, avatar)
+        if automatic:
+            local = guide(*args, scene_only=True, avoid=visual_rotation.recent(company))
+            if local is not None:
+                return local, "list"
     if layout == "explainer":
         try:
             pic = C._explainer_image(content, company)
@@ -1352,6 +1327,9 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
             pic = None
         if pic is not None:
             return C._cover_crop(pic, C.IMG_POST_W, C.IMG_POST_H), "explainer"
+        fallback = guide(*args)
+        if fallback is not None:
+            return fallback, "list"
         layout = "photo" if has_photo and (last_kind or "").replace("editorial:", "") != "photo" else "quote"
     if layout == "object":
         pic = _object_layout(content, company, author)
@@ -1393,6 +1371,9 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         layout = "quote"
         drawn = _quote_layout(content, company, L, author, avatar)
     img = _done(drawn)
+    for field in ("guide_alt", "guide_layout"):
+        if field in drawn.info:
+            img.info[field] = drawn.info[field]
     if layout == "myth":
         img.info["myth_design"] = drawn.info.get("myth_design", "news")
     if EDITORIAL_JUDGE:

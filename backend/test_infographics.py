@@ -26,6 +26,18 @@ class Infographics(unittest.TestCase):
                 self.assertIn(data,alt)
                 self.assertIn("Sample only",alt)
 
+    def test_multiples_brand_endpoints(self):
+        from unittest.mock import patch
+        seen = []
+        draw = I.Graphic.text
+        def record(card, value, *args, **kwargs):
+            seen.append(value)
+            return draw(card, value, *args, **kwargs)
+        with patch.object(I.Graphic, "text", record):
+            I.render(EXAMPLES["multiples"], "multiples", "Sample", {"brand_kit":{"font":"Poppins"}})
+        self.assertIn("6 to 3", seen)
+        self.assertIn("3 to 8", seen)
+
     def test_reconcile(self):
         for key,old,new in (("waterfall","52","50"),("waterfall","+16","16"),
                             ("waterfall","-8","-80"),("sankey","42","41"),("sankey","42","42.0")):

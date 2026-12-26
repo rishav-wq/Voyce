@@ -2095,6 +2095,9 @@ async def generate_carousel_manual(request: GenerateRequest, x_token: str = Head
             context_text = f"[The author's instructions for this carousel: {brief}]\n\n{context_text}"
         content   = generate_carousel_from_text(context_text, company=profile)
         author    = li.author_for_profile(profile, user["id"]) or None   # cover and last slide carry their photo
+        if content.get("deck") == "lines":
+            import deck_studio
+            content["deck_style"] = deck_studio.selected(content, profile)
         pdf_bytes = render_carousel_pdf(content, profile or {"name": "Voyce"}, author=author)
         auth_module.increment_gens(user["id"])
         _remember_write(user["id"], (profile or {}).get("id"), "carousel", request,
@@ -2114,31 +2117,74 @@ class CarouselRedrawRequest(BaseModel):
     profile_id: str = ""
     content: dict
     theme: str
+    illustrate: bool = False
 
 
 @app.post("/render/carousel")
 def redraw_carousel(request: CarouselRedrawRequest, x_token: str = Header(None)):
     """The carousel just made, drawn again in another look (a brand kit's, or a colour set).
-    Drawing only, nothing is written, so it uses no generation."""
+    Only an explicit request for new cover art can use an AI picture."""
     user = _require_user(x_token)
     _rate_limit(f"redraw:{user['id']}", 20)
     import base64
     import json
     from carousel import render_carousel_pdf, _sanitize_carousel_result, _ED_THEMES, BRAND_LOOKS
-    if request.theme not in BRAND_LOOKS and request.theme not in _ED_THEMES:
+    typed = request.content.get("deck") == "lines"
+    from carousel import _OLD_CAROUSEL_THEMES
+    if (not (typed and not request.theme) and request.theme not in BRAND_LOOKS
+            and request.theme not in _ED_THEMES and request.theme not in _OLD_CAROUSEL_THEMES):
         raise HTTPException(status_code=400, detail="Unknown carousel look.")
-    if len(json.dumps(request.content)) > 30000:
+    import deck_art
+    if request.illustrate and not typed:
+        raise HTTPException(status_code=400, detail="Illustration requires a slide deck.")
+    art = request.content.get("cover_art", "")
+    if not isinstance(art,str) or len(art)>deck_art.MAX_ART:
+        raise HTTPException(status_code=400,detail="Invalid cover art.")
+    if len(json.dumps({k:v for k,v in request.content.items() if k!="cover_art"})) > 30000:
         raise HTTPException(status_code=400, detail="That carousel is too large to redraw.")
     profile = _resolve_profile(user["id"], request.profile_id)
     try:
         # The slides come back from the browser: cleaned the same way as when they were written
-        content = _sanitize_carousel_result({k: v for k, v in request.content.items() if k != "post_text"}, profile)
+        if typed:
+            import deck_studio
+            if request.profile_id and (profile or {}).get("id") != request.profile_id:
+                raise ValueError("Unavailable profile")
+            content = deck_studio.redraw_content(request.content, profile or {})
+            if request.illustrate:
+                import carousel
+                info = auth_module.get_gen_info(user["id"])
+                if info["ai_limit"] != -1 and info["ai_used"] >= info["ai_limit"]:
+                    raise HTTPException(status_code=402,detail=_ai_pictures_used_message(info))
+                _rate_limit(f"cover-art:{user['id']}", 5)
+                kit = carousel._brand_kit_theme(profile,request.theme or (profile or {}).get("carousel_theme",""))
+                if kit:
+                    palette = [kit[k] for k in ("bg","ink","accent")]
+                else:
+                    palette = list(deck_studio.PALETTES.get(content["deck_style"], ("ivory","navy","coral")))
+                    if carousel._brand_accent(profile):
+                        palette[2] = carousel._brand_accent(profile)
+                art = deck_art.create(content, profile or {}, palette)
+                if not art:
+                    raise HTTPException(status_code=502,detail="No usable illustration came back. Your existing cover is unchanged.")
+            if art:
+                deck_art.decode(art)
+                content["cover_art"] = art
+                content["hide_art"] = not request.illustrate and request.content.get("hide_art") is True
+        else:
+            content = _sanitize_carousel_result({k: v for k, v in request.content.items()
+                                                 if k not in ("post_text", "lines_slides", "deck_style")}, profile)
         author = li.author_for_profile(profile, user["id"]) or None
         pdf_bytes = render_carousel_pdf(content, profile or {"name": "Voyce"}, author=author, theme=request.theme)
+    except HTTPException:
+        raise
     except Exception:
         logging.exception("carousel redraw failed")
         raise HTTPException(status_code=400, detail="Couldn't redraw that carousel. Make it again.")
-    return {"pdf_base64": base64.b64encode(pdf_bytes).decode()}
+    result = {"pdf_base64": base64.b64encode(pdf_bytes).decode()}
+    if request.illustrate:
+        auth_module.increment_ai_pics(user["id"])
+        result["cover_art"] = art
+    return result
 
 
 @app.post("/generate/variations")
@@ -2399,7 +2445,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             auth_module.increment_gens(user["id"])
             _remember_write(user["id"], (profile or {}).get("id", ""), "image", request, text, fmt=chart_layout)
             return {"image_base64": base64.b64encode(png).decode(), "format": "diagram",
-                    "kind": chart_layout, "headline": title, "alt_text": alt,
+                    "kind": chart_layout, "headline": title, "alt_text": alt, "rendered_alt": alt,
                     "post_text": text, "notice": notice, "options": [], "theme": ""}
         if request.style.startswith(("pair_", "sheet_")):
             import io as image_io
@@ -2429,7 +2475,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt=style)
             return {"image_base64": base64.b64encode(buf.getvalue()).decode(),
                     "format": "cheat_sheet" if is_sheet else "compare",
-                    "kind": style, "headline": fields.get("title") or fields.get("a"), "alt_text": alt,
+                    "kind": style, "headline": fields.get("title") or fields.get("a"), "alt_text": alt, "rendered_alt": alt,
                     "post_text": text, "notice": "", "options": [], "theme": ""}
         if request.style in ("myth", "myth_news", "myth_art", "myth_conversation", "myth_markup"):
             import editorial
@@ -2460,6 +2506,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt="myth")
             return {"image_base64": base64.b64encode(buf.getvalue()).decode(), "format": "myth",
                     "kind": design, "headline": fields["mr_myth"], "alt_text": myth_cards.alt(fields),
+                    "rendered_alt": myth_cards.alt(fields),
                     "post_text": text, "notice": notice, "options": [], "theme": ""}
         # Write sends the edited post in content. A hook card must never rewrite it.
         prefer = (profile or {}).get("card_prefer")
@@ -2479,7 +2526,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 card = hook_card.make(text, owner, author, theme, style, selection)
                 if card:
                     cards.append({"image_base64": base64.b64encode(card["png"]).decode(),
-                                  "format": card["format"], "kind": style, "theme": theme, "alt_text": card["alt"]})
+                                  "format": card["format"], "kind": style, "theme": theme, "alt_text": card["alt"], "rendered_alt": card["alt"]})
             if cards:
                 auth_module.increment_gens(user["id"])
                 _remember_write(user["id"], owner.get("id", ""), "image", request, text, fmt="tweet_card")
@@ -2625,7 +2672,8 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
         if profile and profile.get("id") and opts and opts[0].get("format"):
             try:   # so Auto doesn't make the same kind of picture next time
                 db.companies.update_one({"id": profile["id"]}, {"$set": {"last_picture_format": opts[0]["format"],
-                                                                          "last_picture_kind": opts[0].get("kind", "")}})
+                                                                          "last_picture_kind": opts[0].get("kind", ""),
+                                                                          "last_picture_design": opts[0].get("design", "")}})
             except Exception:
                 logging.exception("could not store the last picture's format")
         auth_module.increment_gens(user["id"])   # one write-up, however many colour versions
@@ -2637,10 +2685,12 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             "post_text":    content.get("post_text", ""),
             "image_base64": base64.b64encode(png_bytes).decode(),
             "headline":     headline,
-            "alt_text":     content.get("alt_text", ""),
+            "alt_text":     opts[0].get("alt") or content.get("alt_text", ""),
+            "rendered_alt": opts[0].get("alt", "") if opts[0].get("design") else "",
             "format":       opts[0].get("format", ""),
             "theme":        opts[0].get("theme", ""),
-            "options":      ([{"image_base64": base64.b64encode(o["png"]).decode(), "theme": o.get("theme", "")}
+            "options":      ([{"image_base64": base64.b64encode(o["png"]).decode(), "theme": o.get("theme", ""),
+                               "rendered_alt": o.get("alt", "") if o.get("design") else ""}
                               for o in opts] if len(opts) > 1 else []),
         }
     except HTTPException:
@@ -5863,6 +5913,7 @@ async def post_linkedin_carousel(
 @app.post("/post/linkedin/image")
 async def post_linkedin_image(
     file: UploadFile = File(...),
+    alt_text: str = Form(""),
     text: str = Form(...),
     dry_run: bool = Form(False),
     profile_id: str = Form(""),
@@ -5877,7 +5928,7 @@ async def post_linkedin_image(
         print(f"\n[DRY RUN] Would post image to LinkedIn:\n{text}\n")
         return {"status": "dry_run", "preview": text}
     try:
-        result = li.upload_and_post_image(conn, image_bytes, text, mentions=_tags_for(user, profile_id))
+        result = li.upload_and_post_image(conn, image_bytes, text, alt_text=alt_text[:300], mentions=_tags_for(user, profile_id))
         partner_panel.log(user, "posted", "Image post: " + text[:120])
         return result
     except li.DeliveryUnknown as exc:

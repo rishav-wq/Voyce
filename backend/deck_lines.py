@@ -673,7 +673,11 @@ def _plain(s: dict) -> dict | None:
 
 def render(content: dict, t: dict, t_dark: dict, name: str, title: str, avatar, font_key: str = "") -> list:
     """The deck's slides as images (1080 x 1350): the cover and end line on the dark set, the rest on the light one."""
-    slides = [x for x in (_plain(s) for s in content.get("lines_slides") or []) if x]
+    slides = content.get("lines_slides") or []
+    keep_exhibits = content.get("deck_style") == "lines"
+    if not keep_exhibits:
+        slides = [x for x in (_plain(s) for s in slides) if x]
+    exhibit = figure = 0
     title = (title or "").split("|")[0].strip()   # the first part of a long headline-style designation
     light, dark = _theme(t), _theme(t_dark)
     total, out = len(slides), []
@@ -682,6 +686,14 @@ def render(content: dict, t: dict, t_dark: dict, name: str, title: str, avatar, 
             img = _cover(s, dark, font_key, name, title, avatar, total)
         elif s["kind"] == "end":
             img = _cover(s, dark, font_key, name, title, avatar, total, end=True)
+        elif keep_exhibits and s["kind"] in ("dots", "ledger", "figure", "framework"):
+            # Switching layouts must keep photos, dot groups, source lines and the fifth metric.
+            import deck_report as report
+            paper, reverse = report._palette(t, t_dark, True)
+            exhibit += s["kind"] in ("dots", "ledger")
+            figure += s["kind"] == "figure"
+            img = report._DRAW[s["kind"]](s, reverse if s["kind"]=="ledger" else paper,
+                                          i,total,exhibit=exhibit,fig=figure,name=name)
         else:
             img = _DRAW[s["kind"]](s, light, font_key, i, total)
         out.append(img.resize((C.SLIDE_W, C.SLIDE_H), Image.LANCZOS) if S != 1 else img)
