@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 from processor import process_input
-from generator import generate_content, author_rules, RULES_NOTE, past_post_gist
+from generator import generate_content, author_rules, RULES_NOTE, past_post_gist, SOURCE_RULES
 from company import save_company, get_company, list_companies, delete_company, toggle_company, update_company, save_linkedin_data, set_scheduled_type, valid_tz, DEFAULT_TZ
 from autonomous import run_for_company, get_post_log, update_post_engagement
 from linkedin_data import parse_linkedin_upload, parse_pasted_posts, parse_post_screenshots
@@ -1090,6 +1090,7 @@ class GenerateRequest(BaseModel):
     instruction: str = ""         # the author's brief for this post: tone, angle, who it's for, length (steer.py)
     comparison: dict | None = None
     chart_layout: str = "auto"
+    scene_design: str = "auto"
     chart_wide: bool = False
     chart_data: str = ""          # style "data_chart": the author's own numbers, pasted
     chart_image_b64: str = ""     # style "data_chart": or a screenshot of them (analytics, results)
@@ -2206,12 +2207,27 @@ def generate_variations(request: VariationsRequest, x_token: str = Header(None))
 The author wrote this LinkedIn post:
 \"\"\"{request.post[:1600]}\"\"\"
 
-Write 2 ALTERNATIVE versions of it. Keep the same core facts and the author's voice, but give each a DIFFERENT hook/opening and a different structure. Similar length. No new statistics, no hashtags unless the original used them. Never contradict any facts in the original.
+{SOURCE_RULES}
+Make each opening accurate on its own. Write 2 ALTERNATIVE versions of it. Keep the same core facts and the author's voice, but give each a DIFFERENT hook/opening and a different structure. Similar length. No new statistics, no hashtags unless the original used them. Never contradict any facts in the original.
 {steer.prompt_block(request.instruction)}
+Use two genuinely different structures. For one, follow the supplied event or observation to its consequence.
+For the other, start with the reader's decision and show the evidence that informs it. Avoid giving both the
+same list or closing question. Honour any explicit format, preserve unresolved outcomes and never invent a scene.
 Return ONLY JSON: {{"variants": ["full post 1", "full post 2"]}}"""
         data = generate_json(prompt, max_tokens=1600, temperature=0.85)
-        variants = [str(v).strip() for v in (data.get("variants") or []) if str(v).strip()][:3]
-        return {"variants": variants}
+        variants = []
+        seen = {" ".join(request.post.split()).casefold()}
+        candidates = data.get("variants")
+        for value in candidates if isinstance(candidates, list) else []:
+            if not isinstance(value, str):
+                continue
+            key = " ".join(value.split()).casefold()
+            if key and key not in seen:
+                seen.add(key)
+                variants.append(value.strip())
+                if len(variants) == 2:
+                    break
+        return {"variants": variants, "source_truncated": len(request.post) > 1600}
     except Exception as e:
         raise HTTPException(status_code=502, detail=_friendly_generation_error(e))
 
@@ -2438,7 +2454,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 raise HTTPException(status_code=400, detail="CHART_DATA:Paste the rows for this layout.")
             try:
                 png, title, alt = infographics.render(request.chart_data, chart_layout,
-                                                        request.chart_source, profile)
+                                                        request.chart_source, profile, request.scene_design)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
             text = request.post_text or (request.content if request.input_type == "text" else raw_text)

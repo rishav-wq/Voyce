@@ -132,7 +132,8 @@ def render(content, company):
         "key. Never instruct it to add words or a legend.")
     img = C._checked_image(prompt,check,ratio="3:2",size=C.AI_IMAGE_SIZE,
                            compose=lambda art: compose(page,art),judge_min=C.JUDGE_MIN["explainer"],
-                           point=content.get("post_text",""),marker_count=len(labels))
+                           point=content.get("post_text",""),marker_count=len(labels),
+                           brand=C._review_brand(company))
     if img is None:
         return None
     import explainer_callouts

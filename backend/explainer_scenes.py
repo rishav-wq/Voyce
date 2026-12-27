@@ -4,9 +4,13 @@ import re
 import designs
 import industry_scenes
 import business_scenes
+import narrative_scenes
 
 
 def subject(heading, items, symbols):
+    story = narrative_scenes.match(heading, items)
+    if story:
+        return story
     words = set(re.findall("[a-z]+", heading.lower()))
     if words & {"handoff", "handoffs", "referral", "referrals", "onboarding", "intake"}:
         if (2 <= len(items) <= 4 and len(set(symbols)) == len(items)
@@ -78,9 +82,11 @@ def receipt(p, heading, items):
         d.line((x,1093,x+14,1093),fill=p.hot,width=4)
 
 
-def draw(page, heading, items, symbols):
+def draw(page, heading, items, symbols, avoid=(), design="auto"):
     kind = subject(heading, items, symbols)
-    if kind == "handoff":
+    if kind in narrative_scenes.ROLES:
+        narrative_scenes.draw(page, kind, items, avoid, design)
+    elif kind == "handoff":
         handoff(page,items,symbols)
     elif kind == "receipt":
         receipt(page,heading,items)

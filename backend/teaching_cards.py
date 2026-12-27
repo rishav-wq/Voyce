@@ -72,7 +72,7 @@ class Guide(Page):
                     return
         self.text(heading,(80,128,920,258),108,focus=True)
 
-    def centered(self, value, cx, cy, width, height, maximum, minimum, color, role="bold"):
+    def centered(self, value, cx, cy, width, height, maximum, minimum, color, role="bold", *, top=False):
         """Reject cramped maps so the full-width layout can take over."""
         for px in range(maximum, minimum-1, -2):
             face = self.typeface(px, role)
@@ -85,6 +85,8 @@ class Guide(Page):
                 continue
             for i, (line, b) in enumerate(zip(lines, boxes)):
                 y = cy + (i-(len(lines)-1)/2)*advance
+                if top:
+                    y = cy - height/2 + (i+.5)*advance
                 L._text_fb(self.d, (round(cx-(b[0]+b[2])/2), round(y-(b[1]+b[3])/2)), line, face, color)
             return
         raise OverflowError
@@ -170,7 +172,7 @@ class Guide(Page):
             self.text(value,(208+inset,y+pad,792-2*inset,step-2*pad),60 if len(items)<5 else 50,"bold")
 
 
-def render(theme, kind, heading, items, name, title, avatar, tag="", note="", structure="", scene_only=False, avoid=()):
+def render(theme, kind, heading, items, name, title, avatar, tag="", note="", structure="", scene_only=False, avoid=(), scene_design="auto"):
     if not isinstance(heading, str) or not heading.strip() or not isinstance(items, list) or not 2 <= len(items) <= 7:
         return None
     if not all(isinstance(s, str) and s.strip() for s in items):
@@ -185,7 +187,9 @@ def render(theme, kind, heading, items, name, title, avatar, tag="", note="", st
         s if s.endswith((".", "!", "?")) else s + "." for s in [heading, *items, note] if s)
     if kind=="explainer" and not tag and not note:
         import business_scenes
-        label = business_scenes.eyebrow(heading,items) or label
+        import narrative_scenes
+        label = (narrative_scenes.NAMES.get(narrative_scenes.match(heading, items))
+                 or business_scenes.eyebrow(heading,items) or label)
     bottom = 1060 if note else 1174
     try:
         page.d.rectangle((80,72,146,85), page.hot)
@@ -216,7 +220,7 @@ def render(theme, kind, heading, items, name, title, avatar, tag="", note="", st
                 return None
             if scene and scene not in avoid:
                 try:
-                    explainer_scenes.draw(page, heading, items, symbols)
+                    explainer_scenes.draw(page, heading, items, symbols, avoid, scene_design)
                     return page.im
                 except OverflowError:
                     page.d.rectangle((80,400,1000,bottom), page.bg)

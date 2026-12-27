@@ -24,7 +24,33 @@ def clean(value):
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
+_QUOTED = r'["“]([^"“”\n]{3,100})["”]'
+_REWORD = re.compile(
+    rf'^(?:(?:In (?:my|our|the) [\w -]{{1,48}}, )?(?:I|we) (?:replaced|changed) {_QUOTED} (?:with|to)|{_QUOTED} became) {_QUOTED}[.!]?$',
+    re.I,
+)
+
+
+def quoted_revision(text):
+    """Recognise one explicit, self-contained wording change. Keep both lines verbatim."""
+    found = []
+    for i, line in enumerate(s.strip() for s in text.splitlines() if s.strip()):
+        match = _REWORD.fullmatch(line)
+        if not match:
+            continue
+        a, b = clean(match[1] or match[2]), clean(match[3])
+        if a.casefold() == b.casefold() or not all(2 <= len(s.split()) <= 12 for s in (a, b)):
+            continue
+        title = "A different way to ask" if a.endswith("?") and b.endswith("?") else "A change in wording"
+        found.append((i, dict(title=title, left="Draft", right="Revision", a=a, b=b)))
+    return found[0] if len(found) == 1 else None
+
+
 def from_post(text, style):
+    if style == "pair_edit":
+        revision = quoted_revision(text)
+        if revision:
+            return revision[1]
     instructions = {
         "pair_editorial": "Two contrasting statements or questions. Use a and b for the statements and left and right for the purposes.",
         "pair_bridge": "Only a missing connection versus an explicit next step or handoff. The illustration shows a broken and a complete bridge. Return {} if irrelevant.",
@@ -111,7 +137,7 @@ class Card:
                 else:
                     lines.append(word)
             # Balance the headline without shrinking it to protect the last word.
-            if face == "display" and len(lines) == 2:
+            if len(lines) == 2 and (face == "display" or len(lines[-1].split()) == 1):
                 words = s.split()
                 def balance(index):
                     lengths = [font.getlength(" ".join(part)) for part in (words[:index], words[index:])]
@@ -144,20 +170,6 @@ class Card:
                     self.rule(665)
                     self.d.rectangle((460,607,620,717),fill=self.bg)
                     self.text("or",460,607,160,110,60,40,"display",self.accent,"center")
-            elif kind == "pair_edit":
-                y = 364+433*i
-                self.d.rounded_rectangle((75,y+9,1011,y+316),14,C._mix(self.bg,INK,.12))
-                self.d.rounded_rectangle((72,y,1008,y+306),14,WHITE,outline=(215,222,222),width=2)
-                self.text(("DRAFT","REVISION")[i],110,y+20,815,54,30,26,color=self.accent)
-                self.d.line((110,y+85,969,y+85),fill="#d3ded9",width=2)
-                pen = "#146346" if i else "#aa3822"
-                if i:
-                    self.d.line([(881,y+45),(900,y+62),(940,y+26)],fill=pen,width=7)
-                else:
-                    self.d.line([(883,y+34),(925,y+62)],fill=pen,width=6)
-                    self.d.line([(888,y+61),(937,y+28)],fill=pen,width=6)
-                self.text(value,110,y+103,850,172,49,37,"regular",INK)
-                self.text(label,85,y+318,920,83,46,32,"hand",self.accent if i else "#a23525","right")
             else:
                 x = 72+i*496
                 with Image.open(Path(__file__).with_name(f"bridge-{i}.png")) as asset:
@@ -165,64 +177,127 @@ class Card:
                 self.text(label,x,852,440,91,48,32)
                 self.text(value,x,970,440,228,42,34,"regular")
 
+    def revision(self, a, b, labels):
+        # A quiet original followed by the focal revision. No verdict icons:
+        # a wording change does not imply that the original was incorrect.
+        self.rule(370)
+        self.text("DRAFT",72,399,228,58,32,26,color=self.accent)
+        annotated = labels[0].casefold() != "draft"
+        self.text(a,72,478,936,190 if annotated else 242,62 if annotated else 80,36,"regular")
+        if annotated:
+            self.text(labels[0],72,676,936,78,44,30,"hand",self.accent,"right")
+        panel = self.accent
+        ink = WHITE if E._ratio(WHITE,panel) >= 4.5 else (0, 0, 0)
+        self.d.rounded_rectangle((60,782,1020,1204),24,fill=panel)
+        self.text("REVISION",110,818,286,64,34,26,color=ink)
+        self.d.line((110,901,970,901),C._mix(panel,ink,.38),width=2)
+        self.text(b,110,918,860,189 if labels[1].casefold() != "revision" else 249,
+                  68,36,"bold",ink)
+        if labels[1].casefold() != "revision":
+            self.text(labels[1],110,1110,860,74,42,30,"hand",ink,"right")
+
     def matrix(self, rows, labels):
         if not isinstance(rows,list) or len(rows)!=3 or any(not isinstance(r,list) or len(r)!=3 for r in rows):
             raise CopyError("The post needs three shared criteria for both options.")
+        # Keep both answers on the same baseline, under a single shared criterion.
+        divider = C._mix(self.bg,self.ink,.26)
+        tint = C._mix(self.bg,self.accent,.14)
+        self.d.rounded_rectangle((60,382,1020,526),18,fill=tint)
+        foreground = E._legible(self.ink,tint,WHITE)
         for i,label in enumerate(labels):
-            x = 72+i*486
-            fill = (GOLD,C._mix(self.accent,WHITE,.58))[i]
-            self.d.rounded_rectangle((x,382,x+450,1216),23,fill)
-            for edge in [x,x+450]:
-                self.d.ellipse((edge-20,528,edge+20,568),fill=self.bg)
-            for j in range(x+32,x+412,20):
-                self.d.line((j,548,j+10,548),fill=INK,width=2)
-            # Identify the options without relying on colour.
-            self.d.ellipse((x+26,435,x+96,505),fill=INK)
-            self.text("AB"[i],x+26,435,70,70,35,29,color=fill,align="center")
-            self.text(label,x+112,400,312,133,46,33,color=INK)
-            for j,row in enumerate(rows):
-                y = 576+j*206
-                self.text(clean(row[0]).upper(),x+30,y,390,58,28,24,color=INK)
-                self.text(row[1+i],x+30,y+65,390,119,41,32,"regular",INK)
-                if j<2:
-                    self.d.line((x+30,y+195,x+420,y+195),fill=C._mix(INK,fill,.68),width=2)
+            x = 84+i*482
+            self.d.ellipse((x,424,x+60,484),foreground)
+            self.text("AB"[i],x,424,60,60,32,25,color=tint,align="center")
+            self.text(label,x+80,392,345,124,49,31,color=foreground)
+        for j,row in enumerate(rows):
+            y = 554+j*226
+            if j:
+                self.d.line((72,y-10,1008,y-10),divider,width=2)
+            self.text(clean(row[0]).upper(),72,y,936,58,32,26,color=self.accent)
+            self.d.line((540,y+73,540,y+180),divider,width=2)
+            for i, value in enumerate(row[1:]):
+                self.text(value,72+i*500,y+59,436,136,51,32,"regular")
+
+    @staticmethod
+    def _change(a, b):
+        return f"{b-a:+}" if a != b else "0"
+
+    def _slopes(self, rows, labels):
+        # One shared value scale. Never shift individual endpoints to avoid collisions.
+        low = min(min(a, b) for _, a, b in rows)
+        high = max(max(a, b) for _, a, b in rows)
+        if low == high:
+            raise CopyError("All values are equal. Choose paired bars.")
+
+        def pos(v):
+            return 1158 - round((v-low)*652/(high-low))
+
+        for col in (1, 2):
+            ys = sorted(pos(r[col]) for r in rows)
+            if min(b-a for a,b in zip(ys,ys[1:])) < 70:
+                raise CopyError("The values overlap at this scale. Choose paired bars.")
+        left, right = 464, 718
+        muted = E._legible(C._mix(self.ink, self.bg, .36), self.bg, self.ink)
+        for label, x in zip(labels, (left, right)):
+            self.text(label, x-120, 344, 240, 72, 37, 26, color=muted, align="center")
+            self.d.line((x,438,x,1200), C._mix(self.bg,self.ink,.2), width=2)
+        self.text("CHANGE", 846,344,162,72,29,25,color=muted,align="right")
+        self.rule(428)
+        # Deliberately separate crossing paths with a paper-coloured halo.
+        colors = (self.accent, self.ink, E._legible((25,116,123), self.bg, self.ink))
+        for i, (label, a, b) in enumerate(rows):
+            y, z = pos(a), pos(b)
+            color = colors[i]
+            segment = (left,y,right,z)
+            self.d.line(segment, self.bg, width=19)
+            self.d.line(segment, color, width=8)
+            for x, h in ((left,y),(right,z)):
+                self.d.ellipse((x-16,h-16,x+16,h+16),color)
+                self.d.ellipse((x-6,h-6,x+6,h+6),self.bg)
+
+        for i, (label, a, b) in enumerate(rows):
+            y, z = pos(a), pos(b)
+            color = colors[i]
+            other = min(abs(y-pos(r[1])) for j,r in enumerate(rows) if i != j)
+            height = min(116, other-8)
+            self.text(label,72,y-height//2,252,height,40,27)
+            self.text(str(a),325,y-33,101,66,43,24,color=color,align="right")
+            self.text(str(b),756,z-33,108,66,43,24,color=color)
+            self.text(self._change(a,b),881,z-33,127,66,38,23,color=color,align="right")
 
     def data(self, rows, labels, slope):
-        peak = max(max(a,b) for _,a,b in rows) or Decimal(1)
         if slope:
-            self.text("CHANGE",809,354,199,65,29,23,align="right")
-            def pos(v):
-                return 1170-int(v*690/peak)
-            for col in (1,2):
-                ys = sorted(pos(r[col]) for r in rows)
-                if min(b-a for a,b in zip(ys,ys[1:])) < (110 if col==1 else 72):
-                    raise CopyError("The values overlap at this scale. Choose paired bars.")
-                self.text(labels[col-1], 300*col-10,354,300,65,34,26,align="center")
+            self._slopes(rows, labels)
+            return
+        peak = max(max(a,b) for _,a,b in rows) or Decimal(1)
+        # Order and marker shape also identify the series in monochrome.
+        first = E._legible(C._mix(self.bg,self.ink,.55),self.bg,self.ink,3)
+        colors = (first, self.accent)
+        for j, label in enumerate(labels):
+            x = 72 + j*370
+            if j:
+                self.d.ellipse((x,371,x+28,399), colors[j])
+            else:
+                self.d.rectangle((x,371,x+28,399), colors[j])
+            self.text(label,x+46,350,306,70,37,27)
+        self.text("CHANGE",802,350,206,70,29,25,align="right")
         for i,(label,a,b) in enumerate(rows):
-            color = self.accent if i==0 else self.ink
-            if slope:
-                y,z = pos(a),pos(b)
-                self.text(label,72,y-53,302,106,38,29)
-                self.d.line((440,y,740,z),fill=color,width=8)
-                for x,v,h in [(440,a,y),(740,b,z)]:
-                    self.d.rounded_rectangle((x-58,h-33,x+58,h+33),26,color)
-                    self.text(str(v),x-52,h-29,104,58,34,26,color=self.bg,align="center")
-            else:
-                y = 365+i*284
-                self.text(label,72,y,704,90,43,34)
-                for j,v in enumerate((a,b)):
-                    h = y+105+j*78
-                    self.text(labels[j],72,h,225,64,34,26)
-                    length = int(560*v/peak)
-                    if length:
-                        self.d.rectangle((310,h+13,309+length,h+51),fill=color if j else C._mix(self.bg,color,.46))
-                    self.text(str(v),880,h,128,64,35,25,align="right")
-            delta = b-a
-            if slope:
-                self.text(f"{delta:+}",810,z-44,198,88,40,28,color=color,align="right")
-            else:
-                self.d.rounded_rectangle((802,y+6,1008,y+84),14,fill=color)
-                self.text(f"{delta:+}",810,y,190,90,39,25,color=self.bg,align="center")
+            y = 434 + i*264
+            self.rule(y)
+            self.text(label,72,y+9,714,84,46,32)
+            self.text(self._change(a,b),798,y+9,210,84,44,25,color=self.accent,align="right")
+            for j,v in enumerate((a,b)):
+                center = y+125+j*74
+                color = colors[j]
+                if j:
+                    self.d.ellipse((72,center-11,94,center+11),color)
+                else:
+                    self.d.rectangle((72,center-11,94,center+11),color)
+                length = round(704*v/peak)
+                self.d.rectangle((122,center-19,825,center+19),fill=C._mix(self.bg,self.ink,.08))
+                if length:
+                    self.d.rectangle((122,center-19,121+length,center+19),fill=color)
+                self.text(str(v),836,center-34,172,68,41,25,align="right")
 
     def photos(self, images, labels):
         if not isinstance(images,list) or len(images)!=2:
@@ -264,10 +339,31 @@ def render(style, fields, company, author=None):
         a,b = [clean(fields.get(k)) for k in ("a","b")]
         if not a or not b or a.casefold()==b.casefold():
             raise CopyError("Give two distinct examples to compare.")
-        card.pairs(style,a,b,labels)
+        if style == "pair_edit":
+            card.revision(a, b, labels)
+        else:
+            card.pairs(style,a,b,labels)
     card.rule(1244)
     caption = {"pair_edit":"Draft and revision","pair_editorial":"Two perspectives",
                "pair_matrix":"Decision guide","pair_bridge":"Illustrated comparison",
                "pair_photo":"Before and after"}.get(style,"Change from first to second")
+    if style == "pair_slope":
+        values = [v for _, a, b in rows for v in (a, b)]
+        caption = f"Scale {min(values)} to {max(values)}"
+    elif style == "pair_data":
+        caption = "All bars start at zero"
     card.text(clean(fields.get("source")) or caption,72,1260,936,65,30,25)
+    if style == "pair_edit":
+        parts = [name, clean(fields["title"])]
+        for label, value, note in zip(("Draft", "Revision"), (a,b), labels):
+            parts.append(f"{label}: {value}")
+            if note.casefold() != label.casefold():
+                parts.append(note)
+        if clean(fields.get("source")):
+            parts.append(clean(fields["source"]))
+        return card.image, " ".join(s if s.endswith((".", "!", "?")) else s + "." for s in parts)
+    if style == "pair_matrix":
+        card.alt = [name, clean(fields["title"])] + [
+            f"{clean(k)}: {labels[0]} {clean(a)}, {labels[1]} {clean(b)}" for k,a,b in fields["rows"]
+        ] + [card.alt[-1]]
     return card.image, ". ".join(card.alt)

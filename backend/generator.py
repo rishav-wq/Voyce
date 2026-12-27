@@ -56,16 +56,66 @@ def author_rules(company: dict | None) -> str:
     return (rules.rstrip() + "\n\n" + block) if (rules.strip() and block) else (rules or block)
 
 
+def _example_text(post) -> str:
+    text = post.get("text") if isinstance(post, dict) else post
+    return text.strip() if isinstance(text, str) else ""
+
+
+def voice_examples(company: dict | None) -> list[str]:
+    """Only post text belongs in a writing sample. Ignore imported metadata."""
+    posts = (company or {}).get("linkedin_top_posts") or []
+    if not isinstance(posts, (list, tuple)):
+        return []
+    return [text for post in posts if (text := _example_text(post))]
+
+
+def voice_guidance(company: dict | None) -> str:
+    """Give writer and editor the same style cues without passing more examples."""
+    if not company:
+        return ""
+    cues = []
+    if company.get("profile_type") == "company":
+        cues.append("Use the organisation's voice. Lead with a concrete distinction the audience needs "
+                    "to make. Keep recommendations separate from actual company policy.")
+    elif company.get("profile_type") == "personal":
+        cues.append("Lead with what actually happened or a detail the author supplied, in their own register. "
+                    "Preserve who acted. A team action is not automatically an individual one.")
+    if company.get("tone_shift") and company.get("tone"):
+        cues.append("Honour the requested tone change over the examples' register.")
+    # Count each distinct sample once. A long article should not outweigh several posts.
+    samples = list(dict.fromkeys(voice_examples(company)[:6]))
+    lines = [_lines(text) for text in samples]
+    lines = [post for post in lines if post and len(" ".join(post).split()) >= 10]
+    if len(lines) >= 3:
+        def recurring(predicate):
+            return 3 * sum(bool(predicate(post)) for post in lines) >= 2 * len(lines)
+
+        if recurring(lambda p: len(p[0].split()) <= 8):
+            cues.append("Prefer a brief opening in the author's natural phrasing.")
+        elif _author_opens_long(company):
+            cues.append("Keep a clear longer opening when it fits. The usual first-line cap is optional.")
+        if recurring(lambda p: sum(bool(re.match(r"^(?:[-•→]|\d+[.)])\s+", s)) for s in p) >= 2):
+            cues.append("For practical steps, favour a compact list in the author's usual format.")
+        if recurring(lambda p: p[-1].endswith("?")):
+            cues.append("A concrete question addressed to the reader is a natural ending when relevant.")
+        if recurring(lambda p: sum(len(s.split()) for s in p) <= 9 * len(p)):
+            cues.append("Keep the author's short, conversational lines. Avoid forced transitions.")
+    if not cues:
+        return ""
+    return ("VOICE CUES (explicit writing instructions take priority, never add facts to match a style):\n"
+            + "\n".join(cues))
+
+
 def past_post_gist(post, part: int = 350) -> str:
     """A past post's opening and its ending, for the "don't repeat these" lists: its hook and where it
     lands. The first 300 characters alone missed the argument, so an idea restated an old post as new
     (Raj's 37signals post came back as "cloud vs no cloud is the wrong debate", 8 Nov 2026)."""
-    text = " ".join(str(post or "").split())
+    text = " ".join(_example_text(post).split())
     return text if len(text) <= 2 * part + 20 else f"{text[:part]} … {text[-part:]}"
 
 
 def uses_hashtags(company: dict | None) -> bool:
-    return any(re.search(r"(^|\s)#[A-Za-z]\w", str(p)) for p in (company or {}).get("linkedin_top_posts") or [])
+    return any(re.search(r"(^|\s)#[A-Za-z]\w", p) for p in voice_examples(company))
 
 
 def _lines(post) -> list[str]:
@@ -76,7 +126,7 @@ def signature_lines(company: dict | None) -> list[str]:
     """Each example post's first line and last two lines: where an author's memorable phrases sit (their hook,
     their closing line). The writer echoed them even when told not to ("the business you've become")."""
     out = []
-    for post in ((company or {}).get("linkedin_top_posts") or [])[:5]:
+    for post in voice_examples(company)[:5]:
         ls = _lines(post)
         for ln in dict.fromkeys(ls[:1] + ls[-2:]):
             out.append(ln[:200])
@@ -90,7 +140,18 @@ SOURCE_RULES = """Check each claim against the supplied evidence before returnin
 Keep the original labels, period, scope and uncertainty. Separate counts do not establish a funnel:
 unless the source explicitly links the same items across stages, do not subtract counts, assume
 a subset, claim a loss or describe what happened between stages. Verify any ranking and check ties.
-A snapshot cannot establish that something never happened. A forecast is not a result."""
+A snapshot cannot establish that something never happened. A forecast is not a result.
+Separate facts from advice. Preserve who did what. Do not infer a missing event from a missing
+field, or a lack of urgency from a missing deadline. Do not fill in other fields, participants or
+alternatives just because they are typical. Mark any proposed example clearly as hypothetical.
+Test each claim of impossibility against the source. Narrow it to the one thing the reader cannot
+know. Other comparisons and actions may still be possible. Check the hook against the body. Say exactly what the numbers cannot establish (for example,
+unique customers), never that arithmetic itself is impossible. Keep suggested measurements
+distinct from the team's stated protocol. First-person thoughts, reactions, reasons, conversations
+and before/after observations need direct support too. Never invent one to make a story vivid.
+Do not promise follow-up, publication, or a change of policy unless explicitly supplied.
+A named metric need not be the first or only metric. Do not assert exclusivity, or narrate how carefully
+you are avoiding claims. Explain what the reader can check instead."""
 
 # The evidence lines of the 14 Dec short-note editor, added on top of the full editor checklist (HUMANIZE_PROMPT)
 # instead of replacing it: the replacement dropped the anti-AI checklist, the one-ending and first-line rules, and
@@ -158,6 +219,9 @@ def count_claim_issue(post, source, instruction: str = ""):
     year = re.search(r"\b(?:19|20)\d{2}\b", source)
     if year and year.group() not in post and re.search(r"\b(?:this|last|next) year\b", post, re.I):
         return "Keep the year as printed in the supplied record. Do not replace it with a relative date."
+    if re.search(r"\b(?:would|will) (?:fix|solve) (?:this|it|the problem) for good\b", post, re.I):
+        return ("Remove the guarantee. Frame the proposed fix as advice and explain what still needs "
+                "checking before records can be matched.")
     for sentence in re.split(r"(?<=[.!?])\s+|\n", post):
         if sentence.endswith("?") or re.search(
                 r"\b(?:no|not|never|might|could|if|whether|cannot|can't|doesn't|don't|before assuming|"
@@ -174,6 +238,76 @@ def short_material(material: str) -> bool:
     return 0 < len((material or "").split()) <= 45
 
 
+def missing_detail_issue(post: str, source: str, instruction: str = "") -> str:
+    """Advisory for sparse notes about an omission. Never block on a lexical match."""
+    source = _plain(source)
+    if not short_material(source) or not re.search(
+            r"\b(?:omitted|missing|left out|without|not included|didn't include|was absent)\b", source, re.I):
+        return ""
+    supplied = set(_words(source + " " + _plain(instruction)))
+    missing = re.findall(
+        r"\b(?:omitted|missing|left out|without)\s+(?:the\s+)?([a-z-]+(?:[ \t]+[a-z-]+){0,3})",
+        source, re.I)
+    concerns = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", _plain(post)):
+        if sentence.endswith("?") or re.search(
+                r"\b(?:if|imagine|suppose|say|example|hypothetical|could|should|might|would|may|suggest)\b",
+                sentence, re.I):
+            continue
+        # Check assertions of presence or an actual disposition, not advice on how to fill a gap.
+        match = re.search(
+            r"\b(?:the|its|our)\s+([a-z-]+(?:\s+[a-z-]+){0,3}?)\s+"
+            r"(?:is|was|were|are)\s+(?:already\s+|right\s+)?(?:there|included|present|listed|provided|shown|on (?:the )?(?:page|record|form))\b"
+            r"|\b(?:stays?|remains?|sits?|went|goes)\s+(?:in|into|on)\s+(?:the|our)\s+"
+            r"(file|queue|calendar|inbox|register|tracker|spreadsheet|system)\b", sentence, re.I)
+        if match:
+            field = set(_words(match.group(1) or match.group(2)))
+            if not field.issubset(supplied) or any(field.issubset(_words(item)) for item in missing):
+                concerns.append(match.group(0))
+        channel = re.search(r"\b(?:in|on) (?:our|my) (?:inbox|calendar|spreadsheet|tracker)\b", sentence, re.I)
+        if channel and channel.group().lower().split()[-1] not in supplied:
+            concerns.append(channel.group())
+    if not concerns:
+        return ""
+    return ("Check these details against the supplied facts: " + ", ".join(dict.fromkeys(concerns))[:220]
+            + ". If absent, delete each whole claim AND any later sentence that depends on it. "
+            "Do not disguise it with a synonym or pronoun. For any advice that depends on "
+            "information not supplied, explicitly introduce the condition with 'if'.")
+
+
+def narrative_focus(material: str, company: dict | None, instruction: str = "", post_type: str = "") -> str:
+    """A source-backed incident can carry the post. Leave deliberate formats alone."""
+    text = _plain(material).strip()
+    if not company or not short_material(text) or company.get("_thanks"):
+        return ""
+    if post_type and post_type not in ("lesson_learned", "personal_story", "behind_the_scenes", "story", "case_study"):
+        return ""
+    if _RECORD_ROW.search(text) or re.search(r"(?m)^\s*(?:[-*•]|\d+[.)])\s", text):
+        return ""
+    brief = _plain(instruction) + "\n" + _plain(company.get("knowledge")) + "\n" + text
+    if re.search(r"\b(?:checklist|list|numbered|bullets?|steps|how[- ]to|format|template|"
+                 r"end with|finish with|close with|closing question|each item)\b|✔|☑", brief, re.I):
+        return ""
+    if not re.search(r"\b(?:I|we)\s+(?:asked|received|changed|signed|reviewed|shipped|started|stopped|called|replaced|"
+                     r"missed|opened|closed|sent|left|took|got|met|lost|saw|wrote|made|found|"
+                     r"gave|ran|told|bought|spoke|built|had)\b", text, re.I):
+        return ""
+    if company.get("profile_type") == "personal":
+        return ("Structure for this incident, subject to the author's instructions: tell one short story in "
+                "connected paragraphs. Start inside the documented event. Let the next real action or missing "
+                "detail change what the reader understands. Stay with that moment and one practical implication. "
+                "No numbered advice, list or second example. An unresolved ending can stay unresolved. "
+                "Leave out imagined reasons or motives. Only ask a question if it follows naturally "
+                "from this moment.")
+    if company.get("profile_type") == "company":
+        return ("Structure for this case, subject to the author's instructions: use a decision brief. "
+                "State the decision the facts support and what must remain open. Show one concrete way a "
+                "reader could record or act on that distinction. Keep advice separate from company actions. "
+                "End on the deciding condition in a statement. No closing question or generic "
+                "checklist. Use conditional language for advice and skip meta-commentary about company policy.")
+    return ""
+
+
 def writing_focus(material: str, post_type: str = "") -> str:
     """Guidance from the author's OWN material only (the day's note, or what they typed on Write), never from news or
     a pasted article: "verify the comparison" and "keep the unknown explicit" landed last in nearly every news post
@@ -186,11 +320,16 @@ def writing_focus(material: str, post_type: str = "") -> str:
     if short_material(source):
         focus.append("Short note. Build the post from its own detail and the reader's situation; never pad it with an "
                      "invented scene, quote, number or outcome. Open on the decision or consequence in fresh words, "
-                     "not the note pasted as the hook.")
+                     "not the note pasted as the hook. Keep scene details literal, including the timing of any response. "
+                     "Spend the space on one useful application, such as a worked example the reader could try. "
+                     "Do not retell the story at the end or explain obvious terms.")
         if len(_RECORD_ROW.findall(source)) >= 2:
             focus.append("Preserve the named record, explicit year, labels and values in digits together. Unless the "
-                         "author selects a subset, include every supplied row once. Do not change the units or infer "
-                         "a sequence.")
+                         "author selects a subset, include every supplied row once. If showing a list, leave its "
+                         "figures out of the hook and surrounding prose. Do not change the units or infer "
+                         "a sequence. Keep any proposed remedy conditional. Do not invent a current "
+                         "reporting practice or claim a matching field guarantees a reliable join. "
+                         "Use one explanation of the limitation, then show how a reader could check it.")
     if post_type in ("method", "how_to_playbook", "how_to"):
         focus.append("Keep the supplied order. Give each step one line with the observation to look for. Distinguish "
                      "a measurement from a diagnosis. Keep the author's technical terms without adding a glossary.")
@@ -226,8 +365,12 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
     import steer
     rules = author_rules(company)
     out = [SOURCE_RULES, EVIDENCE_EDIT] if (source or "").strip() else []
+    cues = voice_guidance(company)
+    if cues:
+        out.append(cues)
     if focus is None:
-        focus = writing_focus(source) if short_material(source) else ""
+        focus = "\n".join(filter(None, (writing_focus(source) if short_material(source) else "",
+                                         narrative_focus(source, company, instruction))))
     if focus:
         out.append(focus)
     if rules:
@@ -245,10 +388,12 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
                    + "\n".join(f"- {s}" for s in sig))
     if (source or "").strip():
         out.append("BEGIN ORIGINAL MATERIAL\n" + source.strip()[:8000] + "\nEND ORIGINAL MATERIAL" +
-                   "\n\nA statistic, amount or date about the world (a study, survey, market figure or news event) "
-                   "that is in neither this nor the author's rules stays only if the post says where it comes from "
-                   "(the organisation or publication, and the year) and it is widely documented. Otherwise cut it "
-                   "or make the sentence general. Preserve documented first-party details. Remove invented "
+                   "\n\nCut external figures, studies and dates absent from the supplied material and facts. "
+                   "An attribution in the draft alone is not evidence. Preserve documented first-party details. "
+                   "Before editing, silently map each factual clause of the draft to words in the original. "
+                   "Delete unmatched details even if normal for the industry. A missing field tells you nothing "
+                   "about the other fields. Check the final hook again for any wider conclusion. "
+                   "Remove invented "
                    "memories, policies, dates and outcomes, including any introduced by the opening line.")
     return ("\n\n".join(out) + "\n\n") if out else ""
 
@@ -269,7 +414,7 @@ def _words(text: str) -> list[str]:
 def lifted_phrases(post: str, company: dict | None, n: int = 5) -> list[str]:
     """Runs of n or more words the post shares word for word with the author's example posts, skipping runs
     made of common words. The examples teach a voice; a copied run is their old post, not a new one."""
-    examples = (company or {}).get("linkedin_top_posts") or []
+    examples = voice_examples(company)
     words = _words(post)
     if not examples or len(words) < n:
         return []
@@ -331,6 +476,8 @@ def fit_length(post: str, company: dict | None) -> str:
         out = generate(f"Limit: {cap} words. The post has {n}.\n\nPost:\n\n{post}", system=_TRIM_PROMPT,
                        max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
         out = (out or "").strip()
+        if out and not _claims_preserved(post, out):
+            out = ""
         if out and cap * 0.6 <= post_words(out) <= cap * 1.04:
             return out
         # A trim that cut two words used to count as done (28 Nov 2026 audit: 242-251 against a 220 cap).
@@ -340,7 +487,9 @@ def fit_length(post: str, company: dict | None) -> str:
         out2 = generate(f"Limit: {cap} words. The post has {m}: cut at least {m - cap} words." + chr(10) * 2 + "Post:" + chr(10) * 2 + base,
                         system=_TRIM_PROMPT, max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
         out2 = (out2 or "").strip()
-        return out2 if out2 and cap * 0.6 <= post_words(out2) < m else base
+        if out2 and cap * 0.6 <= post_words(out2) < m and _claims_preserved(base, out2):
+            return out2
+        return base
     except Exception:
         return post
 
@@ -351,11 +500,10 @@ def fit_length(post: str, company: dict | None) -> str:
 # runs past FIRST_LINE_MAX; whatever no longer fits moves to line 2, so no fact is lost. An author whose own posts open
 # long keeps their habit: voice outranks the rule.
 FIRST_LINE_MAX = 75
-_HOOK_PROMPT = """You tighten the first line of a LinkedIn post. Only the text before the first line break shows before
-"...see more", so it must be short. Rewrite ONLY the opening: line 1 becomes one short sentence under 60 characters
+_HOOK_PROMPT = """You tighten the first line of a LinkedIn post. Aim for a short, self-contained first sentence. Rewrite ONLY the opening: line 1 becomes one short sentence under 60 characters
 (never over 75) in the author's own words and voice, first person if the original was. Whatever detail no longer fits
 goes into line 2 as its own sentence, so nothing is lost. Keep every fact exactly as given: never add a fact, number,
-name or claim, and never turn it into a question. No em dashes. Leave everything after the opening exactly as it is.
+name or claim. Preserve negations, units, limits and uncertainty. Never turn it into a question. No em dashes. Leave everything after the opening exactly as it is.
 Return ONLY the whole post."""
 
 
@@ -364,8 +512,7 @@ def _first_line(post: str) -> str:
 
 
 def _author_opens_long(company: dict | None) -> bool:
-    firsts = [len(_first_line(str(p.get("text") if isinstance(p, dict) else p or "")))
-              for p in ((company or {}).get("linkedin_top_posts") or [])[:6]]
+    firsts = [len(_first_line(p)) for p in dict.fromkeys(voice_examples(company)[:6])]
     firsts = sorted(f for f in firsts if f)
     return len(firsts) >= 3 and firsts[len(firsts) // 2] > 90
 
@@ -376,6 +523,45 @@ _HOOK_FIGURE = re.compile(
 )
 
 
+# Late edits only change presentation. Prefer the previous text on a detectable
+# change in meaning. The drafting/editor passes can still correct source errors.
+_CLAIM_MARKERS = tuple(re.compile(pattern, re.I) for pattern in (
+    r"\b(?:no|not|never|none|without|neither|cannot)\b|n['’]t\b",
+    r"\b(?:plan(?:s|ned|ning)?|intend(?:s|ed)?|aim(?:s|ed)?|propos(?:e|ed|al))\b",
+    r"\b(?:could|may|might|possibly|possible|potentially|perhaps)\b",
+    r"\b(?:forecast\w*|expect\w*|estimate[ds]?|projected|predicted)\b",
+    r"\b(?:will|would|pending|upcoming)\b|['’]ll\b",
+))
+_TIME_REFERENCE = re.compile(
+    r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|yesterday|tomorrow|yet|"
+    r"(?:last|this|next) (?:week|month|quarter|year)|"
+    r"january|february|march|april|may|june|july|august|september|october|november|december)\b"
+)
+_BOUND = re.compile(
+    r"(?i)(?:\b(?:up to|at most|at least|(?:no )?(?:less|more|fewer) than|over|under|"
+    r"about|around|approximately|nearly|almost|roughly)|[~<>≤≥])\s*$"
+)
+_UNIT = re.compile(
+    r"(?i)\s*(?:seconds?|minutes?|hours?|days?|weeks?|months?|quarters?|years?|"
+    r"teams?|people|users?|customers?|accounts?|tickets?|requests?|records?|percentage points?)\b"
+)
+
+
+def _claim_signature(text: str) -> tuple:
+    figures = []
+    for match in _HOOK_FIGURE.finditer(text):
+        bound = _BOUND.search(text, max(0, match.start() - 24), match.start())
+        unit = _UNIT.match(text, match.end())
+        figures.append((bound.group().strip().lower() if bound else "", match.group(),
+                        unit.group().strip().lower() if unit else ""))
+    dates = _TIME_REFERENCE.findall(text.casefold())
+    return figures, dates, tuple(len(marker.findall(text)) for marker in _CLAIM_MARKERS)
+
+
+def _claims_preserved(original: str, edited: str) -> bool:
+    return _claim_signature(original) == _claim_signature(edited)
+
+
 def _opening_only(original: str, edited: str) -> bool:
     """A hook edit may spill onto line two. Preserve the body and the opening's figures."""
     lead, _, tail = original.strip().partition("\n")
@@ -384,7 +570,7 @@ def _opening_only(original: str, edited: str) -> bool:
         if not edited.endswith("\n" + body):
             return False
         edited = edited[:-len(body)].strip()
-    return bool(edited) and _HOOK_FIGURE.findall(lead) == _HOOK_FIGURE.findall(edited)
+    return bool(edited) and _claims_preserved(lead, edited)
 
 
 def fit_first_line(post: str, company: dict | None) -> str:
@@ -414,7 +600,9 @@ def uncopy(post: str, company: dict | None) -> str:
         fixed = generate("Copied phrases:\n" + "\n".join(f"- {s}" for s in spans) + f"\n\nPost:\n\n{post}",
                          system=_UNCOPY_PROMPT, max_tokens=1024, temperature=0.5,
                          model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
-        return fixed.strip() if fixed and len(fixed.strip()) > len(post) * 0.6 else post
+        if fixed and len(fixed.strip()) > len(post) * 0.6 and _claims_preserved(post, fixed):
+            return fixed.strip()
+        return post
     except Exception:
         return post
 
@@ -482,7 +670,7 @@ def drop_author_furniture(text: str, company: dict | None) -> str:
     as a signature (LinkedIn already shows both above the post)."""
     if not text or not company:
         return text
-    keys = _furniture_keys(company.get("linkedin_top_posts") or [])
+    keys = _furniture_keys(voice_examples(company))
     name = _line_key(company.get("name", ""))
     role = set(_line_key(company.get("designation", "")).split())
     lines = text.splitlines()
@@ -518,14 +706,11 @@ THE ONE RULE THAT MATTERS: the post must carry ONE clear idea the reader hasn't 
 phrased this way before. Find the most surprising, specific, or contrarian angle in the
 source content and build everything around it.
 
-OPENING LINE (the only text visible before "...see more" — decides whether the rest is read):
-- HARD RULE: the first line stays under 60 characters (under 40 does best: 2.61% engagement vs 2.23% at 81-120
-  characters, 323k posts, Nov 2026) and is never over ~75: a story moment, a result or a plain statement.
-  When the moment or result is the author's own, write it in first person (I, my, we: +19%). Never a question:
-  question openers do worst.
-  "I deleted my best-performing post." beats "I recently made a decision about my content
-  strategy that surprised me." Short first line + tension = the brain stops scrolling.
-- It must make total sense alone and leave an open loop the reader needs closed.
+OPENING LINE:
+- Silently try two openings from the source. Choose the one that gives this audience the clearest
+  reason to read on and still holds up when read alone. Prefer a specific decision, consequence
+  or unresolved question expressed as a statement. Aim for under 60 characters unless the author usually opens longer.
+  Use first person for the author's own experience. Keep a company announcement in the team's voice.
 - OPENINGS THAT WIN ON LINKEDIN (23 Nov 2026 hook research: 134,522 posts each scored against the same author's
   other posts, 309,614 and 1.18M-post studies, top creators' best posts). Pick the one the material really supports:
     1. A STORY MOMENT: a specific scene the author lived ("Last Tuesday a CFO stopped me mid-pitch."). Story openings
@@ -555,7 +740,7 @@ VOICE (this outranks every other rule):
 - If voice examples are provided, study their rhythm, vocabulary, and quirks — and write
   like THAT person. Match how they open, how casual they are, whether they use emoji.
 - Never fabricate first-person experience. No "I built / my team / I invested" unless that
-  exact claim appears in the provided content or voice profile. Present-tense claims about
+  exact claim is in the source or supplied profile facts. Voice examples are style only. Present-tense claims about
   their own work count too ("As a CFO, I see this every day", "my clients keep asking"):
   use the role to frame a view ("As a CFO, here's how I read this"), never to invent what
   they see or do at work.
@@ -572,25 +757,22 @@ VOICE (this outranks every other rule):
 FACTUAL SAFETY (a fabricated specific that a reader can falsify destroys credibility):
 - Never invent exact statistics ("70% of teams"), product version numbers ("DeepSeek-V3.2",
   "GPT-5.1"), dates, funding figures, or named studies just to sound authoritative.
-- Only cite facts present in the source content, or things you are genuinely confident are real.
+- Use the supplied material for factual claims. Do not cite outside studies from memory.
 - Keep every fact exactly as strong as the source has it, in the hook too. "Up to 70%" never
   becomes "70%"; "expected to", "will" or "from November 9" never becomes "just did". A
   shorter hook that changes what the fact says is a false hook.
-- When unsure, hedge instead of fabricating: "models like DeepSeek" not "DeepSeek-V3.2";
-  "most teams" not "70% of teams"; "recent benchmarks" not a made-up percentage.
+- Drop unsupported claims entirely. Removing a percentage does not prove a majority or a trend.
 - NEVER invent how a platform or algorithm works: no made-up thresholds, mechanisms, or rules
   ("posts liked in under 3 seconds count as low-value", "the algorithm flags X after Y seconds").
   If a specific mechanism isn't in the source, state the idea generally or leave it out. A
   confident invented mechanic is the fastest way to get publicly corrected and lose all trust.
 
 WRITING CRAFT:
-- Vary your rhythm. Mix short punchy lines with longer natural sentences — text that is
-  ALL short staccato lines reads as AI-generated in 2026 and gets scrolled past.
+- Follow the author's phrasing and sentence lengths. Without samples, vary the rhythm naturally.
 - PLAIN ENGLISH, never a whitepaper. Write the way a smart person actually talks, not the way a
-  research paper reads. Use contractions (I'm, don't, it's, that's). Skip academic/corporate register.
-- SIMPLICITY IS A HARD RULE, not a style preference: every word must be one a 15-year-old uses
-  daily. If a simpler word exists, the simpler word wins ("use" not "utilize", "help" not
-  "facilitate", "big" not "substantial"). Most sentences under 12 words. One idea per sentence.
+  research paper reads. Match the register the author asked for and keep necessary technical terms.
+- Prefer plain words. Preserve the author's cadence and precise terms their audience uses.
+  Use the voice cues over general style defaults when they differ.
   If a sentence needs a second read, rewrite it. Readers give you seconds, not effort.
 - Concrete beats abstract in every sentence: real names, real numbers, real examples.
   Generic motivational lines and quote-style platitudes are treated as low-quality filler —
@@ -670,7 +852,17 @@ NEVER USE (instant AI tells):
 """ + SAMENESS_RULES
 
 
-HUMANIZE_PROMPT = """You are the final editor before publishing. Your only job: remove every
+HUMANIZE_PROMPT = """You are the final editor before publishing.
+Read the opening alone. Make it accurate without a correction further down. Follow with a detail
+that earns the next paragraph. Cut restatements, including lists that repeat the prose. Each
+paragraph should add evidence, explain a consequence or help the reader make a decision. For a
+short note, develop one useful application as advice without inventing a memory or result.
+Remove invented reflections such as "what stays with me" unless the author actually expressed them.
+Show a recommendation through a conditional verb. Cut disclaimers about the writing process,
+hypothetical status or company policy when the wording already makes that distinction clear.
+Keep the ending the author asked for. If a question fits, ask about a concrete choice the reader
+faces, without also adding a second task or a request for agreement.
+Remove every
 trace of AI writing from this LinkedIn post while keeping its substance and voice.
 
 Hunt and fix:
@@ -699,15 +891,15 @@ Hunt and fix:
     must NAME the source in the body ("Forbes' breakdown...", "per HubSpot's report"). Stating
     another outlet's findings in the author's own voice, as if they discovered it, reads as
     stolen expertise the moment anyone checks. Name the source once, naturally, no URL needed.
-11. Corporate/academic register (programmatically, systemically, mimics, "information density",
-    "Ultimately,", furthermore): rewrite in plain, spoken English with contractions.
+11. Replace empty corporate phrasing with precise language. Respect the author's register and
+    use contractions only if natural in their voice.
 12. LENGTH: cut padding, never substance. A line that adds no fact, step, example or turn
     goes, and so do self-summaries, restated hooks and closers that rephrase the point. Past
     ~350 words, cut toward 200-350 (a strong story may keep up to 500). Never shorten a post that is all substance just to make it
     short. End on the strongest sentence, not a wind-down.
-13. COMPLEX SENTENCES: any sentence over ~18 words or needing a second read gets split or
-    simplified. Any word a 15-year-old wouldn't use daily gets swapped for the plain one.
-14. WEAK HOOK: if the first line runs past ~60 characters, tighten it until it hits (never over ~75). If it
+13. COMPLEX SENTENCES: simplify sentences needing a second read. Preserve deliberate cadence,
+    the author's working vocabulary and terms their readers use.
+14. WEAK HOOK: unless the voice cues favour longer openings, aim for under 60 characters (max 75). If it
     is a question, make it a statement. Move the
     tension forward; cut wind-up words. Never cut a qualifier while tightening: "up to",
     "about", "expected" and "will" stay, and something that hasn't happened yet stays future.
@@ -761,7 +953,10 @@ def _build_voice_block(company: dict | None) -> str:
     if li.get("avoid_topics"):
         parts.append(f"Never write about: {', '.join(li['avoid_topics'])}")
 
-    top_posts = company.get("linkedin_top_posts", [])
+    cues = voice_guidance(company)
+    if cues:
+        parts.append(cues)
+    top_posts = voice_examples(company)
     if top_posts:
         if company.get("tone_shift") and company.get("tone"):
             # Deliberate, user-requested shift: keep the person, move the register.
@@ -789,6 +984,10 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
     """instruction: the author's brief for this one post (steer.py), read by the writer and the final editor."""
     import steer
     voice_block = _build_voice_block(company)
+    source = source_of(raw_text)
+    structure = narrative_focus(source, company, instruction)
+    if structure:
+        voice_block = (voice_block + "\n" + structure).strip()
     voice_section = f"\n\nVOICE PROFILE:\n{voice_block}" if voice_block else ""
     brief = steer.prompt_block(instruction)
     brief_section = f"\n\n{brief}" if brief else ""
@@ -806,14 +1005,13 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
     # Humanize pass on the LinkedIn post only. It sees what the post was written from (main.py puts the
     # source after "Content to repurpose:"), so it can check the post's facts against it.
     if draft.get("linkedin_post"):
-        source = source_of(raw_text)
         post = polish_post(draft["linkedin_post"], company, source, instruction)
-        issue = count_claim_issue(post, source, instruction)
+        issue = count_claim_issue(post, source, instruction) or missing_detail_issue(post, source, instruction)
         if issue:
             fixed = polish_post(post, company, source, instruction, correction=issue)
             post = fixed or post
-            if count_claim_issue(post, source, instruction):   # advisory: logged, the draft still comes back
-                logging.info(f"[Write] count claim still in the draft after a second edit: {issue[:80]}")
+            if count_claim_issue(post, source, instruction) or missing_detail_issue(post, source, instruction):
+                logging.info("[Write] A source concern remains after a second edit.")
         draft["linkedin_post"] = post
     return draft
 

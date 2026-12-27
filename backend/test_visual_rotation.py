@@ -62,6 +62,33 @@ class Rotation(unittest.TestCase):
             option = C.render_ai_image_options(post,profile)[0]
         self.assertEqual((option["format"],option["kind"],option["design"]),("editorial","list","steps"))
 
+    def test_scene_compositions_in_write_and_daily(self):
+        cases = [
+            ("Ready to launch?", ["Yes: Ship today.", "No: Fix the issue."],
+             "decision:fork", "decision:stacked"),
+            ("A new checkout", ["Visible: One click", "Hidden: Payment checks"],
+             "iceberg:peak", "iceberg:waterline"),
+            ("At the depot", ["Before: The parcel arrived.", "Action: We scanned the barcode.",
+                              "After: The truck left."], "storyboard:columns", "storyboard:rows"),
+        ]
+        for heading, rows, first, second in cases:
+            post = dict(format="note_card", post_shape="mechanism", ex_title=heading, ex_labels=rows)
+            with self.subTest(scene=first), patch.object(C, "CARD_FAMILY_EDITORIAL", True), \
+                    patch.object(E, "AUTO_ROUTE_V2", True), patch.object(C, "_explainer_image") as ai:
+                original = C.render_ai_image_options(post, self.company)[0]
+                self.assertEqual(original["design"], first)
+                history = A._kind_key(original["format"], original["kind"], original["design"])
+                self.assertEqual(history, first)
+                write = dict(self.company, last_picture_format="editorial", last_picture_kind="list",
+                             last_picture_design=first)
+                daily = dict(self.company, _recent_visuals=[history, "text"])
+                for profile in (write, daily):
+                    option = C.render_ai_image_options(post, profile)[0]
+                    self.assertEqual(option["design"], second)
+                    for row in rows:
+                        self.assertIn(row, option["alt"])
+                ai.assert_not_called()
+
     def test_picture_removal_clears_design(self):
         with patch.object(DP,"db",MagicMock()) as db:
             DP.apply({"status":"pending","id":"abc","company_id":"example","picture_design":"hub"},"none")

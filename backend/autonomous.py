@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
 
 from llm import generate as llm_generate
-from generator import (count_claim_issue, writing_focus, SOURCE_RULES, _plain,
+from generator import (voice_examples, voice_guidance, narrative_focus, count_claim_issue, missing_detail_issue, writing_focus, SOURCE_RULES, _plain,
                        clean_generated_tags, FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown,
                        drop_author_furniture, author_rules, editor_brief,
                        RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length, fit_first_line)
@@ -293,7 +293,7 @@ Write a Case Study / Story post:
 - If there is no documented customer story, give a practical example explicitly framed as hypothetical.
   Leave out any claimed result, client history or quote. End with one check the reader can try.
 - Describe the situation in 2-3 short sentences
-- What changed when they used {name}'s approach
+- Only describe a change from using {name}'s approach if the source documents both the use and the change.
 - Include a result only if the source confirms it. Preserve its timeframe, baseline and uncertainty.
 - End with one specific action grounded in the example.
 - No hashtags
@@ -387,14 +387,12 @@ Return ONLY the post text.""",
 # ── Shared quality rules ──────────────────────────────────────────────────────
 _PERSONAL_QUALITY_RULES = """
 QUALITY RULES (non-negotiable):
-- Line 1 is the ONLY thing visible before "...see more". Keep it under 60 characters (under 40 does best:
-  2.61% engagement vs 2.23% at 81-120 characters, 323k posts, Nov 2026), never over ~75, self-contained:
-  a story moment, a result or a plain statement, an open loop the reader needs closed. When the moment or
-  result is the author's own, write line 1 in first person (I, my, we: +19%). Never a question: question
-  openers do worst. Line 2 is the rehook: it raises the stakes or adds the specific.
-  Write it the way THIS author would say it, not like a marketer.
+- Try two openings silently and use the more specific, defensible one in this author's voice.
+  Aim for under 60 characters unless the author usually opens longer. Start with a real moment, a decision or a plain
+  statement. Use first person for the author's own experience. Let line 2 add the missing context
+  or consequence, without repeating the hook.
 - If voice examples are provided in AUTHOR CONTEXT, match their rhythm, vocabulary, and
-  quirks exactly — voice outranks every other rule.
+  quirks where consistent with the supplied facts and explicit instructions.
 - Be specific. Name the actual company, report, or statistic. "AI is changing things" = fail.
 - Never fabricate personal history. Do NOT claim the author did/used/built/invested in
   something unless that is explicitly in AUTHOR CONTEXT.
@@ -419,8 +417,8 @@ QUALITY RULES (non-negotiable):
 - PLAIN ENGLISH, never a whitepaper: write the way a smart person talks. Use contractions
   (I'm, don't, that's). No corporate/academic register: programmatically, systemically,
   mimics, "information density", furthermore, "Ultimately,", "it is worth noting".
-- SIMPLICITY IS A HARD RULE: every word one a 15-year-old uses daily ("use" not "utilize").
-  Most sentences under 12 words. If a sentence needs a second read, rewrite it.
+- Prefer plain words. Preserve the author's cadence and the terms their audience uses.
+  If a sentence needs a second read, rewrite it.
 - LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
   Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
   (702k posts, Nov 2026), so never stop under 130 words. Reach the length with the material's own
@@ -695,16 +693,9 @@ Write a Lesson Learned post in first person:
 
 Hook (1 line): Start mid-story or with the mistake. E.g. "I spent 6 months building the wrong thing. Here's what I missed." NOT a generic opener.
 
-Story (3-4 short punchy sentences):
-- The specific situation (what were you doing, what happened)
-- The moment you realised something was wrong
-- What you did differently
-
-The lesson (1 sentence, bold idea): State it cleanly. Should be repeatable advice.
-
-Why it matters for anyone in {industry}: 1-2 sentences max.
-
-Closing: end on the lesson, said so someone could repeat it.
+Follow the sequence the author actually supplied. Use a decision or a missing detail to explain
+why this matters in {industry}. Only include a realisation or changed practice if documented.
+If the outcome is pending, leave it open. End once on the practical lesson, without a recap.
 
 THIS WEEK'S NEWS (context only: use it where it genuinely connects to the story, else leave it out entirely):
 {news}
@@ -770,15 +761,10 @@ Write a Personal Story post in first person — narrative style:
 
 Hook (1 line): Drop into the scene mid-action. E.g. "My manager called me into a room and said we were shutting down the project." NOT "I want to tell you a story about..."
 
-Scene (2-3 sentences): Specific details. What were you doing, what was at stake, what was the pressure.
-
-Turning point (2-3 sentences): The decision, the mistake, or the realisation. Be honest.
-
-Outcome (1-2 sentences): What happened. Numbers if possible, honest qualitative if not.
-
-Takeaway (1 sentence): The clean lesson. Should apply to anyone in {industry}.
-
-Closing: end on the takeaway.
+Stay with one event. Follow the supplied actions in order. Let the detail that changed the
+situation carry the story. Do not invent pressure, dialogue, motives or a turning point.
+If there is an outcome, show it as documented. Otherwise close on the open decision.
+Leave readers in {industry} with one implication rather than a second summary.
 
 THIS WEEK'S NEWS (context only: use it where it genuinely connects to the story, else leave it out entirely):
 {news}
@@ -982,7 +968,10 @@ def _build_company_brief(company: dict, with_knowledge: bool = True, with_notes:
         if li_analysis.get("avoid_topics"):
             parts.append(f"Avoid topics: {', '.join(li_analysis['avoid_topics'])}")
 
-    top_posts = company.get("linkedin_top_posts", [])
+    cues = voice_guidance(company)
+    if cues:
+        parts.append(cues)
+    top_posts = voice_examples(company)
     if top_posts:
         if company.get("tone_shift") and company.get("tone"):
             parts.append(f"\n--- REAL POSTS BY THIS AUTHOR (keep their vocabulary and quirks, but "
@@ -1045,7 +1034,7 @@ def _repeats_opening(text: str, openings: list[str]) -> str:
 def _openings_to_avoid(company: dict, n: int = 10) -> list[str]:
     """First lines of the author's example posts and of this profile's recent posts."""
     out = []
-    for post in (company.get("linkedin_top_posts") or [])[:6]:
+    for post in voice_examples(company)[:6]:
         line = next((ln.strip() for ln in str(post).splitlines() if ln.strip()), "")
         if line:
             out.append(line[:160])
@@ -1738,7 +1727,7 @@ def _other_drawing(content: dict, company: dict, author, recent: list) -> tuple:
         except Exception:
             continue
         if img is not None and got == layout:   # render falls back to a quote card when the post has no words for it
-            design = img.info.get("guide_layout") or img.info.get("myth_design", "")
+            design = img.info.get("guide_design") or img.info.get("guide_layout") or img.info.get("myth_design", "")
             if _kind_key("editorial", layout, design) in recent:
                 continue
             buf = io.BytesIO()
@@ -2295,14 +2284,18 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     prompt += _hook_guidance(company.get("allowed_hooks"))
     openings = _openings_to_avoid(company)
     prompt += _avoid_block(openings)
-    prompt += _variety_block(company)
+    variety = _variety_block(company)
+    prompt += variety
     prompt += _recent_ideas_block(company)
     # The author's own note only: focus built from news pushed every news post to the same "verify the comparison"
     # ending (15 Dec 2026 audit, W4).
     material = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS] if note else ""
     # not on the monthly thank-you: "the reader's situation" pulled an advice line onto its end, against THANKS_BRIEF
     # (16 Dec 2026 pilot)
-    focus = "" if company.get("_thanks") else writing_focus(material, post_type)
+    focus = ""
+    if not company.get("_thanks"):
+        focus = "\n".join(filter(None, (writing_focus(material, post_type),
+                                        narrative_focus(material, company, post_type=post_type))))
     prompt += _today_block(company) + "\n\n" + SOURCE_RULES + ("\n" + focus if focus else "")
     if not is_personal:
         prompt += "\n" + COMPANY_EVIDENCE
@@ -2331,6 +2324,9 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
             editor_source += "\n\nExternal context (not the author's experience):\n" + facts
     if not is_personal:
         focus = (focus + "\n" + COMPANY_EVIDENCE).strip()
+    # Keep the editor and retry from rebuilding a pattern the writer was asked to avoid.
+    if variety and not company.get("_thanks"):
+        focus = (focus + variety).strip()
     post = _revise_post(draft, industry, company, editor_source, focus=focus)
 
     # VALUE GATE: unattended posts must earn their place in someone's feed. One brutal
@@ -2340,16 +2336,22 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     verdict = _value_gate(post, industry, facts, author_context=author, day_note=day_text)
     chosen, chosen_v = post, verdict
     if not verdict.get("passes") and not verdict.get("unavailable"):
+        correction = str(verdict.get("reason") or "")[:200]
         retry = prompt + (
-            f"\n\nYOUR PREVIOUS DRAFT FAILED REVIEW.\nWeakness: {verdict.get('reason', '')}\n"
+            f"\n\nYOUR PREVIOUS DRAFT FAILED REVIEW.\nWeakness: {correction}\n"
             "Rewrite the post fixing exactly that weakness. Keep every quality rule. If the "
             "weakness is an invented experience, drop the memory and keep the point: make it "
             "an observation, an opinion or advice instead. If the weakness is a second story, "
             "client, project or number brought in from the author's past, cut everything that is "
             "not in TODAY'S MATERIAL and tell that one story fully instead."
         )
+        # The editor can reintroduce a detail that the second writer just removed.
+        retry_focus = focus
+        if correction:
+            retry_focus += ("\nPrior review of a different draft (feedback only, never evidence): "
+                            + correction + "\nCheck for the same problem and remove any similar embellishment.")
         post2 = _revise_post(_format_linkedin_post(
-            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, editor_source, focus=focus)
+            llm_generate(retry, max_tokens=1024, temperature=0.9)), industry, company, editor_source, focus=retry_focus)
         v2 = _value_gate(post2, industry, facts, author_context=author, day_note=day_text)
         if v2.get("passes") or v2.get("score", 0) >= verdict.get("score", 0):
             chosen, chosen_v = post2, v2
@@ -2420,7 +2422,7 @@ def _apply_ps(text: str, offer: tuple | None) -> str:
 
 def _knows_their_past(company: dict) -> bool:
     """True when the profile holds anything about the author's real past."""
-    return bool(company.get("linkedin_top_posts") or company.get("author_notes")
+    return bool(voice_examples(company) or company.get("author_notes")
                 or (company.get("knowledge") or "").strip() or (company.get("profile_facts") or "").strip()
                 or (company.get("website_content") and company.get("website_type") != "external")
                 or (company.get("analysis") or {}).get("description"))
@@ -2441,7 +2443,7 @@ def _author_record(company: dict, day_note: dict | None = None) -> str:
         parts.append(f"Products/services: {', '.join(analysis['products_services'])}")
     if company.get("website_content") and company.get("website_type") != "external":
         parts.append("Their own website:\n" + company["website_content"][:3000])
-    for i, post in enumerate((company.get("linkedin_top_posts") or [])[:6], 1):
+    for i, post in enumerate(voice_examples(company)[:6], 1):
         parts.append(f"Their past post {i}:\n{str(post)[:EXAMPLE_CHARS]}")
     if (company.get("knowledge") or "").strip():   # whole, as the writer saw it: a fact past a cut read as invented
         parts.append("Facts they gave:\n" + company["knowledge"].strip()[:KNOWLEDGE_CHARS])
@@ -2543,6 +2545,7 @@ POST:
 SOURCE NEWS for external claims. Author material and the selected note can support first-party claims:
 {news_context or "(none provided)"}
 {history_axis}{story_axis}
+{missing_detail_issue(post, day_note) if day_note else ""}
 {SOURCE_RULES}
 {COMPANY_EVIDENCE}
 Fail unsupported deductions even when all raw numbers appear in the source. Invented operating
@@ -2558,7 +2561,9 @@ Judge on {"FOUR" if story_rule else ("THREE" if history_rule else "TWO")} axes:
    supported by the relevant source above? If yes, that is an automatic FAIL — those are fabrications
    on the author's real profile. A fact from the news stated MORE strongly than the news
    states it (dropping "up to", "expected" or "will", turning a plan into a done deal) is a
-   fabrication too.{history_rule}{story_rule}
+   fabrication too. A hook contradicted by the body or a personal thought, exchange or
+   observed change missing from the supplied evidence also fails this check. In these cases
+   set passes to false even if the post would otherwise score highly.{history_rule}{story_rule}
 
 Return ONLY JSON: {{"score": 1-10, "passes": true or false (passes = score >= 7 AND no
 unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no second story" if story_rule else ""}), "reason": "one line naming the biggest problem (quote the fabricated stat, memory or imported story if any)"}}"""
@@ -2569,11 +2574,15 @@ unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no s
             passed = verdict.get("passes")
             if not isinstance(score, bool) and isinstance(score, (int, float, str)):
                 try:   # 7.5 or "8" from the reviewer is still a score
-                    score = int(round(float(score)))
+                    raw_score = float(score)
+                    if not 1 <= raw_score <= 10:
+                        continue
+                    # Keep the integer report consistent with the actual pass threshold.
+                    score = int(raw_score) if raw_score < 7 else round(raw_score)
                 except (TypeError, ValueError):
                     score = None
             if type(score) is int and 1 <= score <= 10 and isinstance(passed, bool):
-                return {"score": score, "passes": passed and score >= 7,
+                return {"score": score, "passes": passed and raw_score >= 7,
                         "reason": str(verdict.get("reason") or "")[:200]}
         except Exception:
             logger.warning("Post review attempt %d unavailable", attempt + 1)

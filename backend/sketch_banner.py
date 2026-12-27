@@ -97,7 +97,7 @@ def _prompt(words: dict, style: str = "") -> str:
             f"watercolour wash, and ONE burnt-orange (#B85818) watercolour accent on the key detail, with a faint soft "
             f"shadow under it. The drawing fills about half of the frame's width, with empty cream on the left and "
             f"right and a clear margin of cream below it: nothing touches or is cut off by any edge. Only the objects "
-            f"described, nothing added. Nothing hangs from or reaches up into the top part: no strings, hooks, ropes or poles. No people, "
+            f"described, nothing added. Let the objects interact to make the action clear. Use abstract strokes for writing.  Nothing hangs from or reaches up into the top part: no strings, hooks, ropes or poles. No people, "
             f"no hands, no text, no logos, no desk or table."
             + (f" The author's picture style: {style}." if style else ""))
 
@@ -170,8 +170,8 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
     weaker one 6): the first at REL_GOOD or better is used; otherwise the best that reached REL_FLOOR; otherwise None.
     Craft only has to reach CRAFT_FLOOR, because the judge marks his chosen soft-sketch style 5-6 even on his own.
     keep_best: the author asked for their design by name (5 Dec 2026: Sam picked "Your design" on Write and got a
-    different design when both tries missed the floors), so the best drawing that passed the blocker check is kept
-    whatever its scores; None only when no drawing passed at all."""
+    different design when both tries missed the floors). Preserve this preference for drawings
+    that passed the blocker and visual checks, even if craft or relevance is below the usual floor."""
     words, best, tried = None, None, []
     any_best = None   # (relevance, craft, picture, words) of every drawing that passed the blocker check
     for attempt in range(max(1, tries)):
@@ -183,13 +183,14 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
         if im is None:
             logger.info(f"[Banner] try {attempt + 1}: the drawing failed the check ({words['object'][:80]!r})")
             continue
-        craft, rel, why = _scores(im, post_text)
-        logger.info(f"[Banner] try {attempt + 1}: relevance {rel}, craft {craft} ({why[:140]})")
-        if any_best is None or ((rel or 0), (craft or 0)) > (any_best[0], any_best[1]):
-            any_best = (rel or 0, craft or 0, im, words)
-        if rel is None or craft is None:      # the judge couldn't answer: nothing is blocked
-            best = (99, im, words)
+        craft, rel, why = _scores(im, post_text, company)
+        if rel is None or craft is None:
             break
+        logger.info(f"[Banner] try {attempt + 1}: relevance {rel}, craft {craft} ({why[:140]})")
+        if craft == 0:  # A visual veto cannot become the best manual option.
+            continue
+        if any_best is None or (rel, craft) > (any_best[0], any_best[1]):
+            any_best = (rel, craft, im, words)
         if craft < CRAFT_FLOOR:
             continue
         if best is None or rel > best[0]:
@@ -211,23 +212,25 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
             "headline": f"{words['line1']} {words['line2']}", "words": words}
 
 
-def _scores(im: Image.Image, post_text: str) -> tuple:
+def _scores(im: Image.Image, post_text: str, company=None) -> tuple:
     """(craft, relevance, why) from the app's picture judge (carousel._CRAFT_SYSTEM), read separately; Nones when it
     can't answer."""
     import carousel as C
     from llm import look_json
-    ask = ("THE POST THIS PICTURE GOES WITH (start):\n" + (post_text or "")[:700] + "\n\n"
-           "Score two things. score: the craft, as above. relevance: shown beside this post in the feed, would a stranger "
-           "connect the picture to the post's point within two seconds? 9-10: the picture is the point; 7-8: clearly "
-           "about it; 5-6: the same topic, not the point; 1-4: unrelated, or a metaphor that needs explaining.\n"
-           'Return JSON: {"score": 1-10, "relevance": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}')
     try:
+        import visual_quality
+        brand = C._review_brand(company)
+        ask = ("Return JSON including integer score for craft (1 to 10) and one short reason in why. "
+               + visual_quality.instructions(brand) + visual_quality.meaning_prompt(post_text or ""))
         r = look_json(ask, C._small_jpeg(im.copy(), 1100), system=C._CRAFT_SYSTEM) or {}
+        values = visual_quality.scores(r, branded=bool(brand), extra=("score", "relevance"))
+        if not values:
+            return None, None, ""
+        if not visual_quality.passes(values) or values["relevance"] < C.IMAGE_RELEVANCE_MIN:
+            return 0, 0, "Below visual quality thresholds"
     except Exception:
         return None, None, ""
-    s, rel = r.get("score"), r.get("relevance")
-    return (int(s) if isinstance(s, (int, float)) else None, int(rel) if isinstance(rel, (int, float)) else None,
-            str(r.get("why") or ""))
+    return values["score"], values["relevance"], str(r.get("why") or "")
 
 
 def _draw(post_text: str, company: dict | None, words: dict, judge_min: int = TEMPLATE_JUDGE_MIN):

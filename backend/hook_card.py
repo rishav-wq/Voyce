@@ -107,7 +107,13 @@ def _layout(words, focus, style, width, height):
     base = "Newsreader-DisplaySemiBold" if editorial else "Inter-Regular" if native else "Inter-SemiBold"
     cap, leading = (138, 1.07) if editorial else (102, 1.25) if native else (108, 1.22)
     start, end = focus
+    best_layout = None
+    best_cost = float("inf")
+    largest_fit = None
     for size in range(cap, 53, -6):
+        # Try a few smaller settings when a larger one strands short words.
+        if largest_fit is not None and size < largest_fit * .84:
+            break
         face = _font(base, size)
         emphasis = _font("Inter-Bold", size) if native else _font("Newsreader-DisplayMedium", size) if editorial else face
         step = round(face.size * leading)
@@ -137,8 +143,10 @@ def _layout(words, focus, style, width, height):
                 score = ((width-used)/width)**2
                 if j < len(words) and words[j-1].lower() in ("a", "an", "the", "of", "to", "and", "it"):
                     score += .14
-                if j == len(words) and i and j == i+1:
+                if i and j == i+1 and used < width * .6:
                     score += .32
+                if start < j < end:
+                    score += .28
                 if editorial and j == start:
                     score -= .25
                 cost, tail = fit(j)
@@ -146,10 +154,16 @@ def _layout(words, focus, style, width, height):
                     best = cost + score, [sizes[i:j]] + tail
             return best
 
-        _, rows = fit(0)
+        cost, rows = fit(0)
         if rows and len(rows)*step <= height:
-            return rows, step, space
-    return None
+            largest_fit = largest_fit or size
+            cost += 3 * (1 - size / largest_fit)
+            if cost < best_cost:
+                best_cost = cost
+                best_layout = rows, step, space
+            if all(len(row) > 1 for row in rows):
+                break
+    return best_layout
 
 
 S = 2

@@ -881,6 +881,10 @@
     .chart-layouts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; border: 0; margin: 4px 0; padding: 0; min-width: 0; }
     #chart-suggest[hidden], #chart-suggestion:empty { display: none; }
     #chart-suggestion { padding: 10px 12px; background: #eff4ff; color: #24365e; border-radius: 8px; overflow-wrap: anywhere; }
+    #scene-design { width: 100%; max-width: 340px; padding: 10px; border: 1px solid #b4bfd0; border-radius: 8px; background: white; color: #19283c; font: inherit; }
+    #scene-design-options { margin: 12px 0; }
+    #chart-sample summary { cursor: pointer; color: #2442ac; font-size: 14px; font-weight: 600; }
+    #chart-sample img { display: block; width: min(100%, 340px); height: auto; margin: 12px auto; border-radius: 8px; }
     .chart-layouts legend { font-size: 13px; font-weight: 600; color: #24365e; padding: 0; }
     .chart-layouts label { position: relative; cursor: pointer; }
     .chart-layouts label:first-of-type { grid-column: 1/-1; }
@@ -1385,7 +1389,7 @@
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="data_chart">
-          <div class="fmt-hd"><b>Chart from your numbers</b></div>
+          <div class="fmt-hd"><b>Charts &amp; diagrams</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/data-chart.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="openDataChart(this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
@@ -1417,7 +1421,7 @@
       </div>
       <!-- Chart from your numbers (30 Nov 2026): their own figures, pasted or as a screenshot, drawn exactly -->
       <div class="data-chart" id="data-chart" hidden>
-        <div class="data-chart-hd"><b>Chart from your numbers</b><span>Choose a format or let Auto match your data. Check the figures before posting.</span></div>
+        <div class="data-chart-hd"><b>Charts, diagrams &amp; lessons</b><span>Choose a format or let Auto match your rows. Check the details before posting.</span></div>
         <fieldset class="chart-layouts" id="chart-layouts">
           <legend>Visual format</legend>
           <label title="Choose from the data"><input type="radio" name="chart-layout" value="auto" checked><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M19 2L22 9L29 12L22 15L19 22L16 15L9 12L16 9Z M31 1V7M28 4H34"/></svg>Auto</span></label>
@@ -1442,10 +1446,26 @@
           <label title="Start with a total count. Split it into 2–4 non-overlapping outcomes for the same group."><input type="radio" name="chart-layout" value="sankey"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6C22 6 17 2 37 2V9C17 9 22 13 3 13ZM3 13C22 13 17 17 37 17V22C17 22 22 18 3 18Z"/></svg>Sankey</span></label>
           <label title="Name the two measures in the header, then add 3–12 short labels and their X and Y values."><input type="radio" name="chart-layout" value="scatter"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 2V21H38M9 14h3v3H9ZM19 7h3v3h-3ZM29 11h3v3h-3Z"/></svg>Scatter plot</span></label>
           <label title="Compare 2–4 series with 3–8 shared, equally spaced periods. Use the same unit for every series."><input type="radio" name="chart-layout" value="multiples"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 9L6 3L16 8M22 4L28 8L38 2M1 21L8 19L16 14M22 14L29 21L38 18"/></svg>Small multiples</span></label>
+          <label title="Start with Cycle | Action. Add four distinct stages in clockwise order, each with one short action."><input type="radio" name="chart-layout" value="cycle"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M8 12A12 9 0 0 1 29 6L31 9M25 9H31V3M32 12A12 9 0 0 1 11 18L9 15M15 15H9V21"/></svg>Cycle</span></label>
+          <label title="Enter three rows labelled Rule, Example and Check. Keep each explanation short."><input type="radio" name="chart-layout" value="lesson"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37V21H3ZM9 9H31M9 15H20M25 15L28 18L33 12"/></svg>Lesson</span></label>
+          <label title="Use a header ending in Low | Median | High. Add 2–5 rows in the same unit. Supply the median for each row."><input type="radio" name="chart-layout" value="interval"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6H28M3 2V10M28 2V10M10 18H37M10 14V22M37 14V22M14 2V10M29 14V22"/></svg>Range</span></label>
+          <label title="Use Before, Action, After or Problem, Action, Result on three lines. Include only an outcome you know."><input type="radio" name="chart-layout" value="storyboard"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 4H12V20H1ZM15 4H25V20H15ZM28 4H39V20H28Z"/></svg>Story</span></label>
+          <label title="Ask a yes/no question in the title. Give one action each for Yes and No."><input type="radio" name="chart-layout" value="decision"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 1L26 7L20 13L14 7ZM14 7H5V20M1 16L5 20L9 16M26 7H35V20M31 16L35 20L39 16"/></svg>Decision</span></label>
+          <label title="Use Visible for what readers see and Hidden for a documented detail beneath it."><input type="radio" name="chart-layout" value="iceberg"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 10H39M8 10L18 2L30 10L23 22L13 19ZM18 2L16 10L23 22"/></svg>Iceberg</span></label>
         </fieldset>
         <div id="chart-hint" class="data-chart-note" aria-live="polite">Paste numbers or a screenshot. For a table, begin with Title: and a headline, then separate columns with |. Use Suggest format to check it for free.</div>
+        <div id="scene-design-options" hidden>
+          <label for="scene-design">Illustration layout</label>
+          <select id="scene-design"></select>
+          <div id="scene-design-help" class="data-chart-note" aria-live="polite"></div>
+        </div>
+        <details id="chart-sample" hidden>
+          <summary>Preview example</summary>
+          <img width="540" height="675" alt="">
+        </details>
         <div id="report-tools" hidden>
           <button type="button" class="action-btn" id="report-example">Insert example</button>
+          <button type="button" class="action-btn" id="scene-copy" hidden>Use lines from post</button>
           <label id="report-size" hidden>Report size
             <select id="chart-size"><option value="portrait">Portrait</option><option value="wide">Wide</option></select>
           </label>
@@ -1459,7 +1479,7 @@
         <label for="chart-source">Where they come from <span class="data-chart-note">optional</span></label>
         <input type="text" id="chart-source" maxlength="60" placeholder="Our client data, 2023 to 2025">
         <div class="data-chart-act">
-          <button type="button" class="action-btn primary" id="chart-make" onclick="makeDataChart(this)">Make the chart</button>
+          <button type="button" class="action-btn primary" id="chart-make" onclick="makeDataChart(this)">Create visual</button>
           <button type="button" class="action-btn" onclick="closeDataChart()">Cancel</button>
         </div>
       </div>
@@ -1710,7 +1730,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=64"></script>
+  <script src="/static/app.js?v=70"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

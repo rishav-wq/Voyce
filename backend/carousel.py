@@ -1346,7 +1346,9 @@ The formats:
 - "explainer": an editorial illustration showing the post's MECHANISM. A separate renderer adds all text.
   ex_title = max 6 words. ex_scene = 2-4 sentences describing one concrete landscape scene. Describe physical
   details only, no typography, arrows, labels or numbers. Show the specific
-  objects and action from this post. Prefer visible states over gestures or feelings. Keep important
+  objects and action from this post. Repeat the source's concrete nouns in the scene and at least
+  two labels. If no literal scene explains the central claim, prefer a text card in Auto.
+  Prefer visible states over gestures or feelings. Keep important
   qualifiers in the label itself (e.g. "No owner" when the owner field is empty), so the point survives
   even without the drawing. ex_targets = one short physical description for each ex_label in the same
   order (e.g. "empty red outline around a white rectangle"). Refer to shape, colour and location without
@@ -1862,7 +1864,7 @@ def _small_jpeg(im: Image.Image, edge: int = 1500) -> bytes:
 # the fallback. IMAGE_JUDGE=0 turns it off.
 IMAGE_JUDGE = os.getenv("IMAGE_JUDGE", "1") != "0"
 JUDGE_MIN = {"concept": 7, "explainer": 7, "notebook": 5, "photo": 8}   # explainer raised 6->7 (30 Nov 2026 visual audit)
-IMAGE_RELEVANCE_MIN = int(os.getenv("IMAGE_RELEVANCE_MIN", "6"))   # 1-10, its own floor for every AI picture (_craft_score)
+IMAGE_RELEVANCE_MIN = int(os.getenv("IMAGE_RELEVANCE_MIN", "7"))   # 1-10, its own floor for every AI picture (_craft_score)
 # photo 7 -> 8 (1 Dec 2026): a 7 let through a coaching chat outside a boardroom whose link to the post needed explaining
 # AI pictures are drawn at 2K and set down to post size (30 Nov 2026: side by side, the same model at 2K gave a sharper,
 # richer photo than at 1K, which was stretched from 928 px; about half as much again per picture). AI_IMAGE_SIZE=1K
@@ -1884,44 +1886,42 @@ Score 1-10:
 Judge the image itself, not whether you agree with its message."""
 
 
-def _craft_score(im, point: str = "") -> int | None:
-    """The judge's 1-10 for a finished picture; None when it cannot answer. Given the post,
-    the lower of craft and relevance (30 Nov 2026: a well-made deflated cushion printed with stars went out with a post
-    about training that is only fun; judged on craft alone, a picture readers can't connect to the post got through)."""
+def _review_brand(company):
+    """Pass only the palette and visual direction to the image reviewer."""
+    import picture_style
+    accent = _brand_accent(company)
+    style = picture_style.for_prompt(company)
+    return {k: v for k, v in (("accent_rgb", accent), ("style", style)) if v}
+
+
+def _craft_score(im, point: str = "", brand=None) -> int | None:
+    """Return the existing craft/relevance score, 0 for a veto, None for no review."""
     if not IMAGE_JUDGE:
         return None
+    import visual_quality as quality
+    from llm import look_json
+    ask = ("Return one JSON object. Include score for overall craft as an integer from 1 to 10. "
+           + quality.instructions(brand))
+    extra = ["score"]
+    if point:
+        extra.append("relevance")
+        ask += quality.meaning_prompt(point)
     try:
-        from llm import look_json
-        if point:
-            ask = ("THE POST THIS PICTURE GOES WITH (start):\n" + point[:700] + "\n\n"
-                   "Score two things. score: the craft, as above. relevance: shown beside this post in the feed, would "
-                   "a stranger connect the picture to the post's point within two seconds? 9-10: the picture is the "
-                   "point; 7-8: clearly about it; 5-6: the same topic, not the point; 1-4: unrelated, or a metaphor "
-                   "that needs explaining.\n"
-                   'Return JSON: {"score": 1-10, "relevance": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}')
-        else:
-            ask = 'Return JSON: {"score": 1-10, "verdict": "top|ok|generic", "why": "one sentence"}'
-        r = look_json(ask, _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM) or {}
-        s, rel = r.get("score"), r.get("relevance")
-        if type(s) not in (int, float) or not 1 <= s <= 10:
-            return None
-        if point and (type(rel) not in (int, float) or not 1 <= rel <= 10):
-            return None
-        if point:
-            logging.info(f"[Image] judge: craft {int(s)}, relevance {int(rel)} ({r.get('why', '')})")
-            # Relevance has its own floor for every AI picture (2 Dec 2026): through the lower-of-the-two, a format
-            # with a low craft floor (notebook, 5) let a picture "on the topic, not the point" through
-            if int(rel) < IMAGE_RELEVANCE_MIN:
-                logging.info(f"[Image] relevance {int(rel)} < {IMAGE_RELEVANCE_MIN}: readers wouldn't tie it to the post")
-                return 0
-            return min(int(s), int(rel))
-        return int(s)
+        result = look_json(ask, _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM)
     except Exception:
         return None
+    scores = quality.scores(result, branded=bool(brand), extra=extra)
+    if scores is None:
+        return None
+    im.info["visual_quality"] = scores
+    logging.info("[Image] visual review %s", scores)
+    if not quality.passes(scores) or (point and scores["relevance"] < IMAGE_RELEVANCE_MIN):
+        return 0
+    return min(scores["score"], scores.get("relevance", 10))
 
 
 def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K", compose=None, quick: bool = False,
-                   judge_min: int = 0, point: str = "", marker_count: int = 0):
+                   judge_min: int = 0, point: str = "", marker_count: int = 0, brand=None):
     """Draw an image (a second drawing if the first fails or can't be finished), finish it
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
@@ -1932,11 +1932,17 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
     point: the post's text, so the judge also asks whether a stranger would tie the picture to it."""
     from llm import generate_image, look_json
 
+    unavailable = False
+
     def _good(im) -> bool:
+        nonlocal unavailable
         if not judge_min or not IMAGE_JUDGE:
             return True
-        s = _craft_score(im, point)
-        if s is None or s < judge_min:
+        s = _craft_score(im, point, brand)
+        if s is None:
+            unavailable = True
+            return False
+        if s < judge_min:
             logging.info(f"[Image] craft judge {s} < {judge_min}: reads as generic, not used")
             return False
         return True
@@ -1980,6 +1986,8 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
         if _good(final):
             return final
         generic = True   # right, but reads as generic: a repair can't fix that, so straight to a fresh drawing
+    if unavailable or type(verdict.get("ok")) is not bool:
+        return None
     if not generic:
         fix = str(verdict.get("fix") or "").strip()
         logging.info(f"[Image] check: {verdict.get('problems')} -> repair: {fix}")
@@ -1991,13 +1999,19 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
             logging.info(f"[Image] after repair: {'ok' if again.get('ok') is not False else again.get('problems')}")
             if again.get("ok") is True and _good(fixed):
                 return fixed
+            if unavailable or type(again.get("ok")) is not bool:
+                return None
     if quick:   # a first try with a fallback behind it (the Idea picture's metaphor): no third drawing
         logging.info(f"[Image] quick try failed the check: {verdict.get('problems') or 'reads as generic'}")
         return None
+    # Keep fresh attempts specific to the failed criterion without repeating model prose.
+    import visual_quality
+    review = final.info.get("visual_quality", {})
+    retry = visual_quality.retry_hint(review)
     # The repair didn't take: one fresh, simpler drawing, kept only if it passes as drawn. Without it 1 in 5
     # Idea pictures came back as a plain card (21 Nov 2026 audit).
     fresh = _finish(generate_image(
-        prompt + " Keep it simple: fewer, larger objects, every word large and printed clearly, nothing else.",
+        prompt + " " + retry,
         aspect_ratio=ratio, size=size))
     if fresh is not None and _verdict(fresh).get("ok") is True and _good(fresh):
         return fresh
@@ -2032,14 +2046,14 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
         img = _checked_image(_build_concept_prompt(meta_c, look, _region_for(company), "metaphor",
                                                    style=picture_style.for_prompt(company)), meta_check, ratio="4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, meta_c, look, footer, font_key), quick=True,
-                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""))
+                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
         img = _checked_image(_build_concept_prompt(content, look, _region_for(company), medium,
                                                    style=picture_style.for_prompt(company)), check, ratio="4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, content, look, footer, font_key),
-                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""))
+                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None and content.get("metaphor_concept"):
             content["concept_used"] = "artifact"
     if img is not None:
@@ -2069,6 +2083,8 @@ def _words_check(kind: str, words: list, shows: str) -> str:
 
 def _explainer_image(content: dict, company: dict | None):
     """The opt-in standalone explainer. Only reviewed art reaches the final card."""
+    if content.get("_local_explainer"):
+        return None
     import explainer_art
     return explainer_art.render(content,company)
 
@@ -2112,7 +2128,9 @@ def _notebook_image(content: dict, company: dict | None):
               "A facilitator's quick, confident print handwriting with real pen pressure, the way a person writes, never a "
               "handwriting font. Clear and large enough to read on a phone, every word spelled exactly as given. Shot "
               "close: the written page fills most of the frame, the blank left page only a sliver at the edge. The only "
-              "writing on the page is those words. Vertical 4:5.")
+              "writing on the page is those words. Draw one continuous ink motif specific to this task. "
+              "Any props, icons or stamps must contain only abstract strokes, no tiny words, numbers, "
+              "currency symbols or signatures inside them. Vertical 4:5.")
     style = picture_style.for_prompt(company)
     if style:   # the desk, light and colours around the page in the author's own look; the page stays as written
         prompt += (f" The light and colours around the notebook follow the author's own picture style ({style}), "
@@ -2121,7 +2139,7 @@ def _notebook_image(content: dict, company: dict | None):
                          + ". Section numbers (1, 2, 3...) and small hand-drawn icons are part of the design, not extra words.")
     return _checked_image(prompt, check, ratio="4:5", size=AI_IMAGE_SIZE,
                           compose=lambda pic: _cover_crop(pic, IMG_POST_W, IMG_POST_H), judge_min=JUDGE_MIN["notebook"],
-                          point=content.get("post_text", ""))
+                          point=content.get("post_text", ""), brand=_review_brand(company))
 
 
 def _house_highlighter(company: dict | None) -> str:
@@ -2254,7 +2272,7 @@ def render_diagram_png(content: dict, company: dict | None, author: dict | None 
         meta.update(format="diagram", theme=theme, kind=kind)
         if img.info.get("guide_alt"):
             meta["alt"] = img.info["guide_alt"]
-            meta["design"] = img.info.get("guide_layout", "")
+            meta["design"] = img.info.get("guide_design") or img.info.get("guide_layout", "")
         if kind in ("ladder", "pairs"):
             meta["band"] = _BAND_OF_SURFACE[_surface_of(content)]
     buf = io.BytesIO()
@@ -2925,6 +2943,51 @@ def _vary(out: dict, company: dict | None) -> dict:
     return out
 
 
+# Reject clear mismatches before requesting art. A shared word is evidence
+# of a possible connection, never a substitute for the final image review.
+_SCENE_FILLER = set("""
+a an the for and but how with without from this that then into when where who
+are were was have had has our your their they them you there here what will can
+about over under after before more than one two three first next last other
+new old show showing shown image scene picture illustration left right top bottom
+front background foreground work working team teams people business process
+""".split())
+
+
+def _scene_terms(text):
+    terms = re.findall(r"[^\W\d_]+", text.casefold())
+    return {w[:-1] if len(w)>4 and w.endswith("s") else w
+            for w in terms if len(w)>2 and w not in _SCENE_FILLER}
+
+
+def _check_auto_explainer(out, source):
+    """Keep an authored scene local. Discard disconnected automatic sketches."""
+    from narrative_scenes import from_post
+    scene = from_post(source)
+    if scene:
+        _, out["ex_title"], out["ex_labels"] = scene
+        out["_local_explainer"] = True
+        # Generated targets referred to the model's previous labels.
+        out.update(ex_scene="", ex_targets=[])
+        return
+    labels = out["ex_labels"]
+    if not labels and not out["ex_scene"]:
+        return
+    terms = _scene_terms(source)
+    matches = [terms & _scene_terms(label) for label in labels]
+    anchors = set().union(*matches)
+    # One repeated noun cannot establish two different parts of a diagram.
+    # Dropping an unsupported step could also change the author's meaning.
+    if len(matches) < 2 or not all(matches) or len(anchors) < 2:
+        # Unrelated labels must not survive as a fallback illustration either.
+        out.update(ex_title="", ex_labels=[], ex_scene="", ex_targets=[])
+        if out["format"] == "explainer":
+            out["format"] = "note_card"
+    elif not anchors.intersection(_scene_terms(out["ex_scene"])):
+        # Retain the grounded labels for local rendering without buying an image.
+        out.update(ex_scene="", ex_targets=[], _local_explainer=True)
+
+
 def generate_ai_image_post(raw_text: str, company: dict = None, force_format: str = None,
                            has_photos: bool | None = None) -> dict:
     """LLM: pick the strongest idea → a concrete visual concept + caption for the post image.
@@ -3120,6 +3183,11 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "key_line":      (result.get("key_line") or "").strip(),
         "post_text":     drop_author_furniture(_strip_markdown(result.get("post_text", "") or ""), company),
     }
+    # The general sketch path limits labels to five words. Keep authored narrative
+    # fields intact for a matching local illustration, including trailing qualifiers.
+    if force_format not in _IMAGE_FORMATS and (fmt == "explainer" or out["post_shape"] == "mechanism"):
+        from generator import source_of
+        _check_auto_explainer(out, source_of(raw_text))
     # The plain checklist is the weakest list picture (22 Nov 2026: the writer still chose it for 3 of 4 list posts):
     # the same checks go on the ladder, else as pairs. Kept only when neither was written.
     if out["format"] == "diagram" and out["diagram_kind"] == "checklist":
@@ -3370,7 +3438,7 @@ def _ai_photo(content: dict, company: dict, ratio: str = "5:4"):
     check = (f"This photo was made for a LinkedIn post. WHAT IT SHOULD SHOW: {ad.get('moment') or concept}\n"
              "It must carry no readable words at all. People's faces are allowed.")
     return _checked_image(prompt, check, ratio=ratio, size=AI_IMAGE_SIZE, judge_min=JUDGE_MIN["photo"],
-                          point=content.get("post_text", ""))
+                          point=content.get("post_text", ""), brand=_review_brand(company))
 
 
 def _photo_alt(photo, brand: str) -> str:
@@ -3413,7 +3481,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                                   "list": "paper", "stat": "dark", "turn": "paper", "levels": "paper",
                                   "myth": "dark"}.get(layout, "paper"))
                 if img.info.get("guide_layout"):
-                    meta["design"] = img.info["guide_layout"]
+                    meta["design"] = img.info.get("guide_design") or img.info["guide_layout"]
                 if img.info.get("guide_alt"):
                     meta["alt"] = img.info["guide_alt"]
                 if layout == "myth":
@@ -3450,7 +3518,8 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             meta.update(format="object_quote", theme="")
             return _png(img)
         fmt = "quote_card"   # the line on a designed card
-    if fmt == "explainer" and content.get("ex_scene") and len(content.get("ex_labels") or []) >= 2:
+    if (fmt == "explainer" and (content.get("ex_scene") or content.get("_local_explainer"))
+            and len(content.get("ex_labels") or []) >= 2):
         try:
             img = _explainer_image(content, company)
         except Exception:
@@ -3458,7 +3527,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             img = None
         if img is not None:
             meta.update(format="explainer", theme="", alt=img.info.get("guide_alt",""),
-                        design=img.info.get("guide_layout","numbered_art"))
+                        design=img.info.get("guide_design") or img.info.get("guide_layout","numbered_art"))
             return _png(img)
         from teaching_cards import render
         look = _pick_card_theme(theme, company)
@@ -3468,7 +3537,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                      name, (company or {}).get("designation", ""), avatar)
         if img is not None:
             meta.update(format="list_card", theme=look, kind="breakdown", alt=img.info["guide_alt"],
-                        design=img.info.get("guide_layout", ""))
+                        design=img.info.get("guide_design") or img.info.get("guide_layout", ""))
             return _png(img)
         if content.get("dg_left") and content.get("dg_right"):
             content, fmt = {**content, "format": "diagram", "diagram_kind": "compare"}, "diagram"
@@ -3558,7 +3627,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
                              (company or {}).get("designation", ""), avatar_img, content.get("card_tag"))
                 if img is not None:
                     meta["alt"] = img.info["guide_alt"]
-                    meta["design"] = img.info.get("guide_layout", "")
+                    meta["design"] = img.info.get("guide_design") or img.info.get("guide_layout", "")
                 img = img or designs.list_card(look, content.get("card_tag", ""),
                                         content.get("card_headline") or content.get("key_line", ""),
                                         content.get("card_emphasis", ""), designs.points_from(content.get("card_points")),

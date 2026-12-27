@@ -7,8 +7,10 @@ from decimal import Decimal
 from comparison_cards import Card, WHITE, INK, GOLD
 import carousel as C
 import editorial as E
+import narrative_scenes as scenes
 
-LAYOUTS = ("swimlane","heatmap","waterfall","sankey","scatter","multiples")
+LAYOUTS = ("swimlane","heatmap","waterfall","sankey","scatter","multiples",
+           "cycle","lesson","interval",*scenes.ROLES)
 
 
 def require(ok, message):
@@ -39,12 +41,28 @@ def parse(text, layout):
     require(lines and lines[0].lower().startswith("title:"), "Begin with Title: and a short headline.")
     title = lines.pop(0)[6:].strip()
     require(0<len(title)<=70, "Use a headline of 1–70 characters.")
+    if layout in scenes.ROLES:
+        require(scenes.match(title, lines) == layout,
+                "Use one line per label in this order: " + ", ".join(scenes.ROLES[layout])
+                + ". Put a colon after each label." + (" End the title with a question mark." if layout=="decision" else ""))
+        return title, [], lines
     data = [[v.strip() for v in row.split("|")] for row in lines]
     require(data and all(all(row) and len(row)==len(data[0]) for row in data),
             "Use | between values. Fill every cell and keep all rows the same width.")
     cols = len(data[0])
     header = []
-    if layout in ("heatmap","multiples","scatter"):
+    if layout == "lesson":
+        require(cols == 2 and [row[0].casefold() for row in data] == ["rule", "example", "check"],
+                "Enter Rule | text, Example | text and Check | text in that order.")
+        return title, [], data
+    if layout == "cycle":
+        require(cols == 2 and [v.casefold() for v in data[0]] == ["cycle", "action"],
+                "Start with Cycle | Action before the four stages.")
+        data.pop(0)
+        require(len(data) == 4 and unique([r[0] for r in data]),
+                "Use four distinct stages, each with a short action.")
+        return title, [], data
+    if layout in ("heatmap","multiples","scatter","interval"):
         header = data.pop(0)
         require(unique(header), "Use distinct column names.")
     else:
@@ -55,7 +73,10 @@ def parse(text, layout):
                 "Use 2–3 distinct roles across 3–5 steps, in order.")
         return title,owners,data
     require(unique([r[0] for r in data]) or layout=="waterfall", "Give each row a distinct label.")
-    if layout=="heatmap":
+    if layout == "interval":
+        require([v.casefold() for v in header[1:]] == ["low", "median", "high"] and 2 <= len(data) <= 5,
+                "Use Label | Low | Median | High and 2–5 rows in the same unit.")
+    elif layout=="heatmap":
         require(3<=cols<=6 and 2<=len(data)<=5, "Use 2–5 rows and 2–5 value columns.")
     elif layout=="multiples":
         require(4<=cols<=9 and 2<=len(data)<=4, "Use 2–4 series with 3–8 periods.")
@@ -74,6 +95,9 @@ def parse(text, layout):
         require(int(data[0][1])==sum(int(v) for _,v in data[1:]),"Outcomes must add up to the group total.")
     rows = [[row[0]]+[number(v,layout=="waterfall" and 0<i<len(data)-1) for v in row[1:]]
             for i,row in enumerate(data)]
+    if layout == "interval":
+        require(all(lo <= mid <= hi for _, lo, mid, hi in rows),
+                "Every median must fall between its low and high, including either endpoint.")
     return title,header,rows
 
 
@@ -102,6 +126,16 @@ def period_order(labels):
 
 def recommend(raw):
     """Return a layout and explanation, or defer unstructured input to the existing chart path."""
+    if raw.lstrip().lower().startswith("title:"):
+        lines = [line.strip() for line in raw.splitlines() if line.strip()]
+        scene = scenes.match(lines[0][6:].strip(),lines[1:])
+        if scene:
+            parse(raw,scene)
+            return scene, f"Use {scenes.NAMES[scene]} for these labelled lines."
+        # A numeric Before/After series still belongs to the original chart path.
+        if ("|" not in raw and len(lines)>1
+                and re.match(r"(?i)^(before|problem|challenge|visible|yes)\s*:\s*[a-z]",lines[1])):
+            raise ValueError("Check the labelled lines and their order. Use a question title for Yes and No.")
     if "|" not in raw:
         return None
     require(len(raw)<=5000,"Paste up to 5000 characters.")
@@ -121,7 +155,14 @@ def recommend(raw):
         return (layout,"Report combines counts and metric scores." if layout=="report"
                 else "Radar compares two sets of scores on the same scale.")
     require(all(len(r)==len(header) and all(r) for r in table),"Fill every cell and use the same number of columns on each row.")
-    if len(header)==2:
+    normalized = [s.casefold() for s in header]
+    if normalized == ["cycle", "action"]:
+        layout, why = "cycle", "Cycle connects four stages that repeat."
+    elif len(header)==2 and [r[0].casefold() for r in table] == ["rule","example","check"]:
+        layout, why = "lesson", "Lesson pairs a rule with a worked example and a reader check."
+    elif normalized[1:] == ["low", "median", "high"]:
+        layout, why = "interval", "Range shows each median between the supplied endpoints."
+    elif len(header)==2:
         values = [r[1] for r in table]
         if any(re.match(r"[+-]\d",s) for s in values):
             layout,why = "waterfall","Waterfall shows how signed changes lead to the final total."
@@ -151,10 +192,16 @@ def recommend(raw):
     else:
         raise ValueError("Use | between the cells in each row.")
     _,head,rows = parse(raw,layout)
-    return layout,why+" "+takeaway(layout,head,rows)
+    return layout,(why+" "+takeaway(layout,head,rows)).strip()
 
 
 def takeaway(layout,head,rows):
+    if layout == "cycle":
+        return "Repeat from " + rows[0][0] + " after " + rows[-1][0] + "."
+    if layout == "lesson":
+        return ""
+    if layout == "interval":
+        return f"Lowest to highest value across all rows · {min(r[1] for r in rows)} to {max(r[3] for r in rows)}"
     if layout=="swimlane":
         changes = sum(a[0]!=b[0] for a,b in zip(rows,rows[1:]))
         return f"{len(rows)} steps · {len(head)} roles · {changes} "+("handoff" if changes==1 else "handoffs")
@@ -192,6 +239,81 @@ def takeaway(layout,head,rows):
 class Graphic(Card):
     def center(self,s,x,y,w,h,size=37,ink=None):
         self.text(str(s),x,y,w,h,size,28,"bold",ink or self.ink,"center")
+
+    def cycle(self, head, rows):
+        # Number the four quadrants clockwise from the upper left. Draw the curved
+        # arrows at double resolution so the tips stay clean on small previews.
+        from math import cos, sin, radians
+        wheel = Image.new("RGB", (1000,1000), self.bg)
+        ink = ImageDraw.Draw(wheel)
+        colors = [self.hot, C._mix(self.hot,WHITE,.60), WHITE, E._legible(self.accent,self.bg,WHITE)]
+        for i, color in enumerate(colors):
+            angle = 180+i*90
+            def point(a, radius):
+                return (500 + radius*cos(radians(a)), 500 + radius*sin(radians(a)))
+            edge = [point(angle+t, 466) for t in range(2,80)]
+            edge += [point(angle+89,345)]
+            edge += [point(angle+t,224) for t in range(79,1,-1)]
+            edge += [point(angle+12,345)]
+            ink.polygon(edge,fill=color)
+        self.image.paste(wheel.resize((500,500),Image.Resampling.LANCZOS),(290,532))
+        self.center("REPEAT",445,742,190,80,38,self.ink)
+        for i, (stage, action) in enumerate(rows):
+            x = 72 if i in (0,3) else 560
+            y = 340 if i<2 else 1028
+            color = colors[i]
+            self.d.rounded_rectangle((x,y+8,x+68,y+73),13,fill=color)
+            self.center(str(i+1),x,y+8,68,65,39,INK if E._ratio(color,INK)>=4.5 else self.bg)
+            self.text(stage,x+86,y,360,86,49,30,color=color)
+            self.text(action,x,y+87,448,110,40,29,"regular")
+
+    def lesson(self, head, rows):
+        rule, example, check = (r[1] for r in rows)
+        self.rule(352)
+        self.text("THE RULE",72,374,936,56,32,28,color=self.accent)
+        self.text(rule,72,442,936,162,54,37)
+        panel = self.accent
+        ink = WHITE if E._ratio(WHITE,panel)>=4.5 else (0,0,0)
+        self.d.rounded_rectangle((60,635,1020,956),24,fill=panel)
+        self.text("EXAMPLE",108,667,860,48,32,28,color=ink)
+        self.text(example,108,728,864,194,60,36,"display",ink)
+        # A checkbox marks the question as a self-check rather than a second claim.
+        self.d.rounded_rectangle((73,1011,114,1052),8,outline=self.accent,width=4)
+        self.text("CHECK",138,1002,870,58,32,28,color=self.accent)
+        self.text(check,72,1072,936,139,45,32,"regular")
+
+    def interval(self, head, rows):
+        # Exact values stay outside the plot, including coincident endpoints.
+        peak = max(r[3] for r in rows)
+        limit = axis_limit(peak) if peak else Decimal(1)
+        def x(value):
+            return 89 + round(906*value/limit)
+        for i in range(5):
+            tick = limit*i/4
+            at = x(tick)
+            self.d.line((at,454,at,1143),self.tint,width=2)
+            self.text(format(tick.normalize(),"f"),max(72,min(at-92,824)),1146,184,70,31,26,
+                      align="left" if i==0 else "right" if i==4 else "center")
+        self.text(head[0].upper(),72,352,370,74,34,28)
+        for i, label in enumerate(head[1:]):
+            self.text(label,449+i*189,350,181,76,35,27,color=self.hot if i==1 else self.ink,align="right")
+        self.rule(444)
+        step = 680//len(rows)
+        for i, (label, low, mid, high) in enumerate(rows):
+            top = 460+i*step
+            cy = top + step//2
+            # The cell background masks grid lines behind each row of text.
+            self.d.rectangle((72,top,1008,cy+1),fill=self.bg)
+            self.text(label,72,cy-62,370,62,41,28)
+            for j, value in enumerate((low,mid,high)):
+                self.text(str(value),449+j*189,cy-63,181,64,42,26,
+                          color=self.hot if j==1 else self.ink,align="right")
+            y = cy+33
+            self.d.line((x(low),y,x(high),y),fill=self.ink,width=6)
+            for end in (x(low),x(high)):
+                self.d.line((end,y-14,end,y+14),fill=self.ink,width=5)
+            at = x(mid)
+            self.d.ellipse((at-18,y-18,at+18,y+18),fill=self.hot,outline=self.bg,width=4)
 
     def swimlane(self,roles,rows):
         w = 948//len(roles)
@@ -459,17 +581,32 @@ class Graphic(Card):
         self.center("  ·  ".join(head[1:]),72,1222,936,60,30)
 
     def __init__(self,company,layout):
-        dark = layout in ("swimlane","sankey")
+        dark = layout in ("swimlane","sankey","cycle")
         super().__init__(company,dark)
         self.hot = E._legible(GOLD,self.bg,self.ink) if dark else self.accent
         self.tint = C._mix(self.bg,self.ink if dark else self.accent,.11)
 
 
-def render(raw,layout,source,company):
+def render(raw,layout,source,company,scene_design="auto"):
     title,head,rows = parse(raw,layout)
+    require(scene_design == "auto" or scene_design in scenes.DESIGNS.get(layout, ()),
+            "Choose a layout for the selected illustration.")
+    if layout in scenes.ROLES:
+        from teaching_cards import render as guide
+        company = company or {}
+        look = E._looks(company)
+        name = company.get("name") or ""
+        page = guide(dict(look["light"],font=look["font"]), "explainer", title, rows,
+                     name or source.strip(), source.strip() if name else "", None, scene_only=True, scene_design=scene_design)
+        require(page is not None and page.info.get("guide_layout")==layout,
+                "Shorten the title or labels so the illustration fits without cutting text.")
+        buf = io.BytesIO()
+        page.save(buf, "PNG")
+        return buf.getvalue(), title, raw.strip()+("\n"+source.strip() if source.strip() else "")
     card = Graphic(company or {},layout)
     names = {"swimlane":"Handoffs","heatmap":"Heatmap","waterfall":"Waterfall",
-             "sankey":"Flow breakdown","scatter":"Scatter plot","multiples":"Small multiples"}
+             "sankey":"Flow breakdown","scatter":"Scatter plot","multiples":"Small multiples",
+             "interval":"Range","cycle":"Cycle","lesson":"Worked example"}
     card.text((company or {}).get("name") or names[layout],72,41,936,66,37,25)
     card.rule(128)
     card.text(title,72,143,936,185,90,49,"display")

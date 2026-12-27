@@ -12,6 +12,8 @@ import deck_studio as D
 
 
 class ArtTests(unittest.TestCase):
+    review = dict(clean=True, clarity=8, readability=8, originality=7, brand_fit=8)
+
     def setUp(self):
         buf = io.BytesIO()
         Image.new("RGB",(1280,720),(180,64,45)).save(buf,"PNG")
@@ -20,9 +22,9 @@ class ArtTests(unittest.TestCase):
                                              dict(kind="end",text="Start with the open question.")]})
 
     def test_review_and_reuse(self):
-        with patch.object(deck_art.llm,"quick_json",side_effect=[{"source":2,"scene":"A folder opening","cue":"A review checklist"},{"action_matches":True,"subject_matches":True}]) as plan, \
+        with patch.object(deck_art.llm,"quick_json",side_effect=[{"source":2,"scene":"A folder opening","cue":"A review checklist"},{"action_matches":True,"subject_matches":True,"relevance":9}]) as plan, \
              patch.object(deck_art.llm,"generate_image",return_value=self.raw) as image, \
-             patch.object(deck_art.llm,"look_json",return_value={"description":"A folder is being opened.","clean":True}) as blind:
+             patch.object(deck_art.llm,"look_json",return_value=dict(self.review, description="A folder is being opened.")) as blind:
             self.content["cover_art"]=deck_art.create(self.content,{"knowledge":"private note"},["red"])
             self.assertNotIn("private note",plan.call_args.args[0])
             self.assertNotIn("A folder opening",plan.call_args.args[0])
@@ -47,6 +49,16 @@ class ArtTests(unittest.TestCase):
             for _ in range(4):
                 self.assertIsNone(deck_art.create(self.content,{},[]))
 
+    def test_cover_quality_before_post_comparison(self):
+        value = deck_art.prepare(self.raw)
+        for key in ("clarity", "readability", "originality", "brand_fit"):
+            observed = dict(self.review, description="A printed quote changes hands.")
+            observed[key] = 4
+            with patch.object(deck_art.llm, "look_json", return_value=observed), \
+                    patch.object(deck_art.llm, "quick_json") as compare:
+                self.assertFalse(deck_art.relevant(value, ["A quote"], ["red"]))
+                compare.assert_not_called()
+
     def test_image_limits(self):
         for value in ["a"*(deck_art.MAX_ART+1),base64.b64encode(self.raw).decode(),"not valid!"]:
             with self.assertRaises((ValueError,OSError)):
@@ -63,11 +75,13 @@ class ArtTests(unittest.TestCase):
     def test_reject_weak_association(self):
         image=deck_art.prepare(self.raw)
         fields=["Who owns the next move?", "Send the full price to the buyer."]
-        observed={"description":"A baton rings a bell.","clean":True}
+        observed=dict(self.review, description="A baton rings a bell.")
         with patch.object(deck_art.llm,"look_json",return_value=observed):
             for result in [None,{},{"action_matches":True,"subject_matches":False},
                            {"action_matches":False,"subject_matches":True},
-                           {"action_matches":True,"subject_matches":"true"}]:
+                           {"action_matches":True,"subject_matches":"true","relevance":9},
+                           {"action_matches":True,"subject_matches":True,"relevance":6},
+                           {"action_matches":True,"subject_matches":True}]:
                 with patch.object(deck_art.llm,"quick_json",return_value=result) as judge:
                     self.assertFalse(deck_art.relevant(image,fields))
                     self.assertIn(fields[1],judge.call_args.args[0])

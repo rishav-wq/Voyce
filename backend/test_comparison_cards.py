@@ -21,6 +21,37 @@ class Comparisons(unittest.TestCase):
             self.assertEqual(image.size,(1080,1350))
             self.assertIn(self.pair["b"],alt)
 
+    def test_close_slope_values_share_a_visible_range(self):
+        fields = dict(self.data, data="East | 102 | 105\nCentral | 100 | 100\nWest | 99 | 108")
+        image, alt = cc.render("pair_slope", fields, self.profile)
+        self.assertEqual(image.size, (1080,1350))
+        self.assertIn("Scale 99 to 108", alt)
+        self.assertIn("West: April 99, May 108", alt)
+        self.assertIn("Central: April 100, May 100", alt)
+
+    def test_zero_baseline_and_decimal_changes(self):
+        from decimal import Decimal
+        self.assertEqual(cc.Card._change(Decimal("0.00"), Decimal("0")), "0")
+        self.assertEqual(cc.Card._change(Decimal("1.25"), Decimal("3.50")), "+2.25")
+        zero = dict(self.data, data="A | 0 | 0\nB | 0 | 0\nC | 0 | 0")
+        self.assertIn("April 0, May 0", cc.render("pair_data", zero, self.profile)[1])
+        with self.assertRaises(cc.CopyError):
+            cc.render("pair_slope", zero, self.profile)
+
+    def test_revision_does_not_repeat_labels_in_alt(self):
+        fields = dict(self.pair, left="Draft", right="Revision", source="Workshop example")
+        _, alt = cc.render("pair_edit", fields, self.profile)
+        self.assertEqual(alt.count("Draft"), 1)
+        self.assertEqual(alt.count("Revision"), 1)
+        self.assertIn("Workshop example", alt)
+        self.assertNotIn("?.", alt)
+
+    def test_matrix_alt_keeps_criteria_with_their_answers(self):
+        fields = dict(self.pair, left="Plan A", right="Plan B",
+                      rows=[["Owner","Ada","Sam"],["Place","Paris","Rome"],["Time","AM","PM"]])
+        _, alt = cc.render("pair_matrix", fields, self.profile)
+        self.assertIn("Owner: Plan A Ada, Plan B Sam", alt)
+
     def test_brand_contrast(self):
         for color in ("#101c50","#ebde90","#e91276","#16aa9d","#322b36"):
             for dark in (True,False):

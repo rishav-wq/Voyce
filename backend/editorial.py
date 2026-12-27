@@ -1371,7 +1371,7 @@ def render(content: dict, company: dict, author: dict | None = None, last_kind: 
         layout = "quote"
         drawn = _quote_layout(content, company, L, author, avatar)
     img = _done(drawn)
-    for field in ("guide_alt", "guide_layout"):
+    for field in ("guide_alt", "guide_layout", "guide_design", "story_layout"):
         if field in drawn.info:
             img.info[field] = drawn.info[field]
     if layout == "myth":

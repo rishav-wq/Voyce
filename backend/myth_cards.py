@@ -113,7 +113,7 @@ def _illustration(subject, fact, bg, ink, accent):
              f"It must help explain this point: {fact}")
     try:
         return E.C._checked_image(prompt, check, ratio="21:9", size="1K", quick=True,
-                                  judge_min=6, point=fact)
+                                  judge_min=6, point=fact, brand={"palette_rgb": [bg, ink, accent]})
     except Exception:
         logging.warning("Myth illustration unavailable, using the text layout")
         return None

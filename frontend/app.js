@@ -970,7 +970,7 @@ async function generateVariations() {
     if (!res.ok) throw new Error(data.detail || "Couldn't write the rewrites.");
     const alts = (data.variants || []).filter(v => (v || "").trim());
     if (!alts.length) throw new Error("No rewrites came back — try again in a moment.");
-    window._variants = [{ label: "Original", text: post }]
+    window._variants = [{ label: "Original", text: post, truncated: data.source_truncated === true }]
       .concat(alts.map((t, i) => ({ label: `Version ${i + 1}`, text: String(t).trim() })));
     _renderVariants(0);
   } catch (e) {
@@ -1050,6 +1050,7 @@ function _renderVariants(active) {
   _markToolFilled("rewrites", list.length > 1);
   row.innerHTML = `
     <div class="cap-head"><span>Tap one to load it into the post.</span></div>
+    ${list[0]?.truncated ? '<p role="status">Alternate versions used only the first 1,600 characters. Check the original ending for missing facts and qualifications before using a rewrite.</p>' : ''}
     <div class="cap-list">` +
     list.map((v, i) => `
       <div class="cap-opt${i === active ? " on" : ""}" onclick="pickVariant(${i})" role="button" tabindex="0"
@@ -2569,12 +2570,20 @@ let _fmtPostExample = null;
       append("div", pick.mode === "model" ? "AI suggestion based on your draft" : "Based on the structure of your draft").className = "va-note";
       const tile = [...formats.querySelectorAll(".fmt")].find(el => el.dataset.fmt === pick.tile);
       if (!tile || pick.tile === "post") return;
-      const show = append("button", pick.tile === "data_chart" ? "Open chart editor" : "Show this format");
+      const show = append("button", pick.tile === "data_chart" ? "Open visual editor" : "Show this format");
       show.type = "button";
       show.className = "action-btn";
       show.onclick = () => {
         if (!valid(snapshot)) return;
-        if (pick.tile === "data_chart") { openDataChart(); return; }
+        if (pick.tile === "data_chart") {
+          if (sceneRoles[pick.variant] && !document.getElementById("chart-data").value.trim()
+              && !document.getElementById("chart-shot").files?.length) {
+            const radio = document.querySelector('input[name="chart-layout"][value="' + pick.variant + '"]');
+            if (radio) radio.click();
+          }
+          openDataChart();
+          return;
+        }
         if (tile.closest("#fmt-extra")) toggleMoreStyles(true);
         const variant = tile.querySelector(".fmt-variant");
         if (variant && [...variant.options].some(option => option.value === pick.variant)
@@ -2893,7 +2902,8 @@ function showCardSample(select) {
   const tile = select.closest(".fmt");
   const name = select.value === "sheet_auto" ? "sheet_check" : select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
   const thumb = tile.querySelector(".fmt-thumb img");
-  thumb.src = "/static/write-examples/" + name + ".jpg";
+  const updated = ["pair_edit", "pair_matrix", "pair_data", "pair_slope"].includes(name);
+  thumb.src = "/static/write-examples/" + name + ".jpg" + (updated ? "?v=2" : "");
   thumb.alt = select.selectedOptions[0].textContent + " sample";
   const cost = tile.querySelector(".fmt-cost");
   cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
@@ -2964,6 +2974,12 @@ async function makeFormat(kind, el) {
 const reportExample = "Title: Website performance\nPassed: 15\nTo review: 2\nUnmeasured: 1";
 const radarExample = "Metric | With rebuild | Original site\nPhone | 96 | 49\nFreshness | 89 | 40\nTrust | 94 | 67\nConversion | 90 | 52\nAI answers | 97 | 58\nStructured data | 95 | 32\nSearch | 48 | 27\nAccessibility | 54 | 35\nSpeed | 57 | 47";
 const chartHints = {
+  storyboard: ["Use Before, Action, After or Problem, Action, Result on three lines. Include only an outcome you know.", "Title: A stalled referral\nBefore: The brief named no owner.\nAction: We sent a message asking who would call.\nAfter: The partner confirmed a call date."],
+  decision: ["Ask a yes/no question in the title. Give one action each for Yes and No.", "Title: Does the quote include a delivery date?\nYes: Compare the date with the project schedule.\nNo: Ask the supplier for a date before scoring delivery."],
+  iceberg: ["Use Visible for what readers see and Hidden for a documented detail beneath it.", "Title: The work behind a workshop\nVisible: A one-hour session with the team\nHidden: Interviewing participants, testing exercises and revising the brief"],
+  cycle: ["Start with Cycle | Action. Add four distinct stages in clockwise order, each with one short action.", "Title: A weekly product feedback loop\nCycle | Action\nListen | Collect one friction point\nPrioritise | Pick a change to test\nTry | Release it to a small group\nReview | Ask what still gets in the way"],
+  lesson: ["Enter three rows labelled Rule, Example and Check. Keep each explanation short.", "Title: Make the handoff specific\nRule | Name the person responsible and the next action.\nExample | Maya will send the revised quote by Tuesday at noon.\nCheck | Could someone tell who goes next without opening the email thread?"],
+  interval: ["Use a header ending in Low | Median | High. Add 2–5 rows in the same unit. Supply the median for each row.", "Title: Delivery time in days\nRoute | Low | Median | High\nNorth | 2 | 4 | 7\nEast | 3 | 5 | 9\nSouth | 1 | 2 | 5\nWest | 4 | 6 | 8"],
   swimlane: ["Use two or three roles. Enter each step in order, one owner and one action per line.","Title: After the demo, who moves next?\nPartner | Share the buyer’s goal\nSeller | Draft the next step\nBuyer | Confirm the owner\nSeller | Send the recap"],
   heatmap: ["Header plus 2–5 rows and 2–5 columns. Use one measure throughout. No blank cells.","Title: Checkout wait in minutes\nTime | Mon | Tue | Wed | Thu | Fri\n10 am | 3 | 5 | 4 | 6 | 7\nNoon | 7 | 8 | 9 | 8 | 10\n3 pm | 4 | 7 | 8 | 11 | 16\n6 pm | 6 | 6 | 8 | 9 | 12"],
   waterfall: ["Starting amount, 2–4 signed changes, then the final total. All running totals must be nonnegative.","Title: How a 40-hour brief became 52 hours\nPlan | 40\nNew scope | +16\nQA savings | -8\nReview | +4\nFinal | 52"],
@@ -3026,13 +3042,95 @@ const chartHints = {
     "38 teams completed the workshop"
   ]
 };
+// Only copy complete, explicitly labelled lines. Never infer the missing branch or outcome.
+const sceneRoles = {
+  storyboard: [["before", "problem", "challenge"], ["action", "change"], ["after", "result", "outcome"]],
+  decision: [["yes"], ["no"]],
+  iceberg: [["visible"], ["hidden"]]
+};
+function sceneFromPost(kind, post) {
+  const roles = sceneRoles[kind];
+  if (!roles) return "";
+  const lines = post.split(/\n/).map(s => s.trim()).filter(Boolean);
+  if (!lines.length) return "";
+  const title = lines[0].replace(/^title:\s*/i, "");
+  const picked = lines.filter(line => roles.some(group => group.includes(line.split(":")[0].trim().toLowerCase())) && line.includes(":"));
+  if (!title || title.length > 70 || picked.includes(lines[0]) || picked.length !== roles.length ||
+      (kind === "decision" && !title.endsWith("?"))) return "";
+  if (!picked.every((line, i) => roles[i].includes(line.split(":")[0].trim().toLowerCase()) &&
+      line.slice(line.indexOf(":") + 1).trim())) return "";
+  if (picked.every(line => /^\s*[$€£₹]?[-+]?\d[\d.,]*%?\s*$/.test(line.slice(line.indexOf(":") + 1)))) return "";
+  const sample = ["Title: " + title, ...picked].join("\n");
+  return sample.length <= 5000 ? sample : "";
+}
+function syncSceneCopy() {
+  const button = document.getElementById("scene-copy");
+  if (!button) return;
+  const kind = document.querySelector('input[name="chart-layout"]:checked')?.value;
+  button.hidden = !sceneRoles[kind] || !!document.getElementById("chart-data").value.trim()
+    || !sceneFromPost(kind, _postText());
+}
+document.getElementById("scene-copy")?.addEventListener("click", () => {
+  const field = document.getElementById("chart-data");
+  const kind = document.querySelector('input[name="chart-layout"]:checked')?.value;
+  const value = sceneFromPost(kind, _postText());
+  if (!value || field.value.trim()) return syncSceneCopy();
+  field.value = value;
+  field.dispatchEvent(new Event("input"));
+  field.focus();
+});
+const sceneDesigns = {
+  storyboard: {rows:"Vertical rows", columns:"Three columns", outcome:"Highlighted outcome", scene:"Connected scene"},
+  decision: {fork:"Side by side", stacked:"Stacked answers"},
+  iceberg: {peak:"Iceberg on the left", waterline:"Iceberg on the right"}
+};
+const sceneExample = "Title: Two prices at checkout\nBefore: The cart showed the old price.\nAction: We checked the price tag.\nAfter: The receipt matched the shelf price.";
+function updateSceneExample() {
+  const picker = document.getElementById("scene-design");
+  const kind = picker.dataset.kind;
+  if (!sceneDesigns[kind]) return;
+  const auto = picker.value === "auto";
+  const sample = kind === "storyboard" && !auto ? sceneExample : chartHints[kind][1];
+  document.getElementById("scene-design-help").textContent = picker.value === "scene"
+    ? "Use three different objects from one setting, such as a cart, price tag and receipt."
+    : auto ? "Choose automatically based on your wording." : "This layout stays selected for this format.";
+  const image = document.querySelector("#chart-sample img");
+  image.src = "/static/write-examples/chart-" + kind + (auto ? "" : "-" + picker.value) + ".jpg";
+  image.alt = sample;
+  document.getElementById("chart-data").placeholder = sample;
+}
+document.getElementById("scene-design")?.addEventListener("change", () => {
+  updateSceneExample();
+  document.getElementById("chart-sample").open = true;
+});
 function updateChartHint() {
   const selected = document.querySelector('input[name="chart-layout"]:checked');
   const [hint, example] = chartHints[selected?.value] || chartHints.auto;
   document.getElementById("chart-hint").textContent = hint;
   const ta = document.getElementById("chart-data");
-  const structured = ["report", "breakdown", "radar", "swimlane", "heatmap", "waterfall", "sankey", "scatter", "multiples"].includes(selected?.value);
+  const preview = document.getElementById("chart-sample");
+  const hasPreview = !!sceneRoles[selected?.value] || ["cycle", "lesson", "interval"].includes(selected?.value);
+  if (preview) {
+    preview.hidden = !hasPreview;
+    if (hasPreview) {
+      const image = preview.querySelector("img");
+      image.src = "/static/write-examples/chart-" + selected.value + ".jpg";
+      image.alt = example;
+    } else {
+      preview.open = false;
+    }
+  }
+  const picker = document.getElementById("scene-design");
+  const kind = selected?.value || "auto";
+  document.getElementById("scene-design-options").hidden = !sceneDesigns[kind];
+  if (picker.dataset.kind !== kind) {
+    picker.dataset.kind = kind;
+    picker.replaceChildren(new Option("Auto", "auto"));
+    for (const [id, label] of Object.entries(sceneDesigns[kind] || {})) picker.add(new Option(label, id));
+  }
+  const structured = hasPreview || ["report", "breakdown", "radar", "swimlane", "heatmap", "waterfall", "sankey", "scatter", "multiples"].includes(selected?.value);
   ta.placeholder = example;
+  updateSceneExample();
   ta.rows = structured ? Math.min(15, example.split("\n").length + 1) : 5;
   document.getElementById("report-tools").hidden = !structured;
   document.getElementById("report-size").hidden = selected?.value !== "report";
@@ -3055,12 +3153,14 @@ document.getElementById("report-example")?.addEventListener("click", () => {
 
 let chartSuggestionVersion = 0;
 function resetChartSuggestion() {
+  syncSceneCopy();
   chartSuggestionVersion++;
   const data = document.getElementById("chart-data").value.trim();
   const auto = document.querySelector('input[name="chart-layout"]:checked')?.value === "auto";
   if (auto) document.getElementById("chart-data").rows = Math.max(5, Math.min(15, data.split("\n").length + 1));
   const btn = document.getElementById("chart-suggest");
-  btn.hidden = !auto || !data.includes("|") || !!document.getElementById("chart-shot").files?.length;
+  const labelled = /^title:/i.test(data) && Object.keys(sceneRoles).some(key => sceneFromPost(key, data));
+  btn.hidden = !auto || !(data.includes("|") || labelled) || !!document.getElementById("chart-shot").files?.length;
   btn.disabled = false;
   document.getElementById("chart-suggestion").textContent = "";
 }
@@ -3103,6 +3203,7 @@ function openDataChart(el) {
   const panel = document.getElementById("data-chart");
   if (!panel) return;
   panel.hidden = false;
+  syncSceneCopy();
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
   const ta = document.getElementById("chart-data");
   if (ta) ta.focus();
@@ -3133,6 +3234,7 @@ async function makeDataChart(btn) {
   try {
     const before = _attachB64;
     const extra = { style: "data_chart", chart_data: data, chart_source: source,
+                    scene_design: document.getElementById("scene-design")?.value || "auto",
                     chart_layout: document.querySelector('input[name="chart-layout"]:checked')?.value || "auto",
                     chart_wide: !!document.querySelector('input[name="chart-layout"][value="report"]:checked') && document.getElementById("chart-size")?.value === "wide",
                     chart_image_b64: shot ? await _fileAsBase64(shot) : "" };
