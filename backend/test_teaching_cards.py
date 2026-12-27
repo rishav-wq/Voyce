@@ -14,6 +14,28 @@ class TeachingCards(unittest.TestCase):
     sketch = dict(format="explainer", ex_title="Why handoffs stall", ex_scene="An inbox",
                   ex_labels=["No owner", "No reply date"])
 
+    def test_labeled_list_preserves_detail_and_respects_layout_rotation(self):
+        items = ["Replay: Choose a real call.", "Listen: Find the turning point.",
+                 "Practice: Try a different question."]
+        def render(values, avoid=()):
+            return T.render({}, "list", "Coaching", values, "Alex", "", None, avoid=avoid)
+        img = render(items)
+        self.assertEqual(img.info["guide_layout"], "labeled_rows")
+        for value in items:
+            self.assertIn(value, img.info["guide_alt"])
+        self.assertEqual(render(items, ("labeled_rows",)).info["guide_layout"], "list")
+        self.assertEqual(render(items[:2]+["Visit https://example.com"]).info["guide_layout"], "list")
+
+    def test_quote_keeps_closing_phrase_and_all_words(self):
+        import designs
+        line = "Your best salesperson is often your worst sales coach."
+        with patch.object(C, "CARD_FAMILY_EDITORIAL", True), patch.object(designs, "_write", wraps=designs._write) as draw:
+            C.render_ai_image_png(dict(format="quote_card", forced=True, card_headline=line,
+                                       card_emphasis="worst sales coach"), self.company, theme="light")
+        parts = [call.args[1] for call in draw.call_args_list]
+        self.assertEqual(" ".join(parts), line)
+        self.assertEqual(parts[-1], "worst sales coach.")
+
     def test_framework_keeps_every_label(self):
         items = ["Part " + str(i) for i in range(1, 8)]
         drawn = []

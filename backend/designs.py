@@ -1277,7 +1277,8 @@ def quote_card(t: dict, line: str, emph: str, sub: str, tag: str, name: str, tit
         _eyebrow(d, tag, M, M, t["accent"])
     fs = _fit(d, sub, (36, 33, 30), _body, mw, 3) if sub else None
     hs = (_block_h(d, sub, fs, mw, 10 * S) + 40 * S) if sub else 0
-    mark = 150 * S
+    mark = 104 * S
+    accent = t["accent"] if _contrast(t["accent"], t["bg"]) >= 4.5 else t["ink"]
     # the largest size that fits the width AND the height above the signature: a nine-word line
     # set at the widest size ran down into the author's name
     room = foot - 40 * S - top - mark - 50 * S - hs
@@ -1292,10 +1293,45 @@ def quote_card(t: dict, line: str, emph: str, sub: str, tag: str, name: str, tit
     if f is None:   # very long: the smallest size, and a smaller quote mark to make room
         f, mark = _display(58, t), 96 * S
     hq = _block_h(d, line, f, mw, 18 * S, emph)
+    # Preserve the original punctuation and wording. Only isolate a closing
+    # phrase when it fits on one line without shrinking the quote substantially.
+    ending = None
+    words = _tokens(line, emph)
+    n = sum(hot for _, hot in words)
+    if C.CARD_FAMILY_EDITORIAL and 1 <= n <= 4 and len(words)-n >= 2 and all(hot for _,hot in words[-n:]):
+        import editorial
+        intro = " ".join(w for w,_ in words[:-n])
+        tail = " ".join(w for w,_ in words[-n:])
+        for size in (150, 136, 124, 112, 104, 96, 88):
+            face, italic = _display(size, t), editorial.serif(size, italic=True)
+            if face.size < .76 * f.size:
+                break
+            if _line_w(d, words[-n:], italic) > mw - 16*S:
+                continue
+            lines = _wrap(d, intro, face, mw)
+            if len(lines) >= 2 and len(lines[-1]) == 1 and len(lines[-2]) >= 3:
+                pair = lines[-2][-1:] + lines[-1]
+                if _line_w(d, pair, face) <= mw:
+                    lines[-2].pop()
+                    lines[-1] = pair
+            if any(_line_w(d, ln, face) > mw for ln in lines) or _ragged(lines + [words[-n:]]):
+                continue
+            height = _block_h(d, intro, face, mw, 18*S) + 18*S + _block_h(d, tail, italic, mw, 18*S)
+            if height <= room:
+                f, ending, hq = face, (lines, tail, italic), height
+                break
     block = mark + 50 * S + hq + hs
     y = top + max(0, (foot - 40 * S - top - block) // 2)
-    _quote_mark(d, M, y, mark, t["accent"])
-    y = _write(d, line, f, M, y + mark + 50 * S, mw, t["ink"], 18 * S, emph, t["accent"])
+    _quote_mark(d, M, y, mark, accent)
+    d.line((M + mark + 50*S, y + mark//2, W-M, y + mark//2), fill=t["rule"], width=3*S)
+    y += mark + 50 * S
+    if ending:
+        lines, tail, italic = ending
+        for ln in lines:
+            y = _write(d, " ".join(w for w,_ in ln), f, M, y, mw, t["ink"], 18*S)
+        y = _write(d, tail, italic, M, y, mw, accent, 18*S)
+    else:
+        y = _write(d, line, f, M, y, mw, t["ink"], 18*S, emph, accent)
     if sub:
         _write(d, sub, fs, M, y + 40 * S - 18 * S, mw, t["body"], 10 * S)
     d.rectangle([M, foot, W - M, foot + 2 * S], fill=t["rule"])

@@ -2734,6 +2734,10 @@ let _fmtPostExample = null;
       show.className = "action-btn";
       show.onclick = () => {
         if (!valid(snapshot)) return;
+        if (tile.hidden) {
+          const target = Object.keys(formatGroups).find(key => formatGroups[key].includes(pick.tile));
+          filterFormats(target || "all");
+        }
         if (pick.tile === "data_chart") {
           if (sceneRoles[pick.variant] && !document.getElementById("chart-data").value.trim()
               && !document.getElementById("chart-shot").files?.length) {
@@ -2743,7 +2747,7 @@ let _fmtPostExample = null;
           openDataChart();
           return;
         }
-        if (tile.closest("#fmt-extra")) toggleMoreStyles(true);
+
         const variant = tile.querySelector(".fmt-variant");
         if (variant && [...variant.options].some(option => option.value === pick.variant)
             && variant.value !== pick.variant) {
@@ -2772,7 +2776,7 @@ function _syncFormats() {
   document.getElementById("formats-k").textContent = hasPost ? "Make it" : "What Voyce makes from your idea";
   document.getElementById("formats-sub").textContent = hasPost
     ? "your post is written · click any format to make it from the post"
-    : "examples · write your post above, then make any of these from it";
+    : "Format examples · Write a post above to create your own.";
   const thumb = f.querySelector('[data-fmt="post"] .fmt-thumb'), cost = f.querySelector('[data-fmt="post"] .fmt-cost');
   if (_fmtPostExample === null && thumb) _fmtPostExample = thumb.innerHTML;
   if (thumb) {
@@ -2915,6 +2919,7 @@ function _syncOwnDesign() {
     if (rlabel) rlabel.title = _ownDesignHome.rtitle;
     _FORMAT_NAMES.concept = "Idea picture";
   }
+  filterFormats(document.getElementById("format-gallery")?.dataset.group);
 }
 
 const _TEACH_Q = "What advice do you find yourself repeating to clients?";
@@ -3467,21 +3472,41 @@ async function makeDataChart(btn) {
     if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "Make the chart"; }
   }
 }
-// Six formats on show, the rest behind one button (23 Nov 2026: fourteen at once was too much). The open or
-// closed state is a per-browser convenience, so storage failing only means it starts closed.
-function toggleMoreStyles(force) {
-  const b = document.getElementById("fmt-toggle"), x = document.getElementById("fmt-extra");
-  if (!b || !x) return;
-  const open = typeof force === "boolean" ? force : x.hidden;
-  x.hidden = !open;
-  b.setAttribute("aria-expanded", String(open));
-  b.textContent = open ? "Fewer styles" : `More styles (${x.querySelectorAll(".fmt").length})`;
-  if (typeof force !== "boolean") { try { localStorage.setItem("cm_more_styles", open ? "1" : "0"); } catch (e) {} }
+// One set of tiles retains each selection when switching categories.
+const formatGroups = {
+  start: ["post","your_photo","carousel","explainer","diagram","list"],
+  guide: ["carousel","diagram","list","sheet","data_chart"],
+  compare: ["pair","myth","diagram","data_chart"],
+  words: ["post","hook","quote","page","note","notebook"],
+  art: ["your_photo","explainer","concept","notebook"]
+};
+function filterFormats(group, remember = false) {
+  const grid = document.getElementById("format-gallery");
+  if (!grid) return;
+  if (group !== "all" && !Object.hasOwn(formatGroups, group)) group = "start";
+  const tiles = grid.querySelectorAll(".fmt");
+  grid.dataset.group = group;
+  for (const tile of tiles) {
+    tile.hidden = group !== "all" && !formatGroups[group].includes(tile.dataset.fmt)
+      && !(group === "start" && tile.classList.contains("fmt-own-tile"));
+  }
+  document.querySelectorAll(".format-filters button").forEach(btn => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.group === group));
+    if (btn.dataset.group === "all") btn.textContent = "All formats (" + tiles.length + ")";
+  });
+  if (remember) {
+    try { localStorage.setItem("cm_format_group", group); } catch (_) {}
+  }
 }
 document.addEventListener("DOMContentLoaded", () => {
-  let open = false;
-  try { open = localStorage.getItem("cm_more_styles") === "1"; } catch (e) {}
-  toggleMoreStyles(open);
+  let group;
+  try {
+    group = localStorage.getItem("cm_format_group") || (localStorage.getItem("cm_more_styles") === "1" ? "all" : "start");
+  } catch (_) {}
+  document.querySelectorAll(".format-filters button").forEach(btn => {
+    btn.addEventListener("click", () => filterFormats(btn.dataset.group, true));
+  });
+  filterFormats(group);
 });
 (() => {   // the tiles and the ready bar follow the post: shown, cleared, edited, or opened from a draft
   // The slide-out and its scrim move to the page's top level, so the scrim covers the menu too

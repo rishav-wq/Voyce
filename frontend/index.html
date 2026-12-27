@@ -852,19 +852,24 @@
     .fmt-make { display: none; position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 3; background: #24365e; color: #fff; border: none; border-radius: 8px; padding: 8px; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
     .fmt-make:disabled { opacity: .7; cursor: progress; }
     /* Before a post exists the tiles are examples: labelled, no buttons. With one written, each can be made. */
-    .formats[data-mode="examples"] .fmt-thumb:not(.fmt-text)::after { content: "Example"; position: absolute; top: 6px; left: 6px; z-index: 2;
-      background: rgba(22,24,29,.78); color: #fff; font-size: 10px; font-weight: 700; border-radius: 5px; padding: 1px 6px; }
     .formats[data-mode="examples"] .fmt-more { display: none; }
     .formats[data-mode="make"] .fmt-make { display: block; }
     .formats[data-mode="make"] .fmt:not([data-fmt="post"]) .fmt-thumb::before { content: ""; position: absolute; inset: 0; z-index: 1; background: rgba(245,246,249,.55); }
     .formats[data-mode="make"] .fmt[data-fmt="post"] { border: 2px solid #18a07a; }
     .formats[data-mode="make"] .fmt[data-fmt="post"] .fmt-ok { display: inline-block; }
     .fmt.made { border: 2px solid #18a07a; }
-    .fmt-toggle { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; background: #fff; border: 1.5px solid #d3d8e0; border-radius: 9px;
-      padding: 7px 13px; font: inherit; font-size: 13px; font-weight: 700; color: #24365e; cursor: pointer; }
-    .fmt-toggle:hover { border-color: #24365e; } .fmt-toggle::after { content: "▾"; font-size: 11px; }
-    .fmt-toggle[aria-expanded="true"]::after { content: "▴"; }
-    .fmt-extra { margin-top: 10px; } .fmt-extra[hidden] { display: none; }
+    .format-filters { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0; }
+    .format-filters button { font:inherit; font-size:13px; font-weight:600; line-height:1.3; border-radius:20px; border:1px solid #d7dfeb; color:#364765; background:#fff; padding:9px 14px; cursor:pointer; }
+    .format-filters button:hover { border-color:#24365e; }
+    .format-filters button[aria-pressed="true"] { color:white; background:#24365e; border-color:#24365e; }
+    .format-filters button:focus-visible { outline:3px solid #6495ed; outline-offset:2px; }
+    #format-gallery .fmt[hidden] { display:none; }
+    #format-gallery .fmt-hd { flex-wrap:wrap; }
+    #format-gallery .fmt-variant { max-width:100%; }
+    @media(max-width:600px) {
+      .format-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+      .format-filters button { font-size:12px; padding:6px 3px; min-height:42px; border-radius:10px; }
+    }
     .fmt-more { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: #6d7482; }
     .formats:not([data-mode="make"]) #visual-advice, #visual-result:empty { display: none; }
     #visual-advice { margin: 12px 0 16px; padding: 15px; background: #f6f8fc; border: 1px solid #dbe3f3; border-radius: 12px; color: #213253; font-size: 14px; }
@@ -1317,7 +1322,7 @@
 
     <!-- Every format, shown before anything is made. With a post written, each one is a click away. -->
     <section class="formats" id="formats" data-mode="examples">
-      <div class="sec-k"><span id="formats-k">What Voyce makes from your idea</span> <span id="formats-sub">examples · write your post above, then make any of these from it</span></div>
+      <div class="sec-k"><span id="formats-k">What Voyce makes from your idea</span> <span id="formats-sub">Format examples · Write a post above to create your own.</span></div>
       <aside id="visual-advice" aria-label="Visual recommendation">
         <div class="va-head">
           <b>Which visual fits this post?</b>
@@ -1343,8 +1348,15 @@
         </details>
         <div id="visual-result" role="status" aria-live="polite"></div>
       </aside>
-      <!-- The six that do best on LinkedIn (picture research, 22 Nov 2026) on show; the rest one click away -->
-      <div class="fmt-grid">
+      <div class="format-filters" role="group" aria-label="Filter formats">
+        <button type="button" data-group="start" aria-pressed="true">Essentials</button>
+        <button type="button" data-group="guide" aria-pressed="false">Guides &amp; data</button>
+        <button type="button" data-group="compare" aria-pressed="false">Comparisons</button>
+        <button type="button" data-group="words" aria-pressed="false">Author &amp; notes</button>
+        <button type="button" data-group="art" aria-pressed="false">Photos &amp; art</button>
+        <button type="button" data-group="all" aria-pressed="false">All formats</button>
+      </div>
+      <div class="fmt-grid" id="format-gallery">
         <div class="fmt" data-fmt="post">
           <div class="fmt-hd"><b>Post text</b><span class="fmt-ok">✓ Ready</span></div>
           <div class="fmt-thumb fmt-text"><b>Your best salesperson is often your worst sales coach.</b><br>They close because of instinct they can't explain. Promote them to manager and the team gets stories, not a method.</div>
@@ -1365,19 +1377,16 @@
           <div class="fmt-thumb"><img src="/static/write-examples/explainer.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('explainer', this)">Make it</button></div>
           <div class="fmt-cost ai">Uses 1 generation + 1 AI picture</div>
         </div>
-              <div class="fmt" data-fmt="diagram">
+        <div class="fmt" data-fmt="diagram">
           <div class="fmt-hd"><b>Diagram</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/diagram.jpg?v=3" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('diagram', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="list">
           <div class="fmt-hd"><b>List card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/list-card.jpg?v=4" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('list', this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/list-card.jpg?v=5" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('list', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
-      </div>
-      <button type="button" class="fmt-toggle" id="fmt-toggle" aria-expanded="false" aria-controls="fmt-extra" onclick="toggleMoreStyles()">More styles</button>
-      <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
         <div class="fmt" data-fmt="sheet">
           <div class="fmt-hd"><b>Cheat sheet</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/sheet_check.jpg?v=4" alt="Checklist sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
@@ -1431,7 +1440,7 @@
         </div>
         <div class="fmt" data-fmt="quote">
           <div class="fmt-hd"><b>Quote card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/quote-card.jpg?v=3" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('quote', this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/quote-card.jpg?v=4" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('quote', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="page">
@@ -1768,7 +1777,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=74"></script>
+  <script src="/static/app.js?v=75"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

@@ -139,12 +139,29 @@ class Guide(Page):
         self.im.info["guide_layout"] = "illustrated_labels"
         return True
 
+    def labeled_rows(self, items, bottom):
+        parts = [value.partition(": ") for value in items]
+        if not all(sep and detail.strip() and 1 <= len(label.split()) <= 3
+                   and len(label) <= 22 and ":" not in label for label,sep,detail in parts):
+            return False
+        step = (bottom-424)//len(items)
+        for i,(label,_,detail) in enumerate(parts):
+            y = 424 + i*step
+            if i:
+                self.d.line((80,y,1000,y),self.rule_color,3)
+            self.text(f"{i+1:02}",(80,y,112,step),56,"bold",self.hot)
+            self.text(label+":",(208,y+step//2-76,792,76),54,"bold",self.hot)
+            self.text(detail,(208,y+step//2,792,min(90,step//2-12)),48,"regular")
+        return True
+
     def grid(self, items, bottom):
         height = (bottom-448)//2
         for i, value in enumerate(items):
             x, y = 80+(i%2)*470, 428+(i//2)*(height+20)
             self.d.rounded_rectangle((x,y,x+450,y+height), radius=28, fill=self.tint)
-            self.text(f"{i+1:02}", (x+34,y+27,200,70), 56, "bold", self.hot)
+            self.d.ellipse((x+34,y+26,x+110,y+102), fill=self.hot)
+            self.d.text((x+72,y+64),str(i+1),font=self.typeface(40,"bold"),anchor="mm",fill=self.bg)
+            self.d.line((x+136,y+64,x+416,y+64),self.rule_color,3)
             self.text(value, (x+34,y+110,384,height-138), 52, "bold")
 
     def rows(self, kind, items, bottom):
@@ -208,6 +225,13 @@ def render(theme, kind, heading, items, name, title, avatar, tag="", note="", st
         page.signature(name, title, avatar)
         if note:
             page.text(note, (80,1076,920,105), 40, "regular", page.hot)
+        if kind=="list" and 2 <= len(items) <= 4 and "labeled_rows" not in avoid:
+            try:
+                if page.labeled_rows(items, bottom):
+                    page.im.info["guide_layout"] = "labeled_rows"
+                    return page.im
+            except OverflowError:
+                page.d.rectangle((80,424,1000,bottom), page.bg)
         if kind=="list" and len(items)==4 and max(map(len,items))<=32 and "grid" not in avoid:
             try:
                 page.grid(items, bottom)
