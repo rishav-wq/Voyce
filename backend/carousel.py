@@ -1413,8 +1413,24 @@ image_words: every word written on the objects, as a list of short strings, max 
   (every extra word is one more the image model can misspell). Each string sits whole on one
   object: never one word spread across two objects.
 How good concept pictures work:
-- Before answering, think of three different metaphors and keep the one a stranger would get
-  fastest. If it would fit any post on the topic, it is not sharp enough.
+- Pick the moment the reader can see a decision change the outcome. Compare a real object in use,
+  an observable consequence and a metaphor. Keep the most specific. For abstract business advice,
+  ask what visibly moved, was crossed out, was left blank or became blocked as a result.
+- For software, prefer the decisive interaction on the actual screen, viewed tight and straight on.
+  Skip the laptop bezel, full dashboard and paper mockups unless they are the subject of the post.
+  Frame one primary action large, with only enough of the previous state to explain the contrast.
+- For consulting or strategy show the actual choice and its cost in one frame. Avoid generic office
+  props, miniature reports and stacks of paper that could mean anything. No invented metrics.
+- At 320 pixels wide, use at most two short labels, ideally three words each. Give the primary
+  label at least half the scene width. The headline adds meaning even if the labels are hidden.
+- Check that the headline preserves uncertainty and scope. An unclear decision owner does not
+  imply that nobody has authority. A delayed action does not mean an impossible action.
+- For capacity, swaps or handoffs, choose ONE instant with consistent counts. If one item
+  is moving out, its old slot is empty. State how many slots are occupied, how many are empty
+  and where the incoming and outgoing items sit. Never put one object in two places at once.
+- Check the labels against image_concept. Each must have a specified home in the scene.
+  Keep titles out of the picture when the headline already gives that context. For software,
+  put the main action on one line. For decisions, show what visibly changed in a single row.
 - BUILD IT ON THE READER'S OWN ARTIFACT. First name reader_artifact: one specific thing only THE
   READER handles in their job, in their own terms (an AWS Competency validation checklist, an RBI
   inspection report, a quarterly board pack, a creator's rate card on a campaign brief, a CFO's
@@ -1741,11 +1757,16 @@ def _location_prompt(content, theme, region):
     return (
         "Make a single landscape 4:3 editorial photograph, edge to edge. "
         f"{_LOCATION_SHOTS[shot]} Subject: {content.get('image_concept', '')} "
-        "Photograph the actual objects at work. Use the full frame, leaving a small safety margin "
+        "Photograph the actual objects at work. Crop tightly around the decisive contrast. "
+        "Keep the main action or control at least half the image width. When the subject is a "
+        "screen, fill the frame with the working area, without glare, bezel or browser chrome. "
+        "Use the full frame, leaving a small safety margin "
         "around the evidence. Use a real setting with subtle wear, no studio sweep, floating cutouts, "
         "arrows, annotations, circles, collage, frames, logos, watermarks, people or faces. "
         "No headline or footer. The only text allowed is exactly these labels, once each, large "
-        f"and legible: {words}. Leave other markings blank. "
+        f"and legible: {words}. Each label needs strong contrast and letters at least 6 percent "
+        "of the photo height for legibility at 320 pixels wide. Keep button text on one line. "
+        "Leave other markings blank. "
         f"Use {_describe_color(theme['accent'])} as a restrained accent if natural. "
         + (f"Use materials appropriate to {region}." if region else "")
     )
@@ -2052,7 +2073,12 @@ def _review_brand(company):
     return {k: v for k, v in (("accent_rgb", accent), ("style", style)) if v}
 
 
-def _craft_score(im, point: str = "", brand=None) -> int | None:
+def _label_text(value):
+    # Preserve digits, punctuation, units and signs. Ignore case and line wrapping.
+    return " ".join(value.casefold().split())
+
+
+def _craft_score(im, point: str = "", brand=None, *, phone_labels=None) -> int | None:
     """Return the existing craft/relevance score, 0 for a veto, None for no review."""
     if not IMAGE_JUDGE:
         return None
@@ -2061,25 +2087,40 @@ def _craft_score(im, point: str = "", brand=None) -> int | None:
     ask = ("Return one JSON object. Include score for overall craft as an integer from 1 to 10. "
            + quality.instructions(brand))
     extra = ["score"]
+    if phone_labels is not None:
+        ask += (" This is the actual feed-size preview. Judge the detail visible at this size. "
+                "Before interpreting the post, return object_labels as a JSON list of the exact "
+                "legible labels on objects or controls in the scene, one string per label. "
+                "Exclude the headline and byline. Omit text you cannot read. Never infer it from context.")
     if point:
         extra.append("relevance")
         ask += quality.meaning_prompt(point)
     try:
-        result = look_json(ask, _small_jpeg(im.copy(), 1100), system=_CRAFT_SYSTEM)
+        edge = 400 if phone_labels is not None else 1100
+        result = look_json(ask, _small_jpeg(im.copy(), edge), system=_CRAFT_SYSTEM)
     except Exception:
         return None
     scores = quality.scores(result, branded=bool(brand), extra=extra)
     if scores is None:
         return None
+    if phone_labels:
+        labels = result.get("object_labels")
+        if not isinstance(labels, list) or not all(isinstance(label, str) for label in labels):
+            return None
+        # Compare with the planner locally, without giving expected strings to the craft reviewer.
+        from collections import Counter
+        if Counter(map(_label_text, phone_labels)) - Counter(map(_label_text, labels)):
+            scores["unreadable_labels"] = True
     im.info["visual_quality"] = scores
     logging.info("[Image] visual review %s", scores)
-    if not quality.passes(scores) or (point and scores["relevance"] < IMAGE_RELEVANCE_MIN):
+    if (scores.get("unreadable_labels") or not quality.passes(scores)
+            or (point and scores["relevance"] < IMAGE_RELEVANCE_MIN)):
         return 0
     return min(scores["score"], scores.get("relevance", 10))
 
 
 def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K", compose=None, quick: bool = False,
-                   judge_min: int = 0, point: str = "", marker_count: int = 0, brand=None, concept_review=False):
+                   judge_min: int = 0, point: str = "", marker_count: int = 0, brand=None, concept_review=False, phone_labels=()):
     """Draw an image (a second drawing if the first fails or can't be finished), finish it
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
@@ -2096,7 +2137,8 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
         nonlocal unavailable
         if not judge_min or not IMAGE_JUDGE:
             return True
-        s = _craft_score(im, point, brand)
+        s = (_craft_score(im, point, brand, phone_labels=phone_labels)
+             if concept_review else _craft_score(im, point, brand))
         if s is None:
             unavailable = True
             return False
@@ -2144,7 +2186,7 @@ lesson fails even if it follows the brief. If disconnected, set ok to false."""
         except Exception:
             return {}
 
-    b = final = None
+    b = final = fixed = None
     for _ in range(2):
         b = generate_image(prompt, aspect_ratio=ratio, size=size)
         final = _finish(b)
@@ -2179,8 +2221,15 @@ lesson fails even if it follows the brief. If disconnected, set ok to false."""
         return None
     # Keep fresh attempts specific to the failed criterion without repeating model prose.
     import visual_quality
-    review = final.info.get("visual_quality", {})
-    retry = visual_quality.retry_hint(review)
+    reviewed = fixed if fixed is not None and "visual_quality" in fixed.info else final
+    review = reviewed.info.get("visual_quality", {})
+    retry = ("Move closer. Make the required labels much larger, front-facing, sharply focused "
+             "and high contrast. Remove any props competing with them."
+             if review.get("unreadable_labels") else visual_quality.retry_hint(review))
+    if concept_review and not review and verdict.get("connected") is False:
+        retry = ("Show just one instant. Make the cause and its consequence visible together. "
+                 "Verify counts, positions and direction of movement. An item that moved must "
+                 "leave its original position vacant. Remove ambiguous props.")
     # The repair didn't take: one fresh, simpler drawing, kept only if it passes as drawn. Without it 1 in 5
     # Idea pictures came back as a plain card (21 Nov 2026 audit).
     fresh = _finish(generate_image(
@@ -2225,7 +2274,8 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
         img = _checked_image(_build_concept_prompt(meta_c, look, _region_for(company), "metaphor",
                                                    style=picture_style.for_prompt(company)), meta_check, ratio="4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, meta_c, look, footer, font_key), quick=True,
-                             judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
+                             phone_labels=meta_c["image_words"], judge_min=JUDGE_MIN["concept"], concept_review=True,
+                             point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
@@ -2234,7 +2284,8 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
                                         style=picture_style.for_prompt(company)))
         img = _checked_image(prompt, check, ratio="4:3" if location else "4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, planned, look, footer, font_key),
-                             judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
+                             phone_labels=words, judge_min=JUDGE_MIN["concept"], concept_review=True,
+                             point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None and (location or content.get("metaphor_concept")):
             content["concept_used"] = shot if location else "artifact"
     if img is not None:

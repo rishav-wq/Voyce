@@ -19,6 +19,36 @@ class ReviewTests(unittest.TestCase):
         self.im.save(buf,"PNG")
         self.raw = buf.getvalue()
 
+    def test_phone_transcript_is_read_from_feed_size_without_label_hints(self):
+        picture = Image.new("RGB", (1080,1350), "white")
+        with patch("llm.look_json", return_value=dict(self.good, object_labels=["OPEN", "import\nproject"])) as review:
+            self.assertEqual(C._craft_score(picture, "Point", phone_labels=["Import project","Open"]),10)
+            prompt, jpg = review.call_args.args
+            self.assertNotIn("Import project", prompt)
+            self.assertEqual(Image.open(io.BytesIO(jpg)).size, (320,400))
+            self.assertEqual(C._craft_score(picture, "Point"),10)
+            self.assertEqual(Image.open(io.BytesIO(review.call_args.args[1])).size, (880,1100))
+
+    def test_missing_label_rejects_even_a_high_score(self):
+        for expected, actual in [(["-5%"],["5%"]), (["A","A"],["A"]), (["Not ready"],["Ready"])]:
+            with patch("llm.look_json", return_value=dict(self.good,object_labels=actual)):
+                self.assertEqual(C._craft_score(self.im,"Point",phone_labels=expected),0)
+                self.assertTrue(self.im.info["visual_quality"]["unreadable_labels"])
+                self.assertEqual(self.im.info["visual_quality"]["readability"],9)
+        with patch("llm.look_json",return_value=self.good):
+            self.assertIsNone(C._craft_score(self.im,"Point",phone_labels=["Open"]))
+            self.assertEqual(C._craft_score(self.im,"Point",phone_labels=[]),10)
+
+    def test_failed_phone_read_after_repair_guides_the_final_attempt(self):
+        ok = dict(ok=True,connected=True,visual_evidence="A signed order.")
+        results = [dict(ok=False, fix="Correct spelling"),ok,dict(self.good,object_labels=[]),
+                   ok,dict(self.good,object_labels=["Signed"])]
+        with patch("llm.look_json",side_effect=results), patch("llm.generate_image",return_value=self.raw) as draw:
+            self.assertIsNotNone(C._checked_image("Draw", "Check", concept_review=True,
+                                                 phone_labels=["Signed"], judge_min=7,point="An order"))
+            self.assertEqual(draw.call_count,3)
+            self.assertIn("required labels much larger",draw.call_args.args[0])
+
     def test_each_dimension_blocks_independently(self):
         for field in self.good:
             with self.subTest(field=field), patch("llm.look_json", return_value={**self.good, field:2}):
@@ -27,6 +57,13 @@ class ReviewTests(unittest.TestCase):
                     self.assertIsNone(score)
                 else:
                     self.assertLess(score, 7)
+
+    def test_disconnected_concept_gets_a_spatial_retry(self):
+        failed = dict(ok=False, connected=False, fix="")
+        with patch("llm.look_json", return_value=failed), patch("llm.generate_image",return_value=self.raw) as draw:
+            self.assertIsNone(C._checked_image("Draw","Check",concept_review=True))
+            self.assertEqual(draw.call_count,2)
+            self.assertIn("Verify counts",draw.call_args.args[0])
 
     def test_action_conflict_overrides_high_scores(self):
         for meaning in ("conflict", "topic_only", "unrelated"):
