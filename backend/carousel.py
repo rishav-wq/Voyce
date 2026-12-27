@@ -1715,6 +1715,9 @@ def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = 
         f"filling the whole frame, no gradient, no texture, no vignette. The TOP 42% of the frame is "
         f"completely EMPTY background: no objects, no hands, no shadows, no text, nothing (a headline is "
         f"added there later; do not draw any headline or title). LOWER 58%: {content.get('image_concept', '')} "
+        "Show one readable relationship. Make the decisive detail big enough to see at phone size. "
+        "Use placement, scale or a visible state change to explain the point even with the headline hidden. "
+        "Remove props that only signal the industry. Keep the specified subject and all required labels. "
         f"{medium} The objects sit DIRECTLY on the flat {_describe_color(t['bg'])} background, which runs "
         f"edge to edge behind them: no white or light sweep under them, no desk, no table, no wall, no "
         f"frame, no inset photo, no panel, no box, no border, no second background colour. "
@@ -1921,7 +1924,7 @@ def _craft_score(im, point: str = "", brand=None) -> int | None:
 
 
 def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K", compose=None, quick: bool = False,
-                   judge_min: int = 0, point: str = "", marker_count: int = 0, brand=None):
+                   judge_min: int = 0, point: str = "", marker_count: int = 0, brand=None, concept_review=False):
     """Draw an image (a second drawing if the first fails or can't be finished), finish it
     (compose: our type on top), and have Claude look at the finished image against what was
     asked. When it finds a problem the image model repairs that one thing on the same drawing and
@@ -1961,10 +1964,25 @@ def _checked_image(prompt: str, check: str, ratio: str = "4:5", size: str = "1K"
     def _verdict(im) -> dict:
         try:
             system = _IMAGE_CHECK_SYSTEM
+            if concept_review:
+                system += """
+For this Idea picture include two more JSON fields. Mentally cover the headline and footer.
+In "visual_evidence" describe the specific visible detail or relationship that conveys the claim.
+Set "connected" to true only if that detail supports the actual post in one intuitive step.
+An industry prop, a caption doing all the work, or a plausible scene illustrating a different
+lesson fails even if it follows the brief. If disconnected, set ok to false."""
             if 2 <= marker_count <= 4:
                 from explainer_callouts import marker_instructions
                 system += marker_instructions(marker_count)
             result = look_json(check, _small_jpeg(im.copy()), system=system)
+            if concept_review and isinstance(result, dict) and result.get("ok") is True:
+                evidence = result.get("visual_evidence")
+                if type(result.get("connected")) is not bool:
+                    return {}
+                if not result["connected"]:
+                    return {"ok": False, "problems": ["Scene does not explain the point"]}
+                if not isinstance(evidence, str) or not evidence.strip():
+                    return {}
             if marker_count and isinstance(result,dict) and result.get("ok") is True:
                 im.info["marker_centers"] = result.get("markers")
             return result if isinstance(result, dict) else {}
@@ -2046,14 +2064,14 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
         img = _checked_image(_build_concept_prompt(meta_c, look, _region_for(company), "metaphor",
                                                    style=picture_style.for_prompt(company)), meta_check, ratio="4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, meta_c, look, footer, font_key), quick=True,
-                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""), brand=_review_brand(company))
+                             judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
         img = _checked_image(_build_concept_prompt(content, look, _region_for(company), medium,
                                                    style=picture_style.for_prompt(company)), check, ratio="4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, content, look, footer, font_key),
-                             judge_min=JUDGE_MIN["concept"], point=content.get("post_text", ""), brand=_review_brand(company))
+                             judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None and content.get("metaphor_concept"):
             content["concept_used"] = "artifact"
     if img is not None:
@@ -2790,6 +2808,12 @@ def _comparison_side(value, kind):
         value = [value]
     if not isinstance(value, list):
         return []
+    if kind == "compare":
+        # Keep row alignment and qualifiers. Reject an oversized side as a
+        # whole so the normal fallback runs without inventing a pairing.
+        if not 1 <= len(value) <= 5 or not all(isinstance(v,str) and 1 <= len(v.split()) <= 18 for v in value):
+            return []
+        return [" ".join(v.split()) for v in value]
     if kind not in ("change", "before_after"):
         return _short_list(value, 4, 8)
     if not all(isinstance(line, str) for line in value):
@@ -3123,8 +3147,8 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "diagram_kind":  kind if kind in _DIAGRAM_KINDS else "",
         "dg_title":      g("dg_title") if kind == "chart" else " ".join(g("dg_title").split()[:10]),
         "dg_items":      _short_list(result.get("dg_items"), 7, 10),
-        "dg_left_head":  " ".join(g("dg_left_head").split()[:4]),
-        "dg_right_head": " ".join(g("dg_right_head").split()[:4]),
+        "dg_left_head":  g("dg_left_head") if kind == "compare" else " ".join(g("dg_left_head").split()[:4]),
+        "dg_right_head": g("dg_right_head") if kind == "compare" else " ".join(g("dg_right_head").split()[:4]),
         "dg_left":       _comparison_side(result.get("dg_left"), kind),
         "dg_right":      _comparison_side(result.get("dg_right"), kind),
         "dg_x":          " ".join(g("dg_x").split()[:6]),
@@ -3175,7 +3199,7 @@ Return ONLY JSON: {{"post_text": "..."}}""",
         "card_emphasis": (result.get("card_emphasis") or "").strip(),
         "card_subtext":  (result.get("card_subtext") or "").strip(),
         "tweet_text":    _tweet_text(result.get("tweet_text"), company),
-        "page_setup":    " ".join(g("page_setup").split()[:70]),
+        "page_setup":    g("page_setup") if len(g("page_setup").split()) <= 70 else "",
         "card_points":   [str(x).strip() for x in (result.get("card_points") or []) if str(x).strip()][:4],
         "card_icons":    [(str(x).strip().lower() if str(x).strip().lower() in CARD_ICONS else "")
                           for x in (result.get("card_icons") or [])][:4],
@@ -3677,10 +3701,10 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             accent = _v2_look(_card_look(_pick_card_theme(theme, company), company), company)["accent"]
             line = (content.get("card_headline") or content.get("key_line", "")).strip()
             if fmt == "note_card":
-                img = designs.note_card(accent, " ".join(line.split()[:30]), content.get("card_emphasis", ""),
+                img = designs.note_card(accent, line, content.get("card_emphasis", ""),
                                         _signature_name(company), surface=_surface_of(content))
             else:
-                img = designs.page_card(accent, content["page_setup"], " ".join(line.split()[:16]),
+                img = designs.page_card(accent, content["page_setup"], line,
                                         (company or {}).get("name", "") if (company or {}).get("profile_type") != "company" else "")
             meta.update(format=fmt, theme="", band=_BAND_OF_SURFACE[_surface_of(content)] if fmt == "note_card" else "paper")
             return _png(img)

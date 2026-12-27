@@ -1492,56 +1492,56 @@ def steps_card(t: dict, title: str, items: list, name: str, author_title: str, a
 
 def compare_card(t: dict, title: str, left_head: str, right_head: str, left: list, right: list, name: str,
                  author_title: str, avatar, tag: str = "") -> Image.Image:
-    """Two columns: what most do (a quiet panel, crosses) against what works (the accent's tint, ticks)."""
+    """A paired table. Two alternatives need not imply a winner."""
     img, d, y, foot = _diagram_top(t, title, tag)
-    left = [str(x).strip() for x in left or [] if str(x).strip()][:4]
-    right = [str(x).strip() for x in right or [] if str(x).strip()][:4]
-    gap = 22 * S
-    cw = (W - 2 * M - gap) // 2
-    pad = 30 * S
-    fh = _fit(d, max((left_head or "", right_head or ""), key=len).upper(), (30, 28, 26, 24), lambda z: _body(z, bold=True),
-              cw - 2 * pad, 1)
-    tw = cw - 2 * pad - 54 * S
-    row_gap = 44 * S
-    # the largest size at which both columns fit the space, so the panels are full rather than half empty
-    fi = None
-    for z in (44, 41, 38, 35, 32, 30, 28, 26):
-        cand = _body(z, semi=True)
-        need = max(sum(_block_h(d, r, cand, tw, 6 * S) for r in rows) + row_gap * max(0, len(rows) - 1)
-                   for rows in (left, right) if rows) if (left or right) else 0
-        if all(len(_wrap(d, r, cand, tw)) <= 3 for r in left + right) and \
-                need <= foot - 30 * S - y - 2 * pad - _lh(d, fh) - 36 * S:
-            fi = cand
+    cols = [[str(x).strip() for x in values if str(x).strip()] for values in (left, right)]
+    count = max(map(len, cols))
+    if not count:
+        raise ValueError("Empty comparison")
+    cw, pad = (W - 2*M)//2, 24*S
+    tw, gap = cw - 2*pad, 6*S
+    heads = [left_head, right_head]
+    def fits(text, font):
+        return all(_line_w(d, ln, font) <= tw for ln in _wrap(d, text, font, tw))
+    def height(text, font):
+        return _block_h(d, text, font, tw, gap)
+    for z in (39,36,32,28,24,21):
+        fh = _body(z, bold=True)
+        if all(fits(h, fh) and len(_wrap(d,h,fh,tw)) <= 2 for h in heads):
             break
-    fi = fi or _body(26, semi=True)
-    # paired rows line up across the columns: each pair takes the taller of its two
-    n_rows = max(len(left), len(right))
-    heights = [max(_block_h(d, rows[i], fi, tw, 6 * S) if i < len(rows) else 0 for rows in (left, right))
-               for i in range(n_rows)]
-    col_h = sum(heights) + row_gap * max(0, n_rows - 1)
-    bottom = min(foot - 30 * S, y + 2 * pad + _lh(d, fh) + 36 * S + col_h + 20 * S)
-    shift = (foot - 30 * S - bottom) // 2   # the panels sit in the middle of the space left
-    y, bottom = y + shift, bottom + shift
-    for k, (head, rows, fill) in enumerate(((left_head, left, _soft(t)), (right_head, right, _accent_tint(t)))):
-        x0 = M + k * (cw + gap)
-        d.rounded_rectangle([x0, y, x0 + cw, bottom], radius=30 * S, fill=fill)
-        hy = y + pad
-        d.text((x0 + pad, hy), C._fit_one_line(d, (head or "").upper(), fh, cw - 2 * pad), font=fh,
-               fill=t["accent"] if k else t["muted"])
-        ry = hy + _lh(d, fh) + 36 * S
-        mr = 17 * S
-        for ri, row in enumerate(rows):
-            cy = ry + _lh(d, fi) // 2
-            if k:
-                d.ellipse([x0 + pad, cy - mr, x0 + pad + 2 * mr, cy + mr], fill=t["accent"])
-                d.line([(x0 + pad + mr * .55, cy + mr * .02), (x0 + pad + mr * .9, cy + mr * .38),
-                        (x0 + pad + mr * 1.48, cy - mr * .32)], fill=_on(t["accent"], t), width=max(3, mr // 5), joint="curve")
-            else:
-                c, w = t["muted"], max(3, mr // 5)
-                d.line([(x0 + pad + mr * .5, cy - mr * .5), (x0 + pad + mr * 1.5, cy + mr * .5)], fill=c, width=w)
-                d.line([(x0 + pad + mr * .5, cy + mr * .5), (x0 + pad + mr * 1.5, cy - mr * .5)], fill=c, width=w)
-            _write(d, row, fi, x0 + pad + 54 * S, ry, tw, t["ink"] if k else t["body"], 6 * S)
-            ry += heights[ri] + row_gap
+    else:
+        raise OverflowError("Comparison heading too wide")
+    header = max(height(h,fh) for h in heads) + 48*S
+    room = foot - y - header - 36*S
+    rows = [[col[i] if i < len(col) else "" for col in cols] for i in range(count)]
+    for z in (48,45,42,39,36,33,30,27,24):
+        fi = _body(z, semi=True)
+        heights = [max(height(value,fi) for value in row) for row in rows]
+        if sum(heights) + count*24*S <= room and all(fits(v,fi) for row in rows for v in row):
+            break
+    else:
+        raise OverflowError("Comparison too dense")
+    extra = min(104*S,(room-sum(heights))//count)
+    y += (room-sum(heights)-extra*count)//3
+    bottom = y + header + sum(heights) + extra*count
+    for k, head in enumerate(heads):
+        x = M+k*cw
+        fill = t["accent"] if k else t["ink"]
+        d.rectangle((x,y,x+cw,y+header),fill)
+        label = _on(fill,t)
+        if _contrast(label,fill) < 4.5:
+            label = max(((255,255,255),(0,0,0)), key=lambda c:_contrast(c,fill))
+        _write(d,head,fh,x+pad,y+(header-height(head,fh))//2-4*S,tw,label,gap)
+        bg = _accent_tint(t) if k else _soft(t)
+        d.rectangle((x,y+header,x+cw,bottom),bg)
+        ink = max((t["ink"],(255,255,255),(20,20,20)), key=lambda c:_contrast(c,bg)) if _contrast(t["ink"],bg)<4.5 else t["ink"]
+        ry = y+header
+        for i,row in enumerate(rows):
+            if i:
+                d.line((x+pad,ry,x+cw-pad,ry),fill=C._mix(bg,ink,.21),width=2*S)
+            rh = heights[i]+extra
+            _write(d,row[k],fi,x+pad,ry+(rh-height(row[k],fi))//2-4*S,tw,ink,gap)
+            ry += rh
     return _diagram_sign(img, d, t, name, author_title, avatar)
 
 
@@ -2448,24 +2448,43 @@ def note_card(accent, line: str, emphasis: str = "", sig: str = "", surface: str
     mw = W - 2 * mx
     for z in (110, 100, 92, 84, 77, 70, 64, 58, 53, 48):
         f = _pen(z)
-        lines = [[w for w, _ in ln] for ln in _wrap(d, line, f, mw)]
-        step = int(_lh(d, f) * 1.18)
-        if len(lines) * step <= H * 0.62:
+        lines = _wrap(d, line, f, mw, emphasis)
+        # Start a fresh line at the turn when both sentences still fit.
+        tokens = _tokens(line, emphasis)
+        split = next((i for i,(word,_) in enumerate(tokens,1) if word.endswith((".", "?", "!"))), 0)
+        if 2 <= split <= len(tokens)-2:
+            parts = [tokens[:split], tokens[split:]]
+            widths = [len(ln) for part in parts for ln in _wrap(d," ".join(w for w,_ in part),f,mw)]
+            if len(widths) <= len(lines):
+                lines, start = [], 0
+                for length in widths:
+                    lines.append(tokens[start:start+length])
+                    start += length
+        # Keep a short ending with its neighbour when there is room.
+        if (len(lines)>1 and len(lines[-1])==1 and len(lines[-2])>=3
+                and not lines[-2][-1][0].endswith((".", "?", "!"))):
+            pair = lines[-2][-1:] + lines[-1]
+            if _line_w(d,pair,f) <= mw:
+                lines[-2].pop()
+                lines[-1] = pair
+        step = int(_lh(d, f) * 1.15)
+        if len(lines) * step <= H * 0.64 and all(_line_w(d,ln,f)<=mw for ln in lines):
             break
+    else:
+        raise OverflowError("Note too dense")
     y = (H - len(lines) * step) // 2 - int(H * 0.03)
-    em = [w.lower().strip(".,;:!?\"'") for w in str(emphasis or "").split()]
     for ln in lines:
-        x = mx + int(rnd.uniform(-6, 10) * S)          # a hand never starts every line at the same point
-        boxes = _hand_words(img, ln, f, x, y, pen, rnd)
-        hot = [b for b in boxes if b[0].lower().strip(".,;:!?\"'") in em]
+        x = mx + int(rnd.uniform(-6, 10) * S)
+        boxes = _hand_words(img, [w for w,_ in ln], f, x, y, pen, rnd)
+        hot = [box for box,(_,marked) in zip(boxes,ln) if marked]
         if hot:
             ux0, ux1 = hot[0][1] - 6 * S, hot[-1][3] + 8 * S
             uy = max(b[4] for b in hot) + 10 * S
-            _wobble(d, (ux0, uy), (ux1, uy + int(rnd.uniform(-4, 4) * S)), pen, max(3, 5 * S), rnd, 2.0)
+            _wobble(d, (ux0, uy), (ux1, uy + int(rnd.uniform(-4, 4) * S)), t["accent"], max(3, 7 * S), rnd, 2.0)
         y += step
     if sig:
-        fs = _pen(40)
-        d.text((W - mx - C._tw(d, "— " + sig, fs), H - int(H * 0.12)), "— " + sig, font=fs, fill=pen)
+        fs = _pen(48)
+        d.text((W - mx - C._tw(d, "— " + sig, fs), min(y+36*S,H-int(H*.12))), "— " + sig, font=fs, fill=pen)
     return _done(img)
 
 
@@ -2506,17 +2525,30 @@ def page_card(accent, setup: str, claim: str, byline: str = "") -> Image.Image:
     mx = int(W * 0.13)
     mw = W - 2 * mx
     ink = (34, 32, 30)
-    for z in (60, 56, 52, 49, 46, 43, 40, 37):
-        fr, fb = _serif(z), _serif(z, bold=True)
+    for z in (60, 56, 52, 49, 46, 43, 40, 37, 34, 31):
+        fr, fb = _serif(z), _serif(round(z*1.22), bold=True)
+        if any(_line_w(d,ln,font)>mw for value,font in ((setup,fr),(claim,fb)) for ln in _wrap(d,value,font,mw)):
+            continue
         gap = int(z * S * 0.24)
         hs = _block_h(d, setup, fr, mw, gap) if setup else 0
         hc = _block_h(d, claim, fb, mw, gap)
         total = hs + (int(z * S * 1.1) if setup else 0) + hc
-        if total <= H * 0.66:
+        if total <= H * 0.71:
             break
+    else:
+        raise OverflowError("Excerpt too dense")
     y = (H - total) // 2 - int(H * 0.02)
     if setup:
-        y = _write(d, setup, fr, mx, y, mw, ink, gap) + int(z * S * 1.1) - gap
+        lines = _wrap(d,setup,fr,mw)
+        if len(lines)>1 and len(lines[-1])==1 and len(lines[-2])>=3:
+            pair = lines[-2][-1:] + lines[-1]
+            if _line_w(d,pair,fr) <= mw:
+                lines[-2].pop()
+                lines[-1] = pair
+        for ln in lines:
+            y = _write(d," ".join(w for w,_ in ln),fr,mx,y,mw,ink,gap)
+        y += int(z * S * 1.1) - gap
+    d.rectangle((mx-42*S,y+10*S,mx-32*S,y+hc),fill=t["accent"])
     _write(d, claim, fb, mx, y, mw, ink, gap)
     if byline:
         fs = _serif(30)
