@@ -870,6 +870,11 @@
     #visual-advice { margin: 12px 0 16px; padding: 15px; background: #f6f8fc; border: 1px solid #dbe3f3; border-radius: 12px; color: #213253; font-size: 14px; }
     .va-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
     .va-note { margin-top: 6px; color: #52607b; font-size: 13px; }
+    #format-study { margin-top:12px; line-height:1.5; overflow-wrap:anywhere; }
+    #format-study summary { cursor:pointer; font-weight:600; }
+    #format-study .study-actions { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+    #format-study [hidden] { display:none; }
+    #study-message:not(:empty) { margin-top:10px; }
     #visual-result { margin-top: 14px; padding-top: 12px; border-top: 1px solid #dbe3f3; overflow-wrap: anywhere; line-height: 1.5; }
     #visual-result strong { display:block; font-size: 18px; }
     #visual-result blockquote { margin: 8px 0; padding: 6px 12px; border-left: 3px solid #758ab4; color: #364765; background: white; }
@@ -1304,6 +1309,19 @@
           <button type="button" class="action-btn" id="visual-suggest">Suggest a visual</button>
         </div>
         <div class="va-note">Uses the edited post and active profile. No image is made.</div>
+        <details id="format-study">
+          <summary>Use my LinkedIn results</summary>
+          <p id="study-status" role="status"></p>
+          <p>Compare single images and documents for the same topic and weekly slot. Fill in the URL, impressions, saves and sends at 168 hours. Enter 0 for none. Leave future results blank.</p>
+          <p>Upload the full tracker each time. It goes to the server for analysis. Only the summary is saved for this profile. This affects visual suggestions only.</p>
+          <div class="study-actions">
+            <a download href="/static/format-tracker.csv">Download tracker</a>
+            <input type="file" id="study-file" accept=".csv,text/csv" hidden>
+            <button type="button" class="action-btn" id="study-import">Import CSV</button>
+            <button type="button" class="action-btn" id="study-clear" hidden>Clear results</button>
+          </div>
+          <div id="study-message" role="status"></div>
+        </details>
         <div id="visual-result" role="status" aria-live="polite"></div>
       </aside>
       <!-- The six that do best on LinkedIn (picture research, 22 Nov 2026) on show; the rest one click away -->
@@ -1730,7 +1748,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=70"></script>
+  <script src="/static/app.js?v=71"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

@@ -559,17 +559,14 @@ def _friendly_fetch_error(exc: Exception, input_type: str) -> str:
 
 
 def _resolve_profile(user_id: str, profile_id: str = ""):
-    """The profile to write as: the explicit valid choice if given, else the first one."""
+    """Default only when no profile was requested. A saved choice may have gone stale."""
     profiles = list_companies(user_id)
-    profile = None
-    if profile_id:
-        for p in profiles:
-            if p.get("id") == profile_id:
-                profile = p
-                break
-    if profile is None:
-        profile = profiles[0] if profiles else None
-    return profile
+    if not profile_id:
+        return profiles[0] if profiles else None
+    for profile in profiles:
+        if profile.get("id") == profile_id:
+            return profile
+    raise HTTPException(status_code=404, detail="Select an available profile and try again.")
 
 
 def _with_profile_context(profile: dict | None, raw_text: str, limit: int | None = None) -> str:
@@ -2029,6 +2026,7 @@ def disconnect_profile_linkedin(company_id: str, x_token: str = Header(None)):
 @app.post("/generate")
 def generate(request: GenerateRequest, x_token: str = Header(None)):
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _check_gen_limit(user)
     _rate_limit(f"gen:{user['id']}", 20)
     if not request.content.strip():
@@ -2050,7 +2048,6 @@ def generate(request: GenerateRequest, x_token: str = Header(None)):
     instruction = steer.clean(request.instruction) or (
         steer.clean(src["note"]) if src["note"] and len(src["note"]) <= steer.MAX_CHARS else "")
     try:
-        profile = _resolve_profile(user["id"], request.profile_id)
         context_text = _with_profile_context(profile, raw_text, 12000)
         result = generate_content(context_text, company=profile, instruction=instruction)
     except Exception as e:
@@ -2071,6 +2068,7 @@ def generate(request: GenerateRequest, x_token: str = Header(None)):
 @app.post("/generate/carousel")
 async def generate_carousel_manual(request: GenerateRequest, x_token: str = Header(None)):
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _check_gen_limit(user)
     _rate_limit(f"gen:{user['id']}", 20)
     if not request.content.strip():
@@ -2087,7 +2085,6 @@ async def generate_carousel_manual(request: GenerateRequest, x_token: str = Head
     try:
         import base64
         from carousel import generate_carousel_from_text, render_carousel_pdf
-        profile = _resolve_profile(user["id"], request.profile_id)
         if request.carousel_theme:
             profile = {**(profile or {}), "carousel_theme": request.carousel_theme}
         context_text = _with_profile_context(profile, raw_text, 12000)
@@ -2194,13 +2191,13 @@ def generate_variations(request: VariationsRequest, x_token: str = Header(None))
     the author's voice, different hook/structure — so the user can pick the best.
     Refinement of existing content, so it doesn't count against the gen limit."""
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _rate_limit(f"gen:{user['id']}", 20)
     _daily_cap(user, "rewrites")
     if not request.post.strip():
         raise HTTPException(status_code=400, detail="Generate a post first, then I can write variations.")
     try:
         from llm import generate_json
-        profile = _resolve_profile(user["id"], request.profile_id)
         voice = _with_profile_context(profile, "").split("Content to repurpose:")[0].strip() if profile else ""
         prompt = f"""{voice}
 
@@ -2257,13 +2254,13 @@ def generate_hashtags(request: HashtagsRequest, x_token: str = Header(None)):
     """Suggest hashtags that fit a post the user already has. Like variations this
     is refinement of existing content, so it doesn't spend a generation."""
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _rate_limit(f"gen:{user['id']}", 20)
     _daily_cap(user, "hashtags")
     if not request.post.strip():
         raise HTTPException(status_code=400, detail="Generate a post first, then I can suggest hashtags.")
     try:
         from llm import generate_json
-        profile = _resolve_profile(user["id"], request.profile_id)
         niche = ""
         if profile:
             niche = (profile.get("industry") or "").strip()
@@ -2340,6 +2337,39 @@ class VisualSuggestion(BaseModel):
     profile_id: str = Field(default="", max_length=128)
 
 
+class FormatResults(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=128)
+    tracker: str = Field(min_length=1, max_length=150000)
+
+
+@app.post("/visual/results")
+def save_format_results(request: FormatResults, x_token: str = Header(None)):
+    from format_results import summarize
+    user = _require_user(x_token)
+    _rate_limit(f"format-results:{user['id']}", 20)
+    _resolve_profile(user["id"], request.profile_id)
+    try:
+        result = summarize(request.tracker)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _store_format_results(user, request.profile_id, {"$set": {"format_results": result}})
+    return result
+
+
+def _store_format_results(user, profile_id, update):
+    if not db.companies.update_one({"user_id": user["id"], "id": profile_id}, update).matched_count:
+        raise HTTPException(status_code=404, detail="Select an available profile and try again.")
+
+
+@app.delete("/visual/results")
+def clear_format_results(profile_id: str, x_token: str = Header(None)):
+    user = _require_user(x_token)
+    if not profile_id:
+        raise HTTPException(status_code=400, detail="Select a profile.")
+    _store_format_results(user, profile_id, {"$unset": {"format_results": ""}})
+    return {"ok": True}
+
+
 @app.post("/visual/suggest")
 def suggest_visual(request: VisualSuggestion, x_token: str = Header(None)):
     import author_photos
@@ -2348,8 +2378,6 @@ def suggest_visual(request: VisualSuggestion, x_token: str = Header(None)):
     user = _require_user(x_token)
     _rate_limit(f"visual-suggest:{user['id']}", 10)
     profile = _resolve_profile(user["id"], request.profile_id) or {}
-    if request.profile_id and profile.get("id") != request.profile_id:
-        raise HTTPException(status_code=404, detail="Select an available profile and try again.")
     if not request.post_text.strip():
         raise HTTPException(status_code=400, detail="Write your post first.")
     return visual_advisor.suggest(request.post_text, profile,
@@ -2376,6 +2404,7 @@ def suggest_chart(request: ChartSuggestion, x_token: str = Header(None)):
 @app.post("/generate/image")
 async def generate_image_manual(request: GenerateRequest, x_token: str = Header(None)):
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _check_gen_limit(user)
     _rate_limit(f"gen:{user['id']}", 20)
     if not request.content.strip():
@@ -2404,7 +2433,6 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             if not meta.get("headline"):
                 raise HTTPException(status_code=502,
                                     detail="Couldn't read that article page for the source card.")
-            profile = _resolve_profile(user["id"], request.profile_id)
             png_bytes = render_source_card_png(meta, profile or {"name": "Voyce"})
         auth_module.increment_gens(user["id"])
         return {
@@ -2434,7 +2462,6 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
     style_token = None
     try:
         import base64
-        profile = _resolve_profile(user["id"], request.profile_id)
         context_text = _with_profile_context(profile, raw_text, 12000)
         ref = _style_reference_bytes(request.reference_b64)
         if ref:   # a picture they like: every drawing in this request follows its look
@@ -2818,6 +2845,7 @@ def edit_image(request: ImageEditRequest, x_token: str = Header(None)):
 async def generate_caption_manual(request: GenerateRequest, x_token: str = Header(None)):
     """Caption for a user-uploaded image post — no image is generated here."""
     user = _require_user(x_token)
+    profile = _resolve_profile(user["id"], request.profile_id)
     _check_gen_limit(user)
     _rate_limit(f"gen:{user['id']}", 20)
     if not request.content.strip():
@@ -2833,7 +2861,6 @@ async def generate_caption_manual(request: GenerateRequest, x_token: str = Heade
         raise HTTPException(status_code=400, detail=_friendly_fetch_error(e, request.input_type))
     try:
         from carousel import generate_caption_from_text
-        profile = _resolve_profile(user["id"], request.profile_id)
         context_text = _with_profile_context(profile, raw_text, 12000)
         data = generate_caption_from_text(context_text, company=profile)
         auth_module.increment_gens(user["id"])

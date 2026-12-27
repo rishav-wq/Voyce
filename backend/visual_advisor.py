@@ -204,6 +204,13 @@ def suggest(text, profile, has_photos, judge):
                 if chosen in ("post", "chart") or len(set(refs))==2:
                     allowed[chosen] = sorted(refs)
 
+    results = profile.get("format_results") or {}
+    learned = results.get("choice")
+    # Preserve specific visual choices, personal preferences and evidence requirements.
+    if (not prefer and chosen in ("list", "carousel") and learned in ("list", "carousel")
+            and "carousel" in allowed and "list" in allowed):
+        chosen, mode = learned, "profile"
+
     tile,variant,label,reason = CHOICES[chosen]
     if chosen=="hook" and prefer in hook_card.STYLES and prefer!="hook_rotate":
         variant = prefer

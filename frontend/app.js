@@ -2512,6 +2512,71 @@ function useTodayIdea(i) {
 // The format tiles: examples until a post is written, then each one is made on click
 let _fmtPostExample = null;
 // Advice is tied to the current editor text and profile. A suggestion never starts a generation.
+// Format results belong to the profile selected when the file picker opened.
+(() => {
+  const panel = document.getElementById("format-study");
+  if (!panel) return;
+  const file = document.getElementById("study-file");
+  const upload = document.getElementById("study-import");
+  const remove = document.getElementById("study-clear");
+  const message = document.getElementById("study-message");
+  const profile = () => _profiles.find(p => p.id === getActiveProfileId());
+  let selected, busy = false;
+  function paint() {
+    const p = profile(), r = p?.format_results;
+    upload.disabled = busy || !p;
+    remove.disabled = busy;
+    remove.hidden = !r;
+    const finding = r?.choice ? (r.choice === "list" ? "Single images lead." : "Documents lead.")
+      : "No clear lead yet. Suggestions use the draft alone.";
+    document.getElementById("study-status").textContent = !p ? "Select a saved profile first."
+      : !r ? p.name + " · No results yet. Complete six pairs to start comparing formats."
+      : p.name + " · " + r.pairs + " matched pairs · " + r.excluded + " unmatched or low-reach posts excluded. "
+        + "Median saves and sends per 1,000 impressions at seven days were " + r.image
+        + " for images and " + r.document + " for documents. " + finding;
+  }
+  panel.addEventListener("toggle", paint);
+  document.addEventListener("visual-context-change", () => {
+    selected = null;
+    message.textContent = "";
+    queueMicrotask(paint);
+  });
+  upload.onclick = () => { selected = profile(); file.value = ""; file.click(); };
+  file.onchange = () => {
+    if (selected && selected === profile() && file.files.length) update(selected, file.files[0]);
+  };
+  remove.onclick = () => { if (profile()) update(profile(), null); };
+  async function update(p, csv) {
+    if (busy) return;
+    if (csv && csv.size > 150000) { message.textContent = "Use a tracker under 150 KB."; return; }
+    if ((!csv || p.format_results) && !confirm((csv ? "Replace" : "Clear") + " results for " + p.name + "?")) return;
+    busy = true;
+    paint();
+    message.textContent = "Updating…";
+    try {
+      const tracker = csv && await csv.text();
+      await _refreshToken();
+      if (profile() !== p) return;
+      const res = await fetch("/visual/results" + (csv ? "" : "?profile_id=" + encodeURIComponent(p.id)), {
+        method: csv ? "POST" : "DELETE", headers: authHeaders(),
+        body: csv ? JSON.stringify({profile_id:p.id, tracker}) : undefined
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check your tracker and try again.");
+      p.format_results = csv ? data : null;
+      if (profile() === p) {
+        document.dispatchEvent(new Event("visual-context-change"));
+        message.textContent = csv ? "Saved. Select Suggest a visual to use these results." : "Results cleared.";
+      }
+    } catch (e) {
+      if (profile() === p) message.textContent = e.message || "Could not update results.";
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+})();
+
 (() => {
   const button = document.getElementById("visual-suggest");
   const result = document.getElementById("visual-result");
@@ -2567,7 +2632,7 @@ let _fmtPostExample = null;
       append("strong", pick.label);
       append("div", pick.reason);
       for (const line of pick.evidence) append("blockquote", line);
-      append("div", pick.mode === "model" ? "AI suggestion based on your draft" : "Based on the structure of your draft").className = "va-note";
+      append("div", pick.mode === "profile" ? "Your seven-day results helped choose between two formats that fit this draft." : pick.mode === "model" ? "AI suggestion based on your draft" : "Based on the structure of your draft").className = "va-note";
       const tile = [...formats.querySelectorAll(".fmt")].find(el => el.dataset.fmt === pick.tile);
       if (!tile || pick.tile === "post") return;
       const show = append("button", pick.tile === "data_chart" ? "Open visual editor" : "Show this format");
