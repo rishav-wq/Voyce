@@ -50,6 +50,41 @@ class PaperAndConcept(unittest.TestCase):
         for item in content["dg_left"] + content["dg_right"] + [content["dg_left_head"]]:
             self.assertIn(item, drawn)
 
+    def test_layout_rotation_and_saved_drafts(self):
+        for last, expected in zip(C._CONCEPT_LAYOUTS, ("editorial", "poster", "classic")):
+            self.assertEqual(C._concept_layout({}, {"concept_layout":last}), expected)
+        self.assertEqual(C._concept_layout({"concept_layout":"poster"}, {"concept_layout":"poster"}), "poster")
+        self.assertEqual(C._concept_layout({"concept_layout":"unknown"}, None), "editorial")
+
+    def test_concrete_interface_wins_and_only_success_advances_layout(self):
+        post = dict(image_concept="Two screens side by side", metaphor_concept="A champagne bottle",
+                    card_headline="The first project matters.")
+        with patch.object(C, "_checked_image", return_value=None) as check, patch.object(C, "_remember_concept_look") as remember:
+            C._concept_image(post, {}, C._ed_theme("light"), "")
+            check.assert_called_once()
+            self.assertIn("Two screens side by side", check.call_args.args[0])
+            self.assertIn("caption band below", check.call_args.args[1])
+            self.assertNotIn("concept_layout", post)
+            remember.assert_not_called()
+            check.return_value = Image.new("RGB", (10,10))
+            C._concept_image(post, {}, C._ed_theme("light"), "")
+            remember.assert_called_once_with({}, C._next_concept_look({}), "poster")
+            self.assertEqual(post["concept_layout"], "poster")
+
+    def test_layouts_keep_subject_and_brand_face(self):
+        scene = Image.new("RGB", (1080,1350), "white")
+        scene.paste((0,100,20), (300,580,780,1200))
+        theme = dict(C._ed_theme("light"), mark="text")
+        with patch.object(C, "_SCALE", 1), patch.object(C, "_display_font", wraps=C._display_font) as face:
+            for layout in C._CONCEPT_LAYOUTS:
+                card = C._letter_concept(scene, dict(card_headline="See the whole queue.", concept_layout=layout),
+                                         theme, "Alex", "montserrat")
+                self.assertEqual(card.size, scene.size)
+                self.assertEqual(face.call_args.args[1], "montserrat")
+                self.assertEqual(card.getpixel((540, 260 if layout == "poster" else 840)), (0,100,20))
+                if layout == "poster":
+                    self.assertEqual(card.getpixel((10,1330)), theme["ink"])
+
     def test_idea_balances_short_endings_at_phone_size(self):
         content = {"card_headline":"Your returns count as stock. Nobody's checked the zip."}
         with patch.object(C, "_SCALE", 1), patch.object(C, "_ed_draw_marked", return_value=250) as draw:

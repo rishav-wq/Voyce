@@ -1692,12 +1692,35 @@ def _next_concept_look(company: dict | None) -> str:
     return keys[(keys.index(last) + 1) % len(keys)] if last in keys else keys[0]
 
 
-def _remember_concept_look(company: dict | None, look: str) -> None:
+_CONCEPT_LAYOUTS = ("classic", "editorial", "poster")
+
+
+def _interface_comparison(content):
+    """A visual change readers can see directly beats an analogy about software."""
+    scene = str(content.get("image_concept") or "").lower()
+    return (bool(re.search(r"\b(?:wireframes?|screens?|interfaces?|buttons?|dashboards?)\b", scene))
+            and bool(re.search(r"side.by.side|before.and.after|\bleft\b.*\bright\b", scene)))
+
+
+def _concept_layout(content, company):
+    chosen = content.get("concept_layout")
+    if chosen in _CONCEPT_LAYOUTS:
+        return chosen
+    last = (company or {}).get("concept_layout")
+    if last in _CONCEPT_LAYOUTS:
+        return _CONCEPT_LAYOUTS[(_CONCEPT_LAYOUTS.index(last)+1) % len(_CONCEPT_LAYOUTS)]
+    if _interface_comparison(content):
+        return "poster"
+    return "classic" if content.get("metaphor_concept") else "editorial"
+
+
+def _remember_concept_look(company: dict | None, look: str, layout: str) -> None:
     try:
         if (company or {}).get("id"):
             import db
-            db.companies.update_one({"id": company["id"]}, {"$set": {"concept_look": look}})
-            company["concept_look"] = look
+            fields = {"concept_look": look, "concept_layout": layout}
+            db.companies.update_one({"id": company["id"]}, {"$set": fields})
+            company.update(fields)
     except Exception:
         logging.exception("[Image] could not store the picture's look")
 
@@ -1710,6 +1733,10 @@ def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = 
     words = "; ".join(f'"{w}"' for w in content.get("image_words") or [])
     medium = CONCEPT_LOOKS.get(look, CONCEPT_LOOKS["still"]).format(
         ink=_describe_color(t["ink"]), accent=_describe_color(t["accent"]))
+    direction = {
+        "editorial": "Use a close, centered composition with a single strong silhouette. ",
+        "poster": "Compose across the width, with both sides equally legible. Leave a narrow clear margin around all objects. ",
+    }.get(content.get("concept_layout"), "")
     return (
         f"A vertical 4:5 editorial concept image for a LinkedIn post. Flat solid background colour {bg} "
         f"filling the whole frame, no gradient, no texture, no vignette. The TOP 42% of the frame is "
@@ -1718,7 +1745,7 @@ def _build_concept_prompt(content: dict, t: dict, region: str = "", look: str = 
         "Show one readable relationship. Make the decisive detail big enough to see at phone size. "
         "Use placement, scale or a visible state change to explain the point even with the headline hidden. "
         "Remove props that only signal the industry. Keep the specified subject and all required labels. "
-        f"{medium} The objects sit DIRECTLY on the flat {_describe_color(t['bg'])} background, which runs "
+        f"{direction}{medium} The objects sit DIRECTLY on the flat {_describe_color(t['bg'])} background, which runs "
         f"edge to edge behind them: no white or light sweep under them, no desk, no table, no wall, no "
         f"frame, no inset photo, no panel, no box, no border, no second background colour. "
         + (f"Any hand belongs to a person from {region}. " if region else "")
@@ -1790,16 +1817,15 @@ def _lower_picture(img: Image.Image, free: float, bg: tuple, target: float = 0.4
 
 
 def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_key: str = "") -> Image.Image:
-    """Voyce sets the concept picture's type, so it is the same on every post: the headline in the
-    space the picture left at the top, as large as fits in up to 5 lines (the setup in the ink, the
-    turn on its own line in the look's mark), the author's site or name small at the bottom right."""
+    """Set the headline and signature separately from the generated scene."""
     S = _SCALE
     rw, rh = IMG_POST_W * S, IMG_POST_H * S
     img = _cover_crop(pic, rw, rh)
     free, boxed, bg = _free_top(img)
     if boxed:
         raise ValueError("the objects sit in a box of another colour, not on the background")
-    if free < 0.27:   # the drawing reached into the headline's space: move it down instead of losing it
+    layout = content.get("concept_layout", "classic")
+    if free < (.36 if layout == "poster" else .27):
         img = _lower_picture(img, free, bg)
         free, boxed, bg = _free_top(img)
     if free < 0.27:   # type on it would collide
@@ -1810,16 +1836,41 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
     # Leave a visible gap even when pale edges (a bag or sheet of paper)
     # extend above the first strong foreground pixels detected by _free_top.
     bottom = min(int(rh * free) - 70 * S, int(rh * 0.38))
+    centered = layout == "editorial"
+    poster = layout == "poster"
+    if poster:
+        # Remove only the blank headroom. The image and its labels keep their scale.
+        # Pale packaging can extend above the first high-contrast edge.
+        offset = min(int(rh*.42), int(rh*free)-92*S)
+        if offset < 340*S:
+            raise ValueError("Insufficient empty space for the poster caption")
+        panel = Image.new("RGB", (rw, rh), t["ink"])
+        panel.paste(img, (0, -offset))
+        img = panel
+        draw = ImageDraw.Draw(img)
+        top = rh-offset+32*S
+        bottom = rh-(110 if footer else 44)*S
+        bg = t["ink"]
+        import designs
+        accent = t["accent"]
+        for weight in (0.25,0.5,0.75,1):
+            if designs._contrast(accent,bg) >= 4.5:
+                break
+            accent = _mix(t["accent"],t["bg"],weight)
+        t = {**t,"ink":t["bg"],"accent":accent,"muted":t["bg"]}
     setup, turn = _split_turn(content.get("card_headline", ""), content.get("card_emphasis", ""))
     font = None
     for s in (108, 100, 92, 84, 76, 70, 64, 58, 52):
-        font = _display_font(s * S, font_key)
+        if centered and not font_key and os.path.isfile(os.path.join(_FONTS_DIR,"Newsreader-DisplaySemiBold.ttf")):
+            font = ImageFont.truetype(os.path.join(_FONTS_DIR,"Newsreader-DisplaySemiBold.ttf"),s*S)
+        else:
+            font = _display_font(s * S, font_key)
         h = sum(_ed_block_h(draw, part, font, max_w, gap) + gap for part in (setup, turn) if part)
         lines = [ln for part in (setup, turn) if part for ln in _wrap(draw, part, font, max_w)]
         if h <= bottom - top and len(lines) <= 5 and all(_tw(draw,ln,font) <= max_w for ln in lines):
             break
     else:
-        raise ValueError("Headline does not fit above the illustration")
+        raise ValueError("Headline does not fit the illustration layout")
     def balanced_width(part):
         lines = _wrap(draw,part,font,max_w)
         if len(lines) == 2 and len(lines[-1].split()) == 1:
@@ -1831,15 +1882,24 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
                     return width
         return max_w
 
-    y = top
-    if setup:
-        y = _ed_draw_marked(draw, setup, font, pad, y, balanced_width(setup), t, "", gap) + gap
-    if turn:
-        _ed_draw_marked(draw, turn, font, pad, y, balanced_width(turn), t, turn, gap)
+    y = top + ((bottom-top-h)//2 if centered or poster else 0)
+    if centered:
+        for part,color in ((setup,t["ink"]),(turn,t["accent"])):
+            if part:
+                for ln in _wrap(draw,part,font,balanced_width(part)):
+                    draw.text((rw//2,y),ln,font=font,fill=color,anchor="ma")
+                    y += _ed_line_h(draw,font)+gap
+    else:
+        if setup:
+            y = _ed_draw_marked(draw, setup, font, pad, y, balanced_width(setup), t, "", gap) + gap
+        if turn:
+            _ed_draw_marked(draw, turn, font, pad, y, balanced_width(turn), t, turn, gap)
     if footer:   # on a strip of the background, so it reads where the picture reaches the corner
         f_foot = _font(26 * S, semi=True)
         fw, fh = draw.textlength(footer, font=f_foot), _ed_line_h(draw, f_foot)
         fx, fy = rw - pad - fw, rh - 64 * S - fh
+        if poster:
+            fx, fy = pad, rh - 40*S - fh
         draw.rounded_rectangle([fx - 18 * S, fy - 12 * S, fx + fw + 18 * S, fy + fh + 14 * S], radius=10 * S, fill=bg)
         draw.text((fx, fy), footer, font=f_foot, fill=t["muted"])
     return img.resize((IMG_POST_W, IMG_POST_H), Image.LANCZOS)
@@ -2057,9 +2117,11 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
     """The concept picture for a post: drawn, our type set on it, then checked against the post (craft and
     relevance). Drawn at AI_IMAGE_SIZE (2K since 30 Nov 2026; it was 1K from 1 Nov to save a third of the price)."""
     words = content.get("image_words") or []
-    check = (f"This concept image was made for a LinkedIn post. The headline at the top and the small "
-             f"footer are set by Voyce in the author's brand font, so never ask to change their words "
-             f"or font; every fix must be to the picture below them.\n"
+    layout = _concept_layout(content, company)
+    planned = {**content, "concept_layout":layout}
+    placement = "in a separate solid caption band below the scene" if layout == "poster" else "above the scene"
+    check = (f"This concept image was made for a LinkedIn post. The headline is intentionally {placement}. "
+             f"The headline and footer are typeset separately. Every fix must be to the scene only.\n"
              f"HEADLINE: \"{content.get('card_headline', '')}\"\n"
              f"BACKGROUND: one flat {_describe_color(look['bg'])} colour edge to edge, the objects on it "
              f"directly (a lighter box, sweep or photo behind them is a blocker)\n"
@@ -2069,9 +2131,9 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
     font_key = str(((company or {}).get("brand_kit") or {}).get("font") or "")
     medium = content.get("concept_look") or _next_concept_look(company)
     img = None
-    if content.get("metaphor_concept") and medium == "still":
+    if content.get("metaphor_concept") and medium == "still" and not _interface_comparison(content):
         # the bold metaphor first (see concept_metaphor), quick: the reader's-artifact picture is behind it
-        meta_c = {**content, "image_concept": content["metaphor_concept"], "image_words": content.get("metaphor_words") or []}
+        meta_c = {**planned, "image_concept": content["metaphor_concept"], "image_words": content.get("metaphor_words") or []}
         meta_check = check.replace(f"WORDS ON THE OBJECTS (exactly these, nothing else): {json.dumps(words, ensure_ascii=False)}",
                                    f"WORDS ON THE OBJECTS (exactly these, nothing else): "
                                    f"{json.dumps(meta_c['image_words'], ensure_ascii=False)}") \
@@ -2084,14 +2146,15 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
-        img = _checked_image(_build_concept_prompt(content, look, _region_for(company), medium,
+        img = _checked_image(_build_concept_prompt(planned, look, _region_for(company), medium,
                                                    style=picture_style.for_prompt(company)), check, ratio="4:5",
-                             size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, content, look, footer, font_key),
+                             size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, planned, look, footer, font_key),
                              judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
         if img is not None and content.get("metaphor_concept"):
             content["concept_used"] = "artifact"
     if img is not None:
-        _remember_concept_look(company, medium)
+        content["concept_layout"] = layout
+        _remember_concept_look(company, medium, layout)
     return img
 
 
@@ -3642,7 +3705,7 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             look["accent"] = _CONCEPT_TURN[theme]
         img = _concept_image(content, company, look, site or _card_author(brand, author)[0])
         if img is not None:
-            meta.update(format="concept", theme=theme)
+            meta.update(format="concept", theme=theme, concept_layout=content.get("concept_layout"))
             buf = io.BytesIO()
             _cover_crop(img, IMG_POST_W, IMG_POST_H).save(buf, format="PNG")
             return buf.getvalue()
