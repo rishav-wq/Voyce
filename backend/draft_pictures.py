@@ -83,19 +83,22 @@ def _picture(pend: dict, company: dict, mode: str, photo_id: str = "", upload_b6
     return png, meta.get("format") or "note_card", first, meta.get("kind", ""), ""
 
 
-def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> dict:
+def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "", *, custom=None) -> dict:
     """Change the waiting draft's picture; what the page needs to show it."""
-    if mode not in MODES:
+    if custom is None and mode not in MODES:
         raise HTTPException(status_code=400, detail="Pick a picture first.")
     if (pend or {}).get("status") != "pending":
         raise HTTPException(status_code=409, detail="This post isn't waiting for approval any more.")
     if pend.get("format") == "diy_video":
         raise HTTPException(status_code=400, detail="A video day has no picture to change.")
-    company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0})
+    if not pend.get("user_id") or not pend.get("company_id"):
+        raise HTTPException(status_code=404, detail="Draft profile not found.")
+    company = db.companies.find_one({"id": pend["company_id"], "user_id": pend["user_id"]}, {"_id": 0})
     if not company:
         raise HTTPException(status_code=404, detail="Not found")
     text = pend.get("post_text") or ""
-    upd: dict = {"picture_design": "", "picture_kind": ""}
+    upd: dict = {"picture_design": "", "picture_kind": "", "card_kind": "", "card_line": "",
+                 "card_who": "", "card_edited": False}
     if pend.get("format") == "carousel":
         new_text = drop_slide_lines(text)
         if new_text != text:
@@ -106,15 +109,24 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
     else:
         from PIL import Image
         from carousel import slide_previews
-        img, pic_fmt, alt, pic_kind, design = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
-        if pic_kind in hook_card.STYLES:
-            upd.update(card_kind="", card_line="", card_who="")
+        if custom:
+            rendered = custom(text, company)
+            img, pic_fmt, alt = rendered["png"], rendered["format"], rendered["alt"]
+            pic_kind, design = rendered["kind"], rendered.get("design", "")
+        else:
+            img, pic_fmt, alt, pic_kind, design = _picture({**pend, "post_text": text}, company, mode, photo_id, upload_b64)
         upd["picture_kind"] = pic_kind
         upd["picture_design"] = design
         upd.update(format="tweet_card", asset_b64=base64.b64encode(img).decode(), extra_b64=[], alt_text=alt, picture_format=pic_fmt,
                    slide_previews=slide_previews([Image.open(io.BytesIO(img))]))
-    if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
-        raise HTTPException(status_code=409, detail="This post isn't waiting for approval any more.")
+    # A caption edit, approval or competing picture change must win over a late render.
+    from uuid import uuid4
+    upd["picture_revision"] = uuid4().hex
+    match = {"id": pend["id"], "user_id": pend["user_id"], "status": "pending",
+             "company_id": pend["company_id"], "post_text": pend.get("post_text"),
+             "picture_revision": pend.get("picture_revision")}
+    if not db.pending_posts.update_one(match, {"$set": upd}).matched_count:
+        raise HTTPException(status_code=409, detail="The draft changed. Refresh your queue and try again.")
     # Its log entry says which picture goes with it (4 Dec 2026: Maddiee swapped a work picture for his own photo and
     # the log kept "work"); the picture variety and the weekly AI-picture count read it, the kind too (15 Dec 2026:
     # a redrawn compare was remembered as "editorial", so the no-repeat rule missed it).
@@ -122,7 +134,8 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "") -> di
                             {"$set": {"picture_format": upd.get("picture_format", ""),
                                       "picture_kind": upd.get("picture_kind", ""), "picture_design": upd["picture_design"]}})
     return {"format": upd["format"], "slide_previews": upd.get("slide_previews", []), "post_text": text,
-            "picture_format": upd.get("picture_format", "")}
+            "picture_format": upd.get("picture_format", ""), "picture_kind": upd["picture_kind"],
+            "picture_design": upd["picture_design"]}
 
 
 class PictureIn(BaseModel):

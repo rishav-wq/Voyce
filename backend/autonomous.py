@@ -1908,6 +1908,13 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                    "recent_bands": _recent_bands(company.get("id", ""))}
         if AUTO_ROUTE_V2 and post_type in _STORY_TYPES and not has_photos:
             return None   # a story with no photo of them goes out as text: no planner call for it (15 Dec 2026 audit)
+        if AUTO_ROUTE_V2 and post_type not in _STORY_TYPES and not company.get("card_prefer"):
+            import daily_formats
+            matched = daily_formats.automatic(
+                post_text, company, _recent_kinds(company.get("id", "")),
+                lambda: li.author_for_profile(company, company.get("user_id", "")))
+            if matched:
+                return matched
         content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos)
         if content.get("post_shape") == "journey":   # how they got here: then and now, when the library has both
             try:

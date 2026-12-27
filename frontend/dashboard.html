@@ -1038,7 +1038,14 @@
     .pend-lip-link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;font-weight:600;color:#24365e;cursor:pointer;margin:0 0 8px;}
     .pend-card-ed{margin:0 0 10px;font-size:13px;} .pend-card-ed summary{cursor:pointer;font-weight:600;color:#24365e;}
     .pend-card-ed textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px;font:inherit;font-size:13.5px;padding:8px 10px;border:1px solid #d5dae3;border-radius:8px;resize:vertical;}
-</style>
+    .daily-visual { margin:16px 0; padding:14px; border:1px solid #d7dfed; border-radius:12px; background:#f7f9fc; color:#192d49; }
+    .daily-visual label { font-weight:700; font-size:15px; }
+    .daily-visual select, .daily-visual input, .daily-visual textarea { display:block; box-sizing:border-box; width:100%; padding:10px; background:white; color:inherit; font:inherit; border-radius:8px; border:1px solid #becce1; }
+    .daily-visual #dp-apply { min-height:40px; padding:9px 16px; background:#20345c; color:white; }
+    #dp-progress:not(:empty) { margin-top:10px; font-size:14px; line-height:1.45; }
+    #dp-progress[data-error] { color:#9c2b19; }
+    .daily-visual .pm-hint { margin:8px 0; line-height:1.45; }
+  </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
   <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
   <script src="/analytics.js" async></script>
@@ -3412,8 +3419,58 @@
 
     // A waiting draft's picture, changed in the Queue (24 Nov 2026): drawn from the post, one of your photos, an upload,
     // or none. The card's picture updates in place, so text you've edited on it isn't lost.
+    function setupDailyVisual(pid, p) {
+      const select = document.getElementById("dp-layout"), hint = document.getElementById("dp-help");
+      const fit = document.getElementById("dp-fit");
+      const tips = {
+        sheet_auto:"Use practical instructions or examples from your caption.",
+        sheet_check:"Four checks and a final action.", sheet_roadmap:"Four steps in order, each with an action.",
+        sheet_score:"Four yes or no questions.", sheet_flow:"Two decisions, the action for each no and a final step.",
+        sheet_diagnose:"Two symptoms and what to inspect for each.", sheet_lookup:"Four signals and what to check.",
+        sheet_timer:"Four activities with their durations in minutes.", sheet_pocket:"Three situations and what to do.",
+        sheet_radial:"Four questions about one central idea.", sheet_fill:"An example sentence to turn into a template.",
+        sheet_annotate:"One passage with three phrases to explain.", sheet_anatomy:"One example with four distinct lines.",
+        sheet_rewrite:"Two original lines with their replacements.", pair_editorial:"Two contrasting ideas or questions.",
+        pair_edit:"Include both the original wording and its revision.", pair_bridge:"Show a missed handoff and the action that closes it.",
+        pair_matrix:"Two options compared on three shared criteria.",
+        chart:"Use the saved caption or paste separate data below. For a diagram, add a heading and labelled lines such as Before, Action and After."
+      };
+      const inputs = document.getElementById("dp-data");
+      const help = () => {
+        inputs.hidden = select.value !== "chart";
+        hint.textContent = tips[select.value] || "Include a belief and the evidence that corrects it."; };
+      let touched = false;
+      select.onchange = () => { touched = true; help(); };
+      help();
+      document.getElementById("dp-apply").onclick = () => {
+        touched = true;
+        const req = { mode: select.value, caption: p.post_text || "" };
+        if (select.value === "chart") {
+          req.chart_data = document.getElementById("dp-chart").value;
+          req.chart_source = document.getElementById("dp-source").value;
+        }
+        setDraftPicture(pid, req);
+      };
+      fetch('/pending/' + encodeURIComponent(pid) + '/visual', {headers:ah()})
+        .then(r => r.ok ? r.json() : null).then(pick => {
+          if (!pick?.mode || !select.isConnected || touched) return;
+          const option = Array.from(select.options).find(o => o.value === pick.mode);
+          if (!option) return;
+          select.value = pick.mode;
+          fit.textContent = "Suggested for this draft · " + option.text + ". " + pick.reason;
+          help();
+        }).catch(() => {});
+    }
     async function openDraftPicture(pid) {
       const p = (window._pendingById || {})[pid]; if (!p) return;
+      const caption = document.getElementById(`diy-caption-${pid}`);
+      if (caption && _pendSave[pid] && caption.innerText.trim() !== String(p.post_text || "").trim()) {
+        await _savePendText(pid);
+        if (caption.innerText.trim() !== String(p.post_text || "").trim()) {
+          toast("Save your caption before choosing a picture.", "warn");
+          return;
+        }
+      }
       const hasPic = p.format === "tweet_card" || p.format === "carousel";
       const m = _previewModal(); const body = document.getElementById("preview-modal-body"); m.style.display = "flex";
       body.innerHTML = `<div class="nt-head"><h3>${hasPic ? "Change the picture" : "Add a picture"}</h3>
@@ -3421,6 +3478,51 @@
         <div class="pm-sec">A new picture from this post</div>
         <p class="pm-hint">Voyce draws one that fits what the post says. It can use 1 AI picture from your plan.</p>
         <button type="button" class="act-btn primary" onclick="setDraftPicture('${pid}', {mode: 'make'})">Draw a picture</button>
+        <section class="daily-visual" aria-labelledby="daily-visual-title">
+          <label id="daily-visual-title" for="dp-layout">Make a card from this draft</label>
+          <p id="dp-fit" class="pm-hint" aria-live="polite">Choose a layout that fits the saved caption.</p>
+          <select id="dp-layout" aria-describedby="dp-help">
+            <optgroup label="Cheat sheets">
+              <option value="sheet_auto">Choose a cheat sheet for me</option>
+              <option value="sheet_check">Checklist</option>
+              <option value="sheet_roadmap">Roadmap</option>
+              <option value="sheet_score">Self-check</option>
+              <option value="sheet_flow">Decision flow</option>
+              <option value="sheet_diagnose">Troubleshooting</option>
+              <option value="sheet_lookup">Reference table</option>
+              <option value="sheet_timer">Timed exercise</option>
+              <option value="sheet_pocket">Pocket guide</option>
+              <option value="sheet_radial">Four perspectives</option>
+              <option value="sheet_fill">Fill-in template</option>
+              <option value="sheet_annotate">Annotated passage</option>
+              <option value="sheet_anatomy">Example breakdown</option>
+              <option value="sheet_rewrite">Two rewrites</option>
+            </optgroup>
+            <optgroup label="Comparisons">
+              <option value="pair_editorial">Two views</option>
+              <option value="pair_edit">Draft and revision</option>
+              <option value="pair_bridge">Missing handoff</option>
+              <option value="pair_matrix">Decision matrix</option>
+            </optgroup>
+            <optgroup label="Myth vs Truth">
+              <option value="myth_news">Fact check</option>
+              <option value="myth_conversation">Conversation</option>
+              <option value="myth_markup">Editorial markup</option>
+            </optgroup>
+            <option value="chart">Chart or labelled diagram</option>
+          </select>
+          <p class="pm-hint" id="dp-help"></p>
+          <div id="dp-data" hidden>
+            <label for="dp-chart">Separate data (optional)</label>
+            <textarea id="dp-chart" maxlength="5000" rows="4" placeholder="Title: Orders by region&#10;North: 24&#10;South: 31"></textarea>
+            <label for="dp-source">Source (optional)</label>
+            <input id="dp-source" maxlength="120" placeholder="April orders report">
+            <p class="pm-hint">Use 2–6 values in the same unit or a supported table with | between columns. The caption stays unchanged.</p>
+          </div>
+          <button type="button" class="act-btn" id="dp-apply">Use this layout</button>
+          <div id="dp-progress" role="status" aria-live="polite"></div>
+          <p class="pm-hint">May use AI to organise the caption. Uses no AI picture credits. Your current picture stays if the layout doesn’t fit.</p>
+        </section>
         <div class="pm-sec">Your words + headshot</div>
         <p class="pm-hint">Pick a takeaway with AI or use your exact opening line. Initials replace a missing photo. No AI picture credit needed.</p>
         <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_smart'})">Best line · AI pick</button>
@@ -3433,9 +3535,12 @@
         <label class="act-btn" style="display:inline-block;cursor:pointer;">Choose a picture<input type="file" accept="image/*" hidden onchange="uploadDraftPicture('${pid}', this)"></label>
         ${hasPic ? `<div style="margin-top:16px;"><button type="button" class="act-btn quiet" onclick="setDraftPicture('${pid}', {mode: 'none'})">No picture: post the words only</button></div>` : ""}
         <div class="pm-hint" id="dp-status" style="margin-top:12px;" aria-live="polite"></div>`;
+      setupDailyVisual(pid, p);
+      const photoGrid = document.getElementById("dp-photos");
       let list = [];
       try { const r = await fetch(`/profiles/${encodeURIComponent(p.company_id)}/photos`, { headers: ah() }); if (r.ok) list = await r.json(); } catch (_) {}
       const g = document.getElementById("dp-photos");
+      if (g !== photoGrid) return;
       if (g) g.innerHTML = list.length
         ? list.map(x => `<button type="button" class="use" title="Use this photo" onclick="setDraftPicture('${pid}', {mode: 'photo', photo_id: '${_escHtml(x.id)}'})"><img src="data:image/jpeg;base64,${x.thumb || ""}" alt="Your photo"></button>`).join("")
         : `<div class="pm-hint">No photos yet. <a href="#" onclick="openProfilePhotos('${p.company_id}');return false;">Add some</a>, then come back to this post.</div>`;
@@ -3510,27 +3615,34 @@
       btn.textContent = label;
     }
     async function setDraftPicture(pid, req) {
-      const st = document.getElementById("dp-status");
-      const controls = () => document.querySelectorAll("#preview-modal-body button, #preview-modal-body input");
+      const st = document.getElementById("caption" in req ? "dp-progress" : "dp-status");
+      if (st) st.removeAttribute("data-error");
+      const controls = () => document.querySelectorAll("#preview-modal-body button, #preview-modal-body input, #preview-modal-body select, #preview-modal-body textarea");
       controls().forEach(b => b.disabled = true);
       if (st) st.textContent = req.mode === "make" ? "Drawing a picture from your post… up to a minute." : "Updating the picture…";
       try {
-        const r = await fetch(`/pending/${encodeURIComponent(pid)}/picture`, { method: "POST", headers: ah(), body: JSON.stringify(req) });
+        const endpoint = "caption" in req ? "visual" : "picture";
+        const r = await fetch(`/pending/${encodeURIComponent(pid)}/${endpoint}`, { method: "POST", headers: ah(), body: JSON.stringify(req) });
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.detail || "Couldn't change the picture. Try again.");
         const p = (window._pendingById || {})[pid] || {};
         const before = p.post_text;
-        Object.assign(p, { format: d.format, slide_previews: d.slide_previews || [], post_text: d.post_text });
+        Object.assign(p, { format: d.format, slide_previews: d.slide_previews || [], post_text: d.post_text,
+          picture_format: d.picture_format, picture_kind: d.picture_kind, picture_design: d.picture_design,
+          card_kind: "", card_line: "", card_edited: false });
         const pics = document.getElementById(`pend-pics-${pid}`); if (pics) pics.innerHTML = _slidesStrip(p);
         const b = document.getElementById(`pic-btn-${pid}`); if (b) b.textContent = d.format === "tweet_card" ? "Change picture" : "Add a picture";
         const cap = document.getElementById(`diy-caption-${pid}`);   // a carousel's swipe lines came out: unless they edited it
         if (cap && d.post_text !== before && cap.textContent.trim() === String(before || "").trim()) cap.textContent = d.post_text;
-        closePreviewModal();
+        if (st?.isConnected) closePreviewModal();
         toast(req.mode === "none" ? "Picture removed. The words go out on their own." : "Picture updated on your draft.", "success");
       } catch (e) {
         toast(e.message, "warn");
-        if (st) st.textContent = "";
-        controls().forEach(b => b.disabled = false);
+        if (st?.isConnected) {
+          st.setAttribute("data-error", "");
+          st.textContent = e.message;
+          controls().forEach(b => b.disabled = false);
+        }
       }
     }
     async function uploadDraftPicture(pid, input) {

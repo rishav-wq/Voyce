@@ -63,7 +63,10 @@ def redraw(pend: dict, company: dict, line: str, kind: str) -> dict:
     upd = {"asset_b64": base64.b64encode(png).decode(), "slide_previews": slide_previews([Image.open(io.BytesIO(png))]),
            "card_line": line, "card_kind": kind, "alt_text": line[:200],
            "picture_format": "client" if kind == "client" else "editorial"}
-    if not db.pending_posts.update_one({"id": pend["id"], "status": "pending"}, {"$set": upd}).matched_count:
+    from uuid import uuid4
+    upd["picture_revision"] = uuid4().hex
+    if not db.pending_posts.update_one({"id": pend["id"], "status": "pending",
+                                        "picture_revision": pend.get("picture_revision")}, {"$set": upd}).matched_count:
         raise ValueError("This post isn't waiting for approval any more.")
     return upd
 

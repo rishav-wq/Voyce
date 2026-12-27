@@ -2398,6 +2398,63 @@ def set_caption_learning(request: CaptionLearning, x_token: str = Header(None)):
     return {"enabled": bool(current.get("caption_learning")), "count": len(current.get("caption_samples", []))}
 
 
+class DailyVisual(BaseModel):
+    chart_data: str = Field(default="", max_length=5000)
+    chart_source: str = Field(default="", max_length=120)
+    mode: str = Field(max_length=40)
+    caption: str = Field(max_length=6000)
+
+
+def _waiting_visual(user, pending_id):
+    pending = db.pending_posts.find_one({"id": pending_id, "user_id": user["id"]},
+                                        {"_id": 0, "asset_b64": 0, "slide_previews": 0, "extra_b64": 0})
+    if not pending:
+        raise HTTPException(status_code=404, detail="Draft not found.")
+    if pending.get("status") != "pending" or pending.get("format") == "diy_video":
+        raise HTTPException(status_code=409, detail="Choose a waiting post in the queue.")
+    return pending
+
+
+@app.get("/pending/{pending_id}/visual")
+def suggest_daily_visual(pending_id: str, x_token: str = Header(None)):
+    import daily_formats
+    user = _require_user(x_token)
+    pending = _waiting_visual(user, pending_id)
+    company = _own_profile(user, pending["company_id"])
+    text = pending.get("post_text", "")
+    if pending.get("format") == "carousel":
+        text = draft_pictures.drop_slide_lines(text)
+    return daily_formats.suggestion(text, company)
+
+
+@app.post("/pending/{pending_id}/visual")
+def draw_daily_visual(pending_id: str, request: DailyVisual, x_token: str = Header(None)):
+    import daily_formats
+    user = _require_user(x_token)
+    if request.mode not in daily_formats.STYLES:
+        raise HTTPException(status_code=400, detail="Choose a supported draft layout.")
+    pending = _waiting_visual(user, pending_id)
+    if not request.caption.strip() or request.caption.strip() != (pending.get("post_text") or "").strip():
+        raise HTTPException(status_code=409, detail="Save the latest caption and reopen the picture menu.")
+    _rate_limit(f"draftpic:{user['id']}", 20, 3600)
+
+    def draw(text, company):
+        data = request.chart_data.strip() if request.mode == "chart" else ""
+        exact = daily_formats.structured(data or text)
+        mode = request.mode
+        if mode == "sheet_auto" and exact and exact[0].startswith("sheet_"):
+            mode = exact[0]
+        if mode != "chart" and (not exact or exact[0] != mode):
+            _daily_cap(user, "visuals")
+        author = li.author_for_profile(company, user["id"]) if request.mode != "chart" else None
+        try:
+            return daily_formats.render(text, company, author, mode, exact, request.chart_source.strip())
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc) or "Try shorter labels.") from exc
+
+    return draft_pictures.apply(pending, request.mode, custom=draw)
+
+
 class FormatResults(BaseModel):
     profile_id: str = Field(min_length=1, max_length=128)
     tracker: str = Field(min_length=1, max_length=150000)

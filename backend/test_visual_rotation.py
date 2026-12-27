@@ -93,7 +93,8 @@ class Rotation(unittest.TestCase):
 
     def test_picture_removal_clears_design(self):
         with patch.object(DP,"db",MagicMock()) as db:
-            DP.apply({"status":"pending","id":"abc","company_id":"example","picture_design":"hub"},"none")
+            DP.apply({"status":"pending","id":"abc","company_id":"example","user_id":"owner","picture_design":"hub"},"none")
+            db.companies.find_one.assert_called_once_with({"id":"example", "user_id":"owner"}, {"_id":0})
             for coll,method in [(db.pending_posts,"update_one"),(db.post_log,"update_many")]:
                 update = getattr(coll,method).call_args.args[1]["$set"]
                 self.assertEqual(update["picture_design"],"")
