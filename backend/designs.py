@@ -2402,12 +2402,12 @@ def _serif(px: float, bold: bool = False):
         return _body(px, bold=bold)
 
 
-def _hand_words(img, words: list, font, x: int, y: int, ink, rnd) -> list:
+def _hand_words(img, words: list, font, x: int, y: int, ink, rnd, marks, marker) -> list:
     """Each word drawn on its own, a hair rotated, raised and resized, so the line reads as written by hand rather
     than typeset. The boxes drawn, for underlining."""
     sp = C._tw(ImageDraw.Draw(img), " ", font)
-    boxes = []
-    for w in words:
+    boxes, tiles = [], []
+    for w, marked in zip(words, marks):
         f = font
         z = int(font.size * rnd.uniform(0.97, 1.03))
         try:
@@ -2418,12 +2418,22 @@ def _hand_words(img, words: list, font, x: int, y: int, ink, rnd) -> list:
         bb = d0.textbbox((0, 0), w, font=f)
         pad = 12 * S
         tile = Image.new("L", (bb[2] - bb[0] + 2 * pad, bb[3] + 2 * pad), 0)
-        ImageDraw.Draw(tile).text((pad - bb[0], pad), w, font=f, fill=int(255 * rnd.uniform(0.86, 1.0)))
+        ImageDraw.Draw(tile).text((pad - bb[0], pad), w, font=f, fill=int(255 * rnd.uniform(0.86, 1.0)), stroke_width=round(z*.009) if marked else 0)
         tile = tile.rotate(rnd.uniform(-1.4, 1.4), resample=Image.BICUBIC, expand=True)
         dy = int(rnd.uniform(-2.2, 2.2) * S)
-        img.paste(Image.new("RGB", tile.size, ink), (x - pad, y - pad + dy), tile)
+        tiles.append((tile, (x - pad, y - pad + dy)))
         boxes.append((w, x, y + dy, x + bb[2] - bb[0], y + dy + bb[3]))
         x += bb[2] - bb[0] + sp
+    hot = [box for box,marked in zip(boxes,marks) if marked]
+    if hot:
+        # Lay the translucent-looking marker under the pen, never over the letters.
+        x0, x1 = hot[0][1]-9*S, hot[-1][3]+12*S
+        base = max(box[4] for box in hot) - int(font.size*.10)
+        h = int(font.size*.35)
+        ImageDraw.Draw(img).polygon([(x0,base-h+4*S),(x1,base-h-5*S),
+                                     (x1-6*S,base+3*S),(x0-5*S,base+8*S)],fill=marker)
+    for tile,pos in tiles:
+        img.paste(ink, (pos[0],pos[1],pos[0]+tile.width,pos[1]+tile.height), tile)
     return boxes
 
 
@@ -2438,24 +2448,26 @@ def _pen(px: float):
 
 
 def note_card(accent, line: str, emphasis: str = "", sig: str = "", surface: str = "paper") -> Image.Image:
-    """The post's one line written in pen on plain paper, a flat scan, signed small (Sahil Bloom's and Gary Vee's
-    handwritten notes): 8-30 words, one ink, big hand at ~65% of the width, one hand-drawn underline for emphasis."""
+    """A signed note with a paragraph break at the turn and one marked phrase."""
     img, d, t = _paper(accent, surface)
     pen = INK_PEN if t["surface"] != "dark" else t["ink"]   # chalk-white on the dark page
     rnd = _random.Random(sum(map(ord, line)) & 0xFFFF)
     line = " ".join(str(line or "").split())
-    mx = int(W * 0.14)
-    mw = W - 2 * mx
-    for z in (110, 100, 92, 84, 77, 70, 64, 58, 53, 48):
+    mx = int(W * .13)
+    mw = W - 2*mx
+    tokens = _tokens(line, emphasis)
+    split = next((i for i,(word,_) in enumerate(tokens,1) if word.endswith((".", "?", "!"))), 0)
+    short_focus = 1 <= sum(marked for _,marked in tokens) <= 4
+    for z in (116, 110, 106, 102, 98, 92, 88, 84, 77, 70, 64, 58, 53, 48):
         f = _pen(z)
         lines = _wrap(d, line, f, mw, emphasis)
         # Start a fresh line at the turn when both sentences still fit.
-        tokens = _tokens(line, emphasis)
-        split = next((i for i,(word,_) in enumerate(tokens,1) if word.endswith((".", "?", "!"))), 0)
+        turn = None
         if 2 <= split <= len(tokens)-2:
             parts = [tokens[:split], tokens[split:]]
             widths = [len(ln) for part in parts for ln in _wrap(d," ".join(w for w,_ in part),f,mw)]
-            if len(widths) <= len(lines):
+            if len(widths) <= len(lines) + 1 and z >= 64:
+                turn = len(_wrap(d," ".join(w for w,_ in parts[0]),f,mw))
                 lines, start = [], 0
                 for length in widths:
                     lines.append(tokens[start:start+length])
@@ -2467,23 +2479,38 @@ def note_card(accent, line: str, emphasis: str = "", sig: str = "", surface: str
             if _line_w(d,pair,f) <= mw:
                 lines[-2].pop()
                 lines[-1] = pair
-        step = int(_lh(d, f) * 1.15)
-        if len(lines) * step <= H * 0.64 and all(_line_w(d,ln,f)<=mw for ln in lines):
+        if short_focus and z > 84 and sum(any(marked for _,marked in ln) for ln in lines) > 1:
+            continue
+        step = int(_lh(d, f) * 1.10)
+        pause = step//2 if turn else 0
+        height = len(lines)*step + pause
+        if height <= H * .69 and all(_line_w(d,ln,f)<=mw for ln in lines):
             break
     else:
         raise OverflowError("Note too dense")
-    y = (H - len(lines) * step) // 2 - int(H * 0.03)
-    for ln in lines:
+    y = (H-height)//2 - (40*S if sig else 0)
+    marker = C._mix(t["bg"],t["accent"],.25)
+    if t["surface"] == "paper":
+        # Faint stationery rules stay behind the handwriting.
+        rule = C._mix(t["bg"],pen,.12)
+        for ry in range((y+_lh(d,f)) % (step//2),H,step//2):
+            d.line((0,ry,W,ry),fill=rule,width=2*S)
+        d.line((mx-48*S,0,mx-48*S,H),fill=C._mix(t["bg"],(195,80,52),.38),width=3*S)
+        marker = (255,224,125)
+    for i,ln in enumerate(lines):
+        if i == turn:
+            y += pause
         x = mx + int(rnd.uniform(-6, 10) * S)
-        boxes = _hand_words(img, [w for w,_ in ln], f, x, y, pen, rnd)
+        boxes = _hand_words(img, [w for w,_ in ln], f, x, y, pen, rnd,
+                            [hot for _,hot in ln], marker)
         hot = [box for box,(_,marked) in zip(boxes,ln) if marked]
-        if hot:
+        if hot and surface != "paper":
             ux0, ux1 = hot[0][1] - 6 * S, hot[-1][3] + 8 * S
             uy = max(b[4] for b in hot) + 10 * S
             _wobble(d, (ux0, uy), (ux1, uy + int(rnd.uniform(-4, 4) * S)), t["accent"], max(3, 7 * S), rnd, 2.0)
         y += step
     if sig:
-        fs = _pen(48)
+        fs = _pen(60)
         d.text((W - mx - C._tw(d, "— " + sig, fs), min(y+36*S,H-int(H*.12))), "— " + sig, font=fs, fill=pen)
     return _done(img)
 

@@ -21,8 +21,18 @@ class PaperAndConcept(unittest.TestCase):
 
     def test_note_only_marks_the_requested_phrase(self):
         with patch.object(designs, "_wobble") as underline:
-            designs.note_card((12,45,112), "We ask once. We ask again.", "ask again")
+            designs.note_card((12,45,112), "We ask once. We ask again.", "ask again", surface="white")
             self.assertEqual(underline.call_count, 1)
+
+    def test_handwritten_turn_and_single_highlight(self):
+        sentence = "Don’t tell me to listen more. Show me the question I missed."
+        for surface in ("paper", "white", "dark"):
+            with patch.object(designs, "_hand_words", wraps=designs._hand_words) as draw:
+                designs.note_card((24,63,144), sentence, "question I missed", "Asha", surface)
+            lines = [call.args for call in draw.call_args_list]
+            self.assertEqual(" ".join(w for ln in lines for w in ln[1]), sentence)
+            self.assertEqual([ln[1] for ln in lines if any(ln[7])], [["question", "I", "missed."]])
+            self.assertTrue(any(ln[1][0] == "Show" for ln in lines))
 
     def test_comparison_keeps_qualifiers_and_row_order(self):
         rows = ["Only count a deal when the customer signs the agreement.", "Ask again"]
@@ -39,6 +49,22 @@ class PaperAndConcept(unittest.TestCase):
         drawn = [call.args[1] for call in write.call_args_list]
         for item in content["dg_left"] + content["dg_right"] + [content["dg_left_head"]]:
             self.assertIn(item, drawn)
+
+    def test_idea_balances_short_endings_at_phone_size(self):
+        content = {"card_headline":"Your returns count as stock. Nobody's checked the zip."}
+        with patch.object(C, "_SCALE", 1), patch.object(C, "_ed_draw_marked", return_value=250) as draw:
+            C._letter_concept(Image.new("RGB",(1080,1350),"white"), content, {}, "")
+        self.assertEqual(draw.call_count, 2)
+        for call in draw.call_args_list:
+            ctx, text, font, _, _, width = call.args[:6]
+            lines = C._wrap(ctx, text, font, width)
+            self.assertGreaterEqual(len(lines[-1].split()), 2)
+
+    def test_idea_rejects_unfit_headline_instead_of_overprinting(self):
+        with patch.object(C, "_SCALE", 1):
+            with self.assertRaisesRegex(ValueError, "Headline does not fit"):
+                C._letter_concept(Image.new("RGB",(1080,1350),"white"),
+                                  {"card_headline":"Too many words " * 40}, {}, "")
 
     def test_idea_needs_visible_evidence_only_for_concepts(self):
         data = io.BytesIO()

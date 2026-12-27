@@ -1807,19 +1807,35 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
     draw = ImageDraw.Draw(img)
     pad, top, gap = 84 * S, 92 * S, 10 * S
     max_w = rw - pad * 2
-    bottom = min(int(rh * free) - 36 * S, int(rh * 0.46))
+    # Leave a visible gap even when pale edges (a bag or sheet of paper)
+    # extend above the first strong foreground pixels detected by _free_top.
+    bottom = min(int(rh * free) - 70 * S, int(rh * 0.38))
     setup, turn = _split_turn(content.get("card_headline", ""), content.get("card_emphasis", ""))
     font = None
     for s in (108, 100, 92, 84, 76, 70, 64, 58, 52):
         font = _display_font(s * S, font_key)
         h = sum(_ed_block_h(draw, part, font, max_w, gap) + gap for part in (setup, turn) if part)
-        if h <= bottom - top and sum(len(_wrap(draw, part, font, max_w)) for part in (setup, turn) if part) <= 5:
+        lines = [ln for part in (setup, turn) if part for ln in _wrap(draw, part, font, max_w)]
+        if h <= bottom - top and len(lines) <= 5 and all(_tw(draw,ln,font) <= max_w for ln in lines):
             break
+    else:
+        raise ValueError("Headline does not fit above the illustration")
+    def balanced_width(part):
+        lines = _wrap(draw,part,font,max_w)
+        if len(lines) == 2 and len(lines[-1].split()) == 1:
+            # Try a shorter measure to keep the last word with its neighbour.
+            for percent in range(98, 59, -2):
+                width = max_w * percent // 100
+                trial = _wrap(draw,part,font,width)
+                if len(trial) == 2 and all(len(ln.split()) >= 2 for ln in trial):
+                    return width
+        return max_w
+
     y = top
     if setup:
-        y = _ed_draw_marked(draw, setup, font, pad, y, max_w, t, "", gap) + gap
+        y = _ed_draw_marked(draw, setup, font, pad, y, balanced_width(setup), t, "", gap) + gap
     if turn:
-        _ed_draw_marked(draw, turn, font, pad, y, max_w, t, turn, gap)
+        _ed_draw_marked(draw, turn, font, pad, y, balanced_width(turn), t, turn, gap)
     if footer:   # on a strip of the background, so it reads where the picture reaches the corner
         f_foot = _font(26 * S, semi=True)
         fw, fh = draw.textlength(footer, font=f_foot), _ed_line_h(draw, f_foot)
