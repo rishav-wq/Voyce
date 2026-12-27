@@ -72,6 +72,22 @@ class ArtTests(unittest.TestCase):
                 self.assertIsNone(deck_art.create(self.content,{},[]))
                 draw.assert_not_called()
 
+
+    def test_comparison_requires_both_sides_at_feed_size(self):
+        fields = ["Compare the shelf tag with the receipt", "Check the same item at checkout"]
+        image = deck_art.prepare(self.raw)
+        read = dict(self.review, description="A shopper holds a receipt.")
+        verdict = dict(action_matches=True, subject_matches=True, relevance=9)
+        with patch.object(deck_art.llm, "look_json", return_value=read), \
+             patch.object(deck_art.llm, "quick_json", return_value=verdict) as judge:
+            self.assertFalse(deck_art.relevant(image, fields))
+            self.assertIn("both_visible", judge.call_args.kwargs["system"])
+            read["description"] = "A shelf tag is next to the receipt for the same item."
+            verdict["both_visible"] = True
+            self.assertTrue(deck_art.relevant(image, fields))
+        self.assertTrue(deck_art._comparison(["Delivery date versus dispatch date"]))
+        self.assertFalse(deck_art._comparison(["A delivery date"]))
+
     def test_reject_weak_association(self):
         image=deck_art.prepare(self.raw)
         fields=["Who owns the next move?", "Send the full price to the buyer."]

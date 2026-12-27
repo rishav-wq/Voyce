@@ -158,6 +158,7 @@ def update_company(company_id: str, data: dict) -> dict | None:
     if not c:
         return None
 
+    original = c.copy()
     # carousel_enabled/carousel_theme are managed solely by the card's PATCH endpoint,
     # so a form edit can never silently reset them.
     for field in ("name", "industry", "tone", "post_time", "linkedin_url",
@@ -204,8 +205,13 @@ def update_company(company_id: str, data: dict) -> dict | None:
     elif new_url:
         c["website_url"] = new_url
 
-    db.companies.replace_one({"id": company_id}, {"_id": company_id, **c})
-    return c
+    # Scraping can take seconds. Never restore learning preferences or samples
+    # cleared in another tab while this form was saving.
+    query = {"id": company_id, "user_id": original.get("user_id")}
+    changed = {k: v for k, v in c.items() if k not in original or v != original[k]}
+    if changed:
+        db.companies.update_one(query, {"$set": changed})
+    return db.companies.find_one(query, _P)
 
 
 def toggle_company(company_id: str, active: bool):

@@ -3,6 +3,7 @@ import csv
 import io
 import re
 from statistics import median
+from datetime import datetime, timezone
 
 FIELDS = ("week", "slot", "content", "format", "url", "age hours", "impressions", "saves", "sends")
 
@@ -61,7 +62,15 @@ def _read(reader):
     result = dict(pairs=len(pairs), excluded=len(seen) - 2 * len(pairs), choice="",
                   image=round(median(images), 2), document=round(median(docs), 2))
     # A conservative suggestion, never a statistical claim. Ties count against both.
-    events = sum(x[1] for p in pairs for x in p.values())
+    counts = [x[1] for pair in pairs for x in pair.values()]
+    events = sum(counts)
+    result.update(version=2, imported=datetime.now(timezone.utc).date().isoformat(),
+                  events=events, image_wins=sum(a > b for a, b in zip(images, docs)),
+                  document_wins=sum(b > a for a, b in zip(images, docs)),
+                  concentrated=bool(events and max(counts) * 2 > events))
+    # One breakout post can push an otherwise sparse sample over the volume floor.
+    if result["concentrated"]:
+        return result
     for key, a, b in (("list", images, docs), ("carousel", docs, images)):
         if (len(pairs) >= 6 and events >= 20 and median(a) >= median(b) + 1
                 and sum(x > y for x, y in zip(a, b)) * 5 >= len(pairs) * 4):

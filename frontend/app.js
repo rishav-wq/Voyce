@@ -2527,13 +2527,27 @@ let _fmtPostExample = null;
     upload.disabled = busy || !p;
     remove.disabled = busy;
     remove.hidden = !r;
-    const finding = r?.choice ? (r.choice === "list" ? "Single images lead." : "Documents lead.")
+    const status = document.getElementById("study-status");
+    if (!p || !r) {
+      status.textContent = !p ? "Select a saved profile first."
+        : p.name + " · No results yet. Complete six pairs to start comparing formats.";
+      return;
+    }
+    if (r.version !== 2) {
+      status.textContent = p.name + " · Reimport your tracker to check for outliers. Suggestions use the draft alone until then.";
+      return;
+    }
+    const finding = r.concentrated
+      ? "One post accounts for over half of all saves and sends. Suggestions use the draft alone until more results come in."
+      : r.choice ? (r.choice === "list" ? "Single images lead on typical performance." : "Documents lead on typical performance.")
       : "No clear lead yet. Suggestions use the draft alone.";
-    document.getElementById("study-status").textContent = !p ? "Select a saved profile first."
-      : !r ? p.name + " · No results yet. Complete six pairs to start comparing formats."
-      : p.name + " · " + r.pairs + " matched pairs · " + r.excluded + " unmatched or low-reach posts excluded. "
-        + "Median saves and sends per 1,000 impressions at seven days were " + r.image
-        + " for images and " + r.document + " for documents. " + finding;
+    const ties = r.pairs - r.image_wins - r.document_wins;
+    status.textContent = p.name + " · Imported " + r.imported + " UTC · " + r.pairs
+      + " matched pairs · " + r.excluded + " unmatched or low-reach posts excluded. "
+      + "Across " + r.events + " saves and sends, images won " + r.image_wins
+      + " pairs and documents won " + r.document_wins + " (" + ties + " tied). "
+      + "Median saves and sends per 1,000 impressions at seven days were " + r.image
+      + " for images and " + r.document + " for documents. " + finding;
   }
   panel.addEventListener("toggle", paint);
   document.addEventListener("visual-context-change", () => {
@@ -2712,7 +2726,45 @@ function _isOwnProfile(p) {
   if (norm(p.name) && norm(p.name) === norm(u.name)) return true;
   return (_profiles || []).length === 1 && p.profile_type === "personal" && !u.sales_access;
 }
+function paintCaptionLearning() {
+  const panel = document.getElementById("caption-learning");
+  if (!panel) return;
+  const p = _profiles.find(x => x.id === getActiveProfileId());
+  panel.hidden = !p;
+  if (!p) return;
+  const count = p.caption_count || 0;
+  document.getElementById("caption-state").textContent = p.name + (p.caption_learning
+    ? " · On · " + count + " of 8 recent approvals recorded. " + (count < 3 ? "Guidance starts after three." : "Guidance is active.")
+    : " · Off");
+  const button = document.getElementById("caption-toggle");
+  button.textContent = p.caption_learning ? "Turn off and clear" : "Use approved captions";
+  button.disabled = false;
+  button.onclick = async () => {
+    if (p.id !== getActiveProfileId()) return;
+    const enabled = !p.caption_learning;
+    if (!enabled && !confirm("Turn off learning and clear the saved writing patterns for " + p.name + "?")) return;
+    button.disabled = true;
+    try {
+      await _refreshToken();
+      if (p.id !== getActiveProfileId()) return;
+      const res = await fetch("/voice/learning", {method:"PUT", headers:authHeaders(),
+        body:JSON.stringify({profile_id:p.id, enabled})});
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      p.caption_learning = data.enabled;
+      p.caption_count = data.count;
+      if (p.id === getActiveProfileId()) paintCaptionLearning();
+    } catch {
+      if (p.id === getActiveProfileId()) {
+        button.disabled = false;
+        document.getElementById("caption-state").textContent = "Could not update the preference. Reload to check its status.";
+      }
+    }
+  };
+}
+
 function _syncProfileState() {
+  paintCaptionLearning();
   const none = _profilesKnown && !(_profiles || []).length;
   const card = document.getElementById("setup-card");
   if (card) card.hidden = !none || !!window.PARTNER;   // a partner's seats are set up by the partner

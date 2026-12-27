@@ -83,6 +83,10 @@ def voice_guidance(company: dict | None) -> str:
     if company.get("tone_shift") and company.get("tone"):
         cues.append("Honour the requested tone change over the examples' register.")
     # Count each distinct sample once. A long article should not outweigh several posts.
+    from caption_learning import guidance
+    learned = guidance(company)
+    if learned:
+        cues.append(learned)
     samples = list(dict.fromkeys(voice_examples(company)[:6]))
     lines = [_lines(text) for text in samples]
     lines = [post for post in lines if post and len(" ".join(post).split()) >= 10]
@@ -90,13 +94,19 @@ def voice_guidance(company: dict | None) -> str:
         def recurring(predicate):
             return 3 * sum(bool(predicate(post)) for post in lines) >= 2 * len(lines)
 
+        if not learned and recurring(lambda p: len(" ".join(p).split()) <= 60):
+            from statistics import median
+            typical = int(median(len(" ".join(p).split()) for p in lines))
+            cues.append(f"The author's short posts typically use {typical} words. For sparse material, aim near "
+                        "that length. Give one concrete detail and one useful implication. Avoid expanding "
+                        "a single fact into a checklist or repeating the hook. Keep necessary context and uncertainty.")
         if recurring(lambda p: len(p[0].split()) <= 8):
             cues.append("Prefer a brief opening in the author's natural phrasing.")
         elif _author_opens_long(company):
             cues.append("Keep a clear longer opening when it fits. The usual first-line cap is optional.")
         if recurring(lambda p: sum(bool(re.match(r"^(?:[-•→]|\d+[.)])\s+", s)) for s in p) >= 2):
             cues.append("For practical steps, favour a compact list in the author's usual format.")
-        if recurring(lambda p: p[-1].endswith("?")):
+        if not learned and recurring(lambda p: p[-1].endswith("?")):
             cues.append("A concrete question addressed to the reader is a natural ending when relevant.")
         if recurring(lambda p: sum(len(s.split()) for s in p) <= 9 * len(p)):
             cues.append("Keep the author's short, conversational lines. Avoid forced transitions.")
@@ -735,7 +745,7 @@ def ending_guidance(company=None, post_type=""):
         return ""
     if post_type == "open_question" or company.get("goal") == "network":
         return ("For a discussion, end with one specific question about a real decision the reader has faced. "
-                "Give enough context for either answer. The final sentence must be that question, ending "
+                "Ask it briefly without retelling the example or inventing a forced choice. The final sentence must be that question, ending "
                 "in a question mark. Replace any trailing advice with it. No second ask.")
     if company.get("goal") == "leads":
         return ("Close with one step a potential buyer can take to assess their situation. "

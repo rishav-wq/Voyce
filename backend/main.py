@@ -761,11 +761,44 @@ def _ensure_indexes():
         logging.exception("could not create TTL indexes")
 
 
-def _remember_write(user_id: str, profile_id: str | None, kind: str, request, text: str, fmt: str = ""):
+def _scene_history(user_id, profile_id, layout, request):
+    """Remember Auto redraws and otherwise prefer unused compositions for this profile."""
+    import hashlib
+    from narrative_scenes import DESIGNS
+    options = DESIGNS.get(layout)
+    if not profile_id or not options:
+        return (), {}
+    digest = hashlib.sha256(request.chart_data.strip().encode()).hexdigest()
+    auto = request.scene_design == "auto"
+    meta = {"scene_key": digest, "scene_auto": auto}
+    if not auto:
+        return (), meta
+    try:
+        query = {"user_id": user_id, "profile_id": profile_id, "kind": "image",
+                 "format": layout, "scene_design": {"$exists": True}}
+        recent = db.write_history.find(query, {"scene_design": 1, "scene_key": 1, "scene_auto": 1}
+                                       ).sort([("created_at", -1), ("_id", -1)]).limit(24)
+        used = []
+        for row in recent:
+            name = row["scene_design"]
+            if name not in options:
+                continue
+            if row.get("scene_auto") and row.get("scene_key") == digest:
+                return tuple(f"{layout}:{d}" for d in options if d != name), meta
+            if name not in used:
+                used.append(name)
+        return tuple(f"{layout}:{d}" for d in used[:len(options)-1]), meta
+    except Exception:
+        logging.exception("[Write] Could not read recent scene layouts")
+        return (), meta
+
+
+def _remember_write(user_id: str, profile_id: str | None, kind: str, request, text: str, fmt: str = "", *, scene=None):
     """Keep what was made on Write, text only, for 90 days: the morning ideas read it so no idea
     repeats a post made last week, and it shows what people actually make. Never stops a generation."""
     try:
         db.write_history.insert_one({
+            **(scene or {}),
             "user_id": user_id, "profile_id": profile_id or "", "kind": kind, "format": fmt,
             "input_type": getattr(request, "input_type", ""), "source": (getattr(request, "content", "") or "")[:400],
             "job": getattr(request, "job", "") if getattr(request, "job", "") in STARTER_JOBS else "",
@@ -2337,6 +2370,26 @@ class VisualSuggestion(BaseModel):
     profile_id: str = Field(default="", max_length=128)
 
 
+class CaptionLearning(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=128)
+    enabled: bool
+
+
+@app.put("/voice/learning")
+def set_caption_learning(request: CaptionLearning, x_token: str = Header(None)):
+    from uuid import uuid4
+    user = _require_user(x_token)
+    query = {"id": request.profile_id, "user_id": user["id"]}
+    if request.enabled:
+        # Repeated enable requests must preserve existing preferences.
+        db.companies.update_one({**query, "caption_learning": {"$exists": False}},
+                                {"$set": {"caption_learning": uuid4().hex}})
+    else:
+        db.companies.update_one(query, {"$unset": {"caption_learning": "", "caption_samples": ""}})
+    current = _own_profile(user, request.profile_id)
+    return {"enabled": bool(current.get("caption_learning")), "count": len(current.get("caption_samples", []))}
+
+
 class FormatResults(BaseModel):
     profile_id: str = Field(min_length=1, max_length=128)
     tracker: str = Field(min_length=1, max_length=150000)
@@ -2480,15 +2533,19 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
             if request.chart_image_b64:
                 raise HTTPException(status_code=400, detail="CHART_DATA:Paste the rows for this layout.")
             try:
-                png, title, alt = infographics.render(request.chart_data, chart_layout,
-                                                        request.chart_source, profile, request.scene_design)
+                avoid, scene = _scene_history(user["id"], (profile or {}).get("id"), chart_layout, request)
+                png, title, alt, design = infographics.render_with_design(
+                    request.chart_data, chart_layout, request.chart_source, profile, request.scene_design, avoid)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail="CHART_DATA:" + str(exc)) from exc
             text = request.post_text or (request.content if request.input_type == "text" else raw_text)
             auth_module.increment_gens(user["id"])
-            _remember_write(user["id"], (profile or {}).get("id", ""), "image", request, text, fmt=chart_layout)
+            if design and scene:
+                scene["scene_design"] = design
+            _remember_write(user["id"], (profile or {}).get("id", ""), "image", request, text,
+                            fmt=chart_layout, scene=scene if design else None)
             return {"image_base64": base64.b64encode(png).decode(), "format": "diagram",
-                    "kind": chart_layout, "headline": title, "alt_text": alt, "rendered_alt": alt,
+                    "kind": chart_layout, "scene_design": design, "headline": title, "alt_text": alt, "rendered_alt": alt,
                     "post_text": text, "notice": notice, "options": [], "theme": ""}
         if request.style.startswith(("pair_", "sheet_")):
             import io as image_io
@@ -3187,6 +3244,8 @@ def get_companies(x_token: str = Header(None)):
         c["li"] = {"own_account": bool(c.get("li_conn")), "connected": info["connected"],
                    "name": info["name"] if c.get("li_conn") else "", "expires_at": info["expires_at"]}
         c.pop("li_conn", None)
+        c["caption_learning"] = bool(c.get("caption_learning"))
+        c["caption_count"] = len(c.pop("caption_samples", []))
     return companies
 
 

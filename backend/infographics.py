@@ -588,6 +588,10 @@ class Graphic(Card):
 
 
 def render(raw,layout,source,company,scene_design="auto"):
+    return render_with_design(raw, layout, source, company, scene_design)[:3]
+
+
+def render_with_design(raw, layout, source, company, scene_design="auto", avoid=()):
     title,head,rows = parse(raw,layout)
     require(scene_design == "auto" or scene_design in scenes.DESIGNS.get(layout, ()),
             "Choose a layout for the selected illustration.")
@@ -597,12 +601,12 @@ def render(raw,layout,source,company,scene_design="auto"):
         look = E._looks(company)
         name = company.get("name") or ""
         page = guide(dict(look["light"],font=look["font"]), "explainer", title, rows,
-                     name or source.strip(), source.strip() if name else "", None, scene_only=True, scene_design=scene_design)
+                     name or source.strip(), source.strip() if name else "", None, scene_only=True, scene_design=scene_design, avoid=avoid)
         require(page is not None and page.info.get("guide_layout")==layout,
                 "Shorten the title or labels so the illustration fits without cutting text.")
         buf = io.BytesIO()
         page.save(buf, "PNG")
-        return buf.getvalue(), title, raw.strip()+("\n"+source.strip() if source.strip() else "")
+        return buf.getvalue(), title, raw.strip()+("\n"+source.strip() if source.strip() else ""), page.info.get("guide_design", "").partition(":")[2]
     card = Graphic(company or {},layout)
     names = {"swimlane":"Handoffs","heatmap":"Heatmap","waterfall":"Waterfall",
              "sankey":"Flow breakdown","scatter":"Scatter plot","multiples":"Small multiples",
@@ -618,4 +622,4 @@ def render(raw,layout,source,company,scene_design="auto"):
     card.image.save(buf,"PNG")
     summary = getattr(card,"summary","") or takeaway(layout,head,rows)
     alt = raw.strip()+("\n"+summary if summary else "")
-    return buf.getvalue(),title,alt+("\n"+source.strip() if source.strip() else "")
+    return buf.getvalue(),title,alt+("\n"+source.strip() if source.strip() else ""), ""

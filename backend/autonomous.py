@@ -1,4 +1,5 @@
 import logging
+import caption_learning
 import os
 import re
 from datetime import datetime, date, timedelta
@@ -3268,6 +3269,8 @@ def hold_pending_post(pending_id: str, user_id: str, publish_on: str, edited_tex
     if edited_text and edited_text != (pend.get("post_text") or "").strip():
         # publish_text too: it's what goes out on the day (5 Dec 2026: an edit kept for later posted the original)
         fields.update({"post_text": edited_text, "publish_text": edited_text, "edited": True})
+        if company.get("caption_learning"):
+            fields["caption_baseline"] = caption_learning.shape(pend.get("post_text"))
     if not db.pending_posts.update_one({"id": pending_id, "status": "pending"}, {"$set": fields}).modified_count:
         return {"error": "not_found"}
     db.post_log.update_many({"pending_id": pending_id, "status": "pending_approval"},
@@ -3492,6 +3495,7 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         return {"error": "expired"}
     # Claim the current asset and persist both caption fields in one write. Older failed
     # attempts sometimes saved only the display text, so repair those on retry too.
+    baseline = caption_learning.shape(pend.get("original_text") or pend.get("post_text"))
     fields = {"status": "publishing"}
     edited_text = (edited_text or "").strip()
     if edited_text and edited_text != (pend.get("post_text") or "").strip():
@@ -3574,6 +3578,12 @@ def approve_pending_post(pending_id: str, user_id: str, edited_text: str = "") -
         published["picture_design"] = pend.get("picture_design") or ""
         if "picture_kind" in pend:
             published["picture_kind"] = pend["picture_kind"]
+    if company.get("caption_learning") and not fell_back:
+        try:
+            pend.setdefault("caption_baseline", baseline)
+            caption_learning.record(db.companies, company, pend)
+        except Exception:
+            logger.exception("[Approval] Could not record caption preferences")
     # One row per post: the "Waiting for approval" row becomes the posted one.
     # Appending a second row left the first saying "waiting" forever.
     if not db.post_log.update_one({"pending_id": pending_id},

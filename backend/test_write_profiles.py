@@ -43,3 +43,41 @@ class WriteProfileTests(unittest.TestCase):
             process.assert_not_called()
             charge.assert_not_called()
             history.assert_not_called()
+
+    def test_rotation_is_scoped_and_reuses_recent_auto_redraws(self):
+        from types import SimpleNamespace
+        import main
+        import infographics
+        from unittest.mock import MagicMock
+
+        history = []
+        def find(query, projection):
+            self.assertEqual(query["user_id"], "user")
+            self.assertEqual(query["format"], "storyboard")
+            rows = [x for x in reversed(history) if x["profile_id"] == query["profile_id"]]
+            cursor = MagicMock()
+            cursor.sort.return_value.limit.return_value = rows
+            return cursor
+
+        def draw(word, profile="mine", design="auto"):
+            raw = (f"Title: Two prices at checkout\nBefore: The cart showed the {word} price.\n"
+                   "Action: We checked the price tag.\nAfter: The receipt matched the shelf price.")
+            request = SimpleNamespace(scene_design=design, chart_data=raw)
+            avoid, meta = main._scene_history("user", profile, "storyboard", request)
+            _, _, _, selected = infographics.render_with_design(raw, "storyboard", "", {}, design, avoid)
+            meta["scene_design"] = selected
+            main._remember_write("user", profile, "image", request, "", fmt="storyboard", scene=meta)
+            return selected
+
+        with patch.object(main.db, "write_history") as store:
+            store.find.side_effect = find
+            store.insert_one.side_effect = history.append
+            first = draw("old")
+            self.assertEqual(draw("sale", "other"), first)
+            second, third = draw("sale"), draw("full")
+            self.assertEqual(len({first, second, third}), 3)
+            self.assertEqual(draw("old", design="rows"), "rows")
+            self.assertEqual(draw("old"), first)
+            store.find.side_effect = RuntimeError("history unavailable")
+            with self.assertLogs(level="ERROR"):
+                self.assertEqual(draw("full"), first)

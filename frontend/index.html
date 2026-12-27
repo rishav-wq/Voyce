@@ -870,6 +870,8 @@
     #visual-advice { margin: 12px 0 16px; padding: 15px; background: #f6f8fc; border: 1px solid #dbe3f3; border-radius: 12px; color: #213253; font-size: 14px; }
     .va-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
     .va-note { margin-top: 6px; color: #52607b; font-size: 13px; }
+    #caption-learning { margin:12px 0; padding:14px; border:1px solid #dbe3f3; border-radius:12px; color:#213253; background:#fff; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+    #caption-learning summary { cursor:pointer; font-weight:600; }
     #format-study { margin-top:12px; line-height:1.5; overflow-wrap:anywhere; }
     #format-study summary { cursor:pointer; font-weight:600; }
     #format-study .study-actions { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
@@ -1285,6 +1287,14 @@
 
     </section><!-- /write-hero -->
 
+    <details id="caption-learning" hidden>
+      <summary>Learn from approved captions</summary>
+      <p id="caption-state" role="status"></p>
+      <p>Use the last eight Daily captions published through approval to guide length and closing questions in Write and Daily. Learning starts after three eligible captions of at least ten words.</p>
+      <p>Only counts and editing patterns are saved for learning. Turning it off clears those patterns and keeps your post history.</p>
+      <button type="button" class="action-btn" id="caption-toggle">Use approved captions</button>
+    </details>
+
     <!-- Teach Voyce about you (12 Nov 2026): voice, career, beliefs, rules. Filled by _renderTeach() -->
     <section class="teach" id="teach-card" hidden aria-labelledby="teach-h">
       <div class="teach-hd"><b id="teach-h">Teach Voyce about you</b><span class="teach-n" id="teach-n"></span>
@@ -1313,6 +1323,9 @@
           <summary>Use my LinkedIn results</summary>
           <p id="study-status" role="status"></p>
           <p>Compare single images and documents for the same topic and weekly slot. Fill in the URL, impressions, saves and sends at 168 hours. Enter 0 for none. Leave future results blank.</p>
+          <details><summary>How is a lead decided?</summary>
+            <p>Each pair needs 100 impressions per post. A lead requires at least six pairs and 20 saves and sends in total, with no single post contributing more than half. A format must win at least 80% of pairs and lead by at least one median save or send per 1,000 impressions.</p>
+          </details>
           <p>Upload the full tracker each time. It goes to the server for analysis. Only the summary is saved for this profile. This affects visual suggestions only.</p>
           <div class="study-actions">
             <a download href="/static/format-tracker.csv">Download tracker</a>
@@ -1748,7 +1761,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=71"></script>
+  <script src="/static/app.js?v=72"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

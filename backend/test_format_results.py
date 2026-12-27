@@ -21,6 +21,19 @@ class FormatTests(unittest.TestCase):
                   tracker().replace(",1000,", ",99,", 1), tracker().replace(",6,0", ",0,0", 2)):
             self.assertFalse(summarize(s)["choice"])
 
+
+    def test_one_breakout_post_pauses_the_recommendation(self):
+        for sample in (tracker(1, 0).replace(",1000,1,0", ",1000,15,0", 1),
+                       tracker(6, 1).replace(",1000,1,0", ",1000,100,0", 1)):
+            r = summarize(sample)
+            self.assertTrue(r["concentrated"])
+            self.assertEqual(r["choice"], "")
+        balanced = summarize(tracker(2, 0).replace(",1000,2,0", ",1000,10,0", 1))
+        self.assertEqual((balanced["events"], balanced["image_wins"], balanced["document_wins"]), (20, 6, 0))
+        self.assertEqual(balanced["choice"], "list")
+        self.assertFalse(balanced["concentrated"])
+        self.assertRegex(balanced["imported"], r"^\d{4}-\d{2}-\d{2}$")
+
     def test_bad_input(self):
         for s in ("", tracker().replace("000001-ab", "000000-ab?tracking=1"),
                   tracker().replace(",6,0", ",6,"), tracker().replace(",6,0", ",-1,0"),
@@ -33,6 +46,8 @@ class FormatTests(unittest.TestCase):
         text = "\n".join(f"{i}. Review the order for supplier {i} before approving the date and signing the purchase agreement." for i in range(1, 4))
         p = {"format_results": summarize(tracker())}
         self.assertEqual(suggest(text, {}, False, None)["tile"], "carousel")
+        legacy = {"format_results": {"choice": "list"}}
+        self.assertEqual(suggest(text, legacy, False, None)["tile"], "carousel")
         self.assertEqual(suggest(text, p, False, None)["tile"], "list")
         self.assertEqual(suggest(text, p, False, lambda *a, **k: {"choice":"post","lines":[0]})["tile"], "post")
         self.assertEqual(suggest("Retention rose from 42% to 53%.", p, False, None)["tile"], "data_chart")

@@ -205,7 +205,7 @@ def suggest(text, profile, has_photos, judge):
                     allowed[chosen] = sorted(refs)
 
     results = profile.get("format_results") or {}
-    learned = results.get("choice")
+    learned = results.get("choice") if results.get("version") == 2 else None
     # Preserve specific visual choices, personal preferences and evidence requirements.
     if (not prefer and chosen in ("list", "carousel") and learned in ("list", "carousel")
             and "carousel" in allowed and "list" in allowed):
