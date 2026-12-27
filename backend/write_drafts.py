@@ -113,7 +113,7 @@ def save(user_id: str, cid: int, body: dict) -> dict:
     kind = "carousel" if body.get("kind") == "carousel" else "post"
     now_ms = int(_now().timestamp() * 1000)
     fields = {"user_id": user_id, "cid": int(cid), "kind": kind, "updated_at": _now()}
-    for k, cap in (("text", TEXT_MAX), ("name", 120), ("hook", 300), ("alt", 600)):
+    for k, cap in (("text", TEXT_MAX), ("name", 120), ("hook", 300)):
         if body.get(k) is not None:
             fields[k] = str(body[k])[:cap]
     if "profile_id" in body:
@@ -131,6 +131,12 @@ def save(user_id: str, cid: int, body: dict) -> dict:
     what = data = None
     if kind == "post" and "img" in body:
         what, data, mime = "img", str(body.get("img") or ""), str(body.get("mime") or "image/png")[:40]
+        # Metadata belongs to this image. A replacement or removal clears all old values.
+        # Never store the input photos, comparison figures or generation request here.
+        fields.update(alt=str(body.get("alt") or "")[:600] if data else "",
+                      image_style=str(body.get("image_style") or "")[:64] if data else "",
+                      image_format=str(body.get("image_format") or "")[:64] if data else "",
+                      image_upload=bool(data and body.get("image_upload")))
         if data:
             data, mime = _shrink(data, mime)
     elif kind == "carousel" and body.get("pdf"):

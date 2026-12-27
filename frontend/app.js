@@ -36,7 +36,11 @@ let _companiesP = null;   // the /companies request started at sign-in, used onc
 let _profilesKnown = false, _liKnown = false;
 function getActiveProfileId() { return localStorage.getItem("cm_profile_id") || ""; }
 function setActiveProfile(id) {
-  if (id !== getActiveProfileId()) document.dispatchEvent(new Event("visual-context-change"));
+  if (id !== getActiveProfileId()) {
+    _draftOpenVersion++;
+    _cancelAttachmentWork();
+    document.dispatchEvent(new Event("visual-context-change"));
+  }
   localStorage.setItem("cm_profile_id", id);
 }
 // "Writing as" changed, by the picker or by opening a draft written as someone else
@@ -61,6 +65,7 @@ async function loadProfilePicker() {
     updateProgress();
     _paintLooks();   // a carousel opened before the profiles arrived
     if (!_profiles.length) {   // the last profile was deleted: forget its id, or every request names a profile that's gone
+      _cancelAttachmentWork();
       localStorage.removeItem("cm_profile_id");
       _syncProfileState();
       return;
@@ -1364,7 +1369,11 @@ async function _sendDraft(d) {
   if (noFile) body.media_away = true;
   else if (sig !== d._sig && !missing) {   // a draft from another device whose picture isn't here yet keeps the account's
     if (d.kind === "carousel") { if (d.pdf) body.pdf = d.pdf; }
-    else { body.img = d.img || ""; body.mime = d.mime || "image/png"; body.alt = d.renderedAlt || ""; }
+    else {
+      body.img = d.img || ""; body.mime = d.mime || "image/png"; body.alt = d.renderedAlt || "";
+      body.image_style = d.imageStyle || ""; body.image_format = d.imageFormat || "";
+      body.image_upload = !!d.upload;
+    }
     body.media_ms = d.mupd || d.id;
   }
   try {
@@ -1452,17 +1461,23 @@ async function _fetchDraftFiles(d) {
     const r = await fetch(`/write-drafts/${d.id}`, { headers: { "x-token": getToken() } });
     if (!r.ok) return false;
     const s = await r.json();
-    if (s.img) { d.img = s.img; d.mime = s.mime || "image/png"; }
     if (s.pdf) d.pdf = s.pdf;
     if (s.content) d.content = s.content;
     if (s.look) d.look = s.look;
-    if (s.alt) d.renderedAlt = s.alt;
+    if (s.img) {
+      d.img = s.img; d.mime = s.mime || "image/png";
+      d.renderedAlt = s.alt || "";
+      d.imageStyle = s.image_style || "";
+      d.imageFormat = s.image_format || "";
+      d.upload = !!s.image_upload;
+    }
     d._sig = _mediaSig(d);
     _putDraft(d);
     return d.kind === "carousel" ? !!d.pdf : !!d.img;
   } catch (_) { return false; }
 }
 function _newDraft(kind, fields) {
+  _draftOpenVersion++;
   const prof = _activeProfile(), a = _authorCache[(prof && prof.id) || "_me"] || {};
   const id = Math.max(Date.now(), _drafts.length ? _drafts[0].id + 1 : 0);   // unique: it's the store's key
   const d = { id, uid: _uid(), kind, profileId: prof ? prof.id : "",
@@ -1482,7 +1497,8 @@ function _syncDraft() {
   const text = _postText().trim();
   if (!text) return;
   const a = _authorCache[d.profileId || "_me"] || {};
-  const next = { text, renderedAlt: _attachB64 ? _attachedAlt : "", img: _attachB64 || "", mime: _attachMime, upload: _attachIsUpload,
+  const next = { text, imageStyle: _attachB64 ? _madeKind : "", imageFormat: _attachB64 ? _madeFormat : "",
+                 renderedAlt: _attachB64 ? _attachedAlt : "", img: _attachB64 || "", mime: _attachMime, upload: _attachIsUpload,
                  photo: a.photo || d.photo || "", name: a.name || d.name || "" };
   if (Object.keys(next).every(k => (d[k] ?? "") === (next[k] ?? ""))) return;
   if (next.text !== d.text) d.upd = Date.now();
@@ -1492,12 +1508,19 @@ function _syncDraft() {
   _renderDrafts();
   _pushDraft(d);   // the account's copy follows (fix D)
 }
+let _draftOpenVersion = 0;
 async function openDraft(id) {
+  const version = ++_draftOpenVersion, profile = getActiveProfileId();
   const d = _drafts.find(x => x.id === id);
   if (!d) return;
   // Made on another device: its picture or PDF comes from the account first (fix D)
   const needs = d.kind === "carousel" ? (!d.pdf && d.has_pdf && !d.mediaAway) : (!d.img && d.has_img && !d.mediaAway);
-  if (needs && !(await _fetchDraftFiles(d))) d.mediaAway = true;
+  const available = !needs || await _fetchDraftFiles(d);
+  if (version !== _draftOpenVersion || profile !== getActiveProfileId() || !_drafts.includes(d)) return;
+  if (!available) {
+    toast("Could not load the saved media. Try opening the draft again.", "warn");
+    return;
+  }
   if (d.kind === "carousel" && !d.pdf) {
     toast("This carousel's slides are on the device it was made on. Open it there, or copy its text from Post history.", "warn");
     return;
@@ -1515,6 +1538,15 @@ async function openDraft(id) {
     el.textContent = d.text;
     _resetPostButton(); _makeEditable(); _applyFold();
     _attachB64 = d.img || null; _attachMime = d.mime || "image/png"; _attachIsUpload = !!d.upload;
+    _cancelAttachmentWork();
+    _attachedAlt = "";
+    // Source cards need the original article. The input box may now hold a different link.
+    _madeKind = d.img && !d.upload && d.imageStyle !== "source" ? d.imageStyle || "" : "";
+    _madeTheme = "";
+    _setImageMeta(d.img ? d.imageFormat || "" : "", "");
+    _syncImageEdit(_madeFormat);
+    _showImageOptions([], "");
+    _colourHint();
     if (d.img) _renderAttachment(`data:${_attachMime};base64,${d.img}`, d.renderedAlt); else _attachState("empty");
     saveDraft();
     hideVariants(); window._tagPool = null; hideHashtags();   // they belonged to the other post
@@ -2134,6 +2166,8 @@ function _attachState(state) {
 let _attachedAlt = "";
 function _renderAttachment(dataUrl, renderedAlt = "") {
   _attachedAlt = renderedAlt || "";
+  const regenerate = document.getElementById("attach-regenerate");
+  if (regenerate) regenerate.hidden = !_madeKind;
   const img = document.getElementById("li-attach-img");
   if (img) {
     img.src = dataUrl;
@@ -2145,7 +2179,7 @@ function _renderAttachment(dataUrl, renderedAlt = "") {
 function attachRemove() {
   _setImageMeta("", ""); _showImageOptions([], ""); _syncImageEdit("");
   _attachB64 = null;
-  _lastExtra = null;
+  _cancelAttachmentWork();
   _attachedAlt = "";
   _attachMime = "image/png";
   _attachIsUpload = false;
@@ -2216,7 +2250,9 @@ function _syncDesignRow() {
 document.querySelectorAll('input[name="img-style"]').forEach(r => r.addEventListener("change", _syncDesignRow));
 _paintSwatches();
 _syncDesignRow();
+let _madeFormat = "";
 function _setImageMeta(format, theme) {
+  _madeFormat = format || "";
   const el = document.getElementById("img-meta");
   if (!el) return;
   const f = _FORMAT_NAMES[format] || "";
@@ -2233,6 +2269,7 @@ function _showImageOptions(options, format) {
     im.src = "data:image/png;base64," + o.image_base64; im.alt = _themeName(o.theme);
     b.append(im, document.createTextNode(_themeName(o.theme)));
     b.onclick = () => {
+      _cancelAttachmentWork();
       _attachB64 = o.image_base64; _attachMime = "image/png"; _attachIsUpload = false;
       _renderAttachment("data:image/png;base64," + o.image_base64, o.rendered_alt);
       box.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
@@ -2246,16 +2283,29 @@ function _showImageOptions(options, format) {
 // Regenerate makes the format on the post again. A chart or a comparison built from their own figures or photos comes out
 // the same every time, so it asks for those again instead of spending a generation on a copy (27 Dec 2026: Regenerate on
 // a comparison used to replace it with an Auto picture).
-let _lastExtra = null;
+let _attachmentVersion = 0;
+function _cancelAttachmentWork() {
+  _attachmentVersion++;
+  _attachState(_attachB64 ? "has" : "empty");
+}
+function _attachmentRequest() {
+  const version = ++_attachmentVersion, profile = getActiveProfileId(), draft = _activeDraftId;
+  return () => version === _attachmentVersion && profile === getActiveProfileId() && draft === _activeDraftId;
+}
 async function attachRegenerate() {
-  const extra = _lastExtra;
-  if (extra && extra.style === "data_chart") { openDataChart(); return; }
-  if (extra && extra.comparison) {
-    const comparison = await pairInputs(extra.style);
-    if (comparison) await attachGenerateImage({ ...extra, comparison });
+  const style = _madeKind;
+  if (!style) {
+    toast("Choose a format under the post to make a new image.", "warn");
     return;
   }
-  await attachGenerateImage(extra);
+  if (style === "data_chart") { openDataChart(); return; }
+  if (["pair_photo", "pair_data", "pair_slope"].includes(style)) {
+    const current = _attachmentRequest();
+    const comparison = await pairInputs(style);
+    if (comparison && current()) await attachGenerateImage({style, comparison});
+    return;
+  }
+  await attachGenerateImage({style});
 }
 
 async function attachGenerateImage(extra = null) {
@@ -2274,7 +2324,9 @@ async function attachGenerateImage(extra = null) {
     return;
   }
 
+  const current = _attachmentRequest();
   await _refreshToken();
+  if (!current()) return;
   _attachState("loading");
   try {
     const res = await fetch("/generate/image", {
@@ -2290,6 +2342,7 @@ async function attachGenerateImage(extra = null) {
       )
     });
     const data = await res.json();
+    if (!current()) return;
     if (!res.ok) {
       if (data.detail === "LIMIT_REACHED" || String(data.detail || "").startsWith("PASS_LIMIT_REACHED:")) {
         toast(data.detail === "LIMIT_REACHED" ? "You've used the 5 free tries of your first week. Upgrade to keep going."
@@ -2319,18 +2372,20 @@ async function attachGenerateImage(extra = null) {
     _attachB64  = data.image_base64;
     _attachMime = "image/png";
     _attachIsUpload = false;
-    _lastExtra = extra;
+    _madeKind = imgStyle; _madeTheme = _imgTheme;
     _renderAttachment("data:image/png;base64," + data.image_base64, data.rendered_alt);
     const fmt = imgStyle === "source" ? "source" : data.format;
     _setImageMeta(fmt, data.theme);
     _syncImageEdit(fmt);
     _showImageOptions(data.options, fmt);
-    _madeKind = imgStyle; _madeTheme = _imgTheme; _colourHint();
+    _colourHint();
     saveDraft();
     toast((data.options && data.options.length > 1 ? "3 options ready: pick one under the image." : "Image added to your post.")
       + (data.notice ? " " + data.notice : ""), "success");
     refreshMeter();
+    return true;
   } catch (err) {
+    if (!current()) return;
     const msg = /failed to fetch|networkerror|load failed/i.test(err.message || "")
       ? "The image took too long to generate. Your post is ready without it — or hit Regenerate to try again."
       : err.message;
@@ -2351,15 +2406,18 @@ async function attachHandleUpload(event) {
   if (!file.type.startsWith("image/")) { toast("Please choose an image file (PNG or JPG).", "warn"); return; }
   if (file.size > 8 * 1024 * 1024) { toast("Image is too large — please use one under 8 MB.", "warn"); return; }
 
+  const current = _attachmentRequest();
   const dataUrl = await new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
     r.onerror = reject;
     r.readAsDataURL(file);
   });
+  if (!current()) return;
   _attachB64  = String(dataUrl).split(",")[1];
   _attachMime = file.type || "image/png";
   _attachIsUpload = true;
+  _madeKind = ""; _madeTheme = ""; _syncImageEdit(""); _colourHint();
   _setImageMeta("", ""); _showImageOptions([], "");   // their own image: no design label
   _renderAttachment(dataUrl);
   saveDraft();
@@ -2756,10 +2814,10 @@ function paintCaptionLearning() {
   if (!p) return;
   const count = p.caption_count || 0;
   document.getElementById("caption-state").textContent = p.name + (p.caption_learning
-    ? " · On · " + count + " of 8 recent approvals recorded. " + (count < 3 ? "Guidance starts after three." : "Guidance is active.")
+    ? " · On · " + count + " of 8 published edits recorded. " + (count < 3 ? "Guidance starts after three." : "Guidance is active.")
     : " · Off");
   const button = document.getElementById("caption-toggle");
-  button.textContent = p.caption_learning ? "Turn off and clear" : "Use approved captions";
+  button.textContent = p.caption_learning ? "Turn off and clear" : "Use my edits";
   button.disabled = false;
   button.onclick = async () => {
     if (p.id !== getActiveProfileId()) return;
@@ -2994,7 +3052,10 @@ function pairInputs(style) {
   const dialog = document.getElementById("pair-input"), form = dialog.querySelector("form");
   const photos = style === "pair_photo";
   const profile = getActiveProfileId();
-  if (dialog.dataset.profile !== String(profile) || dialog.dataset.photos !== String(photos)) form.reset();
+  const draft = String(_activeDraftId);
+  if (dialog.dataset.profile !== String(profile) || dialog.dataset.draft !== draft ||
+      dialog.dataset.photos !== String(photos)) form.reset();
+  dialog.dataset.draft = draft;
   dialog.dataset.profile = String(profile);
   dialog.dataset.photos = String(photos);
   dialog.querySelector("h3").textContent = photos ? "Compare two photos" : "Compare two periods";
@@ -3104,13 +3165,14 @@ async function makeFormat(kind, el) {
       if (kind.startsWith("pair_") || kind.startsWith("sheet_")) {
         extra = {style: kind};
         if (["pair_photo","pair_data","pair_slope"].includes(kind)) {
+          const current = _attachmentRequest();
           extra.comparison = await pairInputs(kind);
-          if (!extra.comparison) return;
+          if (!extra.comparison || !current()) return;
         }
       }
       const before = _attachB64;
       openPreview();   // the picture is drawn inside the post, so the post is open while it's made
-      await attachGenerateImage(extra);
+      if (!(await attachGenerateImage(extra))) return;
       if (tile && _attachB64 && _attachB64 !== before) {
         document.querySelectorAll(".fmt.made:not([data-fmt='carousel'])").forEach(x => x.classList.remove("made"));
         tile.classList.add("made");   // one picture per post: the one on the post now
@@ -3384,13 +3446,15 @@ async function makeDataChart(btn) {
   if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = "Making…"; }
   try {
     const before = _attachB64;
+    const current = _attachmentRequest();
     const extra = { style: "data_chart", chart_data: data, chart_source: source,
                     scene_design: document.getElementById("scene-design")?.value || "auto",
                     chart_layout: document.querySelector('input[name="chart-layout"]:checked')?.value || "auto",
                     chart_wide: !!document.querySelector('input[name="chart-layout"][value="report"]:checked') && document.getElementById("chart-size")?.value === "wide",
                     chart_image_b64: shot ? await _fileAsBase64(shot) : "" };
+    if (!current()) return;
     openPreview();   // the chart is drawn inside the post, like every other picture
-    await attachGenerateImage(extra);
+    if (!(await attachGenerateImage(extra))) return;
     if (_attachB64 && _attachB64 !== before) {
       document.querySelectorAll(".fmt.made:not([data-fmt='carousel'])").forEach(x => x.classList.remove("made"));
       const tile = document.querySelector(".fmt[data-fmt='data_chart']");
@@ -3509,12 +3573,15 @@ async function attachEditImage(ev) {
   const instruction = (inp && inp.value || "").trim();
   if (!instruction) { toast("Say what to change, for example \"make the folder blue\".", "warn"); return; }
   if (!_attachB64) return;
+  const current = _attachmentRequest();
   await _refreshToken();
+  if (!current()) return;
   if (btn) { btn.disabled = true; btn.textContent = "Changing…"; }
   try {
     const res = await fetch("/generate/image/edit", { method: "POST", headers: authHeaders(),
       body: JSON.stringify({ image_base64: _attachB64, instruction, profile_id: getActiveProfileId() }) });
     const data = await res.json();
+    if (!current()) return;
     if (!res.ok) throw new Error(data.detail || "Couldn't change the picture.");
     _attachB64 = data.image_base64; _attachMime = "image/png"; _attachIsUpload = false;
     _renderAttachment("data:image/png;base64," + data.image_base64, data.rendered_alt);
@@ -3523,6 +3590,7 @@ async function attachEditImage(ev) {
     saveDraft();
     toast("Picture changed.", "success");
   } catch (err) {
+    if (!current()) return;
     toast(err.message, "error");
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Change"; }

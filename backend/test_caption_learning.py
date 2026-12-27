@@ -21,6 +21,7 @@ class LearningTests(unittest.TestCase):
         learning.record(db, profile, dict(caption, post_type="Your post"))
         learning.record(db, profile, {"post_text":"short", "edited":True})
         learning.record(db, profile, dict(caption, edited=False))   # approved as Voyce wrote it
+        learning.record(db, profile, dict(caption, post_text="  " + caption["original_text"] + "\n"))
         db.update_one.assert_not_called()
         learning.record(db, profile, caption)
         query, change = db.update_one.call_args.args

@@ -1293,11 +1293,11 @@
     </section><!-- /write-hero -->
 
     <details id="caption-learning" hidden>
-      <summary>Learn from approved captions</summary>
+      <summary>Learn from my caption edits</summary>
       <p id="caption-state" role="status"></p>
-      <p>Use the last eight Daily captions published through approval to guide length and closing questions in Write and Daily. Learning starts after three eligible captions of at least ten words.</p>
+      <p>Write and Daily can learn from your last eight edited Daily captions published through approval. Learning starts after three edited captions of at least ten words. Unchanged approvals are skipped.</p>
       <p>Only counts and editing patterns are saved for learning. Turning it off clears those patterns and keeps your post history.</p>
-      <button type="button" class="action-btn" id="caption-toggle">Use approved captions</button>
+      <button type="button" class="action-btn" id="caption-toggle">Use my edits</button>
     </details>
 
     <!-- Teach Voyce about you (12 Nov 2026): voice, career, beliefs, rules. Filled by _renderTeach() -->
@@ -1596,7 +1596,7 @@
             <div class="img-options" id="img-options" hidden></div>
             <div class="li-media-tools">
               <span class="img-meta" id="img-meta"></span>
-              <button type="button" class="img-src-btn" onclick="attachRegenerate()">🔄 Regenerate</button>
+              <button type="button" id="attach-regenerate" class="img-src-btn" onclick="attachRegenerate()">🔄 Regenerate</button>
               <button type="button" class="img-src-btn danger" onclick="attachRemove()">✕ Remove</button>
             </div>
             <form class="img-edit" id="img-edit" hidden onsubmit="attachEditImage(event)">
@@ -1768,7 +1768,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=73"></script>
+  <script src="/static/app.js?v=74"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

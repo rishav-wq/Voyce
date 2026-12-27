@@ -13,6 +13,9 @@ def record(companies, company, pending):
         return
     if not pending.get("edited"):   # approved as Voyce wrote it: that is Voyce's length and ending, not theirs
         return
+    # Autosave keeps the edited flag after an undo. A reverted draft is an unchanged approval.
+    if pending.get("original_text") and (pending.get("post_text") or "").split() == pending["original_text"].split():
+        return
     final = shape(pending.get("post_text"))
     original = pending.get("caption_baseline") or shape(pending.get("original_text"))
     if final["words"] < 10:

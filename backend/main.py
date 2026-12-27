@@ -3654,6 +3654,9 @@ class WriteDraftBody(BaseModel):
     content: dict | list | None = None
     img: str | None = None        # "" = the picture was removed; left out = unchanged
     mime: str | None = None
+    image_style: str | None = Field(default=None, max_length=64)
+    image_format: str | None = Field(default=None, max_length=64)
+    image_upload: bool | None = None
     alt: str | None = None        # the picture's description, read out by screen readers on LinkedIn
     pdf: str | None = None
     updated_ms: int | None = None
