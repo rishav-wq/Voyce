@@ -125,6 +125,19 @@ class AdvisorTests(unittest.TestCase):
             self.assertEqual(pick["mode"],"rules")
         self.assertEqual(suggest(text,{},False,Mock(side_effect=TimeoutError))["tile"],"myth")
 
+    def test_photo_requires_a_documentable_event(self):
+        for line in ("I had a question about the forecast.", "We spent two days writing SQL."):
+            self.assertNotEqual(suggest(line, {}, True, None)["tile"], "your_photo")
+        line = "I hosted a workshop on forecasting."
+        self.assertEqual(suggest(line, {}, True, None)["tile"], "your_photo")
+        self.assertNotEqual(suggest(line, {"knowledge":"Avoid personal photos."}, True, None)["tile"], "your_photo")
+
+    def test_only_known_goals_go_to_visual_judge(self):
+        for goal in ("network", "authority", "leads", "unknown"):
+            judge = Mock(return_value=None)
+            suggest("I met a prospect at a workshop.", {"goal":goal}, True, judge)
+            self.assertEqual(json.loads(judge.call_args.args[0])["goal"], "" if goal=="unknown" else goal)
+
     def test_photos_are_per_profile(self):
         text = "I met my first client in a railway station."
         self.assertEqual(suggest(text,{},True,None)["tile"],"your_photo")

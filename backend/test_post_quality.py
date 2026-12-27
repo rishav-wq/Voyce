@@ -8,6 +8,38 @@ import llm
 
 
 class FinalEditTests(unittest.TestCase):
+    def test_short_source_has_no_word_floor(self):
+        note = "On Tuesday I asked the supplier for a delivery date. I am waiting for a reply."
+        for prompt in (generator.SYSTEM_PROMPT, autonomous._PERSONAL_QUALITY_RULES,
+                       autonomous._COMPANY_QUALITY_RULES):
+            self.assertNotIn("never stop under 130", prompt)
+        self.assertIn("No minimum length", generator.editor_brief({}, note))
+        self.assertIn("hypothetical dates", generator.writing_focus(note))
+
+    def test_goals_and_open_questions_survive_editing(self):
+        for profile, phrase in (({"goal":"leads"}, "potential buyer"), ({"goal":"network"}, "one specific question"),
+                                ({"goal":"authority"}, "last useful detail")):
+            self.assertIn(phrase, generator.editor_brief(profile, "A simple note."))
+        self.assertIn("specific question", generator.ending_guidance({"goal":"authority"}, "open_question"))
+        self.assertEqual(generator.ending_guidance({"goal":"network", "_thanks":True}), "")
+        self.assertNotIn("No closing question", generator.narrative_focus(
+            "We asked for clarification on Tuesday.", {"profile_type":"company", "goal":"network"}))
+        post = "Which part of the review would you keep if the team had time for just one more check?\nThe quote came back."
+        with patch.object(generator, "generate") as edit:
+            self.assertEqual(generator.fit_first_line(post, {}), post)
+            edit.assert_not_called()
+
+    def test_write_and_daily_share_author_preferences(self):
+        profile = {"allowed_hooks":["how_to"], "goal":"leads"}
+        with patch.object(generator, "generate_json", return_value={}) as draft:
+            generator.generate_content("Review a quote.", profile)
+        guidance = generator.opening_guidance(profile["allowed_hooks"])
+        self.assertIn(guidance, draft.call_args.args[0])
+        self.assertIn(guidance, autonomous._hook_guidance(profile["allowed_hooks"]))
+        self.assertIn("never invent", guidance.lower())
+        self.assertIn("potential buyer", draft.call_args.args[0])
+        self.assertIn("documented moment", generator.opening_guidance(["unknown"]))
+
     def test_hook_can_split_but_must_keep_claim(self):
         body = "\n\nReview time is the measure."
         original = "We plan to test with up to 12 teams next quarter." + body

@@ -292,6 +292,9 @@ def narrative_focus(material: str, company: dict | None, instruction: str = "", 
                      r"missed|opened|closed|sent|left|took|got|met|lost|saw|wrote|made|found|"
                      r"gave|ran|told|bought|spoke|built|had)\b", text, re.I):
         return ""
+    if company.get("goal") == "network":
+        return ("Use the documented incident to frame a specific dilemma. Keep it unresolved if necessary. "
+                "Close on one question about how the reader would decide, unless instructed otherwise.")
     if company.get("profile_type") == "personal":
         return ("Structure for this incident, subject to the author's instructions: tell one short story in "
                 "connected paragraphs. Start inside the documented event. Let the next real action or missing "
@@ -311,8 +314,8 @@ def narrative_focus(material: str, company: dict | None, instruction: str = "", 
 def writing_focus(material: str, post_type: str = "") -> str:
     """Guidance from the author's OWN material only (the day's note, or what they typed on Write), never from news or
     a pasted article: "verify the comparison" and "keep the unknown explicit" landed last in nearly every news post
-    and pushed them all to the same ending (15 Dec 2026 audit, W4). It sets no length: the 200-350 rule stands (W3),
-    and a short note reaches it with its own detail, never with invention."""
+    and pushed them all to the same ending (15 Dec 2026 audit, W4). For brief source notes, avoid expanding the same
+    observation into multiple explanations just to meet a length target."""
     source = _plain(material).strip()
     if not source:
         return ""
@@ -321,8 +324,9 @@ def writing_focus(material: str, post_type: str = "") -> str:
         focus.append("Short note. Build the post from its own detail and the reader's situation; never pad it with an "
                      "invented scene, quote, number or outcome. Open on the decision or consequence in fresh words, "
                      "not the note pasted as the hook. Keep scene details literal, including the timing of any response. "
-                     "Spend the space on one useful application, such as a worked example the reader could try. "
-                     "Do not retell the story at the end or explain obvious terms.")
+                     "Unless the author requests otherwise, use the note itself as the example. No additional "
+                     "hypothetical dates, numbers, imagined preferences or alternative scenarios. Keep each "
+                     "explanation once. Stop at one implication or the requested question. No minimum length.")
         if len(_RECORD_ROW.findall(source)) >= 2:
             focus.append("Preserve the named record, explicit year, labels and values in digits together. Unless the "
                          "author selects a subset, include every supplied row once. If showing a list, leave its "
@@ -368,7 +372,8 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
     cues = voice_guidance(company)
     if cues:
         out.append(cues)
-    if focus is None:
+    use_defaults = focus is None
+    if use_defaults:
         focus = "\n".join(filter(None, (writing_focus(source) if short_material(source) else "",
                                          narrative_focus(source, company, instruction))))
     if focus:
@@ -392,9 +397,14 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
                    "An attribution in the draft alone is not evidence. Preserve documented first-party details. "
                    "Before editing, silently map each factual clause of the draft to words in the original. "
                    "Delete unmatched details even if normal for the industry. A missing field tells you nothing "
-                   "about the other fields. Check the final hook again for any wider conclusion. "
+                   "about the other fields. Check both the hook and the final sentence against the body. "
+                   "If the source establishes a comparison on one dimension, never imply in the advice "
+                   "that another missing detail prevents that comparison. A difference in what labels mean "
+                   "does not establish a difference in the underlying values. "
                    "Remove invented "
                    "memories, policies, dates and outcomes, including any introduced by the opening line.")
+    if use_defaults and ending_guidance(company):
+        out.append("Final check, subject to the explicit author brief. " + ending_guidance(company))
     return ("\n\n".join(out) + "\n\n") if out else ""
 
 
@@ -576,7 +586,7 @@ def _opening_only(original: str, edited: str) -> bool:
 def fit_first_line(post: str, company: dict | None) -> str:
     """One pass when line 1 runs past FIRST_LINE_MAX characters; the post comes back unchanged otherwise or on doubt."""
     first = _first_line(post)
-    if len(first) <= FIRST_LINE_MAX or _author_opens_long(company):
+    if len(first) <= FIRST_LINE_MAX or _author_opens_long(company) or "?" in first:
         return post
     try:
         out = (generate(f"Line 1 has {len(first)} characters.\n\nPost:\n\n{post}", system=_HOOK_PROMPT,
@@ -689,6 +699,52 @@ def drop_author_furniture(text: str, company: dict | None) -> str:
         out.append(ln)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
+_HOOK_STYLE_HINTS = {
+    "story_moment":    "opening on a specific moment the author lived",
+    "own_result":      "leading with the author's own or a client's result, with a number and a time (only a real one)",
+    "how_to":          "promising how to solve one problem, or N ways to do it",
+    "belief_shift":    "saying what the author used to believe and what changed",
+    "framework":       "naming the author's own framework or method",
+    "specific_number": "leading with a striking, specific number or percentage",
+    "named_event":     "reacting to a named company, report, or event",
+    "counterintuitive": "stating a counterintuitive truth that sounds wrong until explained",
+    "confession":      "opening with an honest confession or a mistake",
+    "myth_buster":     "challenging a belief most people in the field hold",
+    "unexpected_comparison": "drawing an unexpected comparison ('X is like Y') that reframes the topic",
+}
+
+
+def opening_guidance(allowed_hooks=None):
+    """Use the author's preferred approach where the current material supports it."""
+    choices = [_HOOK_STYLE_HINTS[k] for k in (allowed_hooks or []) if isinstance(k, str) and k in _HOOK_STYLE_HINTS]
+    if choices:
+        return ("Preferred opening styles, subject to the supplied evidence: " + " or ".join(choices)
+                + ". If none fits, lead with a supported decision or consequence. Never invent a scene, "
+                  "result, time period or belief to fit a style.")
+    return ("Try a documented moment against a direct statement of the reader's decision. When the event "
+            "reveals the problem, open on the action that exposed it. Skip setup and invented dialogue. "
+            "When there is no event, lead with a specific claim, constraint or tradeoff. Use a number only "
+            "when the source establishes what it measures. Keep its scope and attribution. A real question "
+            "is useful when its answer is the subject of the post or the author requested it.")
+
+
+def ending_guidance(company=None, post_type=""):
+    """Choose a useful ending for this post, with explicit briefs taking priority."""
+    company = company or {}
+    if company.get("_thanks"):
+        return ""
+    if post_type == "open_question" or company.get("goal") == "network":
+        return ("For a discussion, end with one specific question about a real decision the reader has faced. "
+                "Give enough context for either answer. The final sentence must be that question, ending "
+                "in a question mark. Replace any trailing advice with it. No second ask.")
+    if company.get("goal") == "leads":
+        return ("Close with one step a potential buyer can take to assess their situation. "
+                "Keep any invitation limited to an offer the author explicitly supplied.")
+    return ("Let the last useful detail close the post. For a lesson, give the reader one action or decision. "
+            "For an unresolved story, stop at what is known. Omit a question unless the author requests "
+            "discussion. No request for agreement or a keyword comment.")
+
+
 SYSTEM_PROMPT = """You are an elite ghostwriter. You write social content that sounds like a specific
 human wrote it — never like AI, never like a template.
 
@@ -707,28 +763,8 @@ phrased this way before. Find the most surprising, specific, or contrarian angle
 source content and build everything around it.
 
 OPENING LINE:
-- Silently try two openings from the source. Choose the one that gives this audience the clearest
-  reason to read on and still holds up when read alone. Prefer a specific decision, consequence
-  or unresolved question expressed as a statement. Aim for under 60 characters unless the author usually opens longer.
-  Use first person for the author's own experience. Keep a company announcement in the team's voice.
-- OPENINGS THAT WIN ON LINKEDIN (23 Nov 2026 hook research: 134,522 posts each scored against the same author's
-  other posts, 309,614 and 1.18M-post studies, top creators' best posts). Pick the one the material really supports:
-    1. A STORY MOMENT: a specific scene the author lived ("Last Tuesday a CFO stopped me mid-pitch."). Story openings
-       beat bold claims by 31%.
-    2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
-       quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-    3. A PLAIN CLAIM a reader could check or disagree with ("Your proposal loses the deal on page one."): the
-       only opener above par in a 12,791-post study (1.06x, Oct 2026). Never lead with someone else's statistic
-       (0.84-0.96x): open on what it means and give their number in line 2. A number from the author's own work
-       is fine in line 1 (1.20-1.23x).
-    4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
-    5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
-    6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
-       the one that cost us a quarter." A bare named framework scores 0.89x.
-    1, 2 and 4 need a real moment, result or belief from the author's facts, notes or past posts; without one,
-    use 3, 5 or 6 and invent nothing.
-    Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up,
-    never "How to…" (0.78x: open a how-to post on the problem as a moment or a number instead).
+- Choose an opening that holds up alone and gives this audience a reason to read on. Keep it concise
+  unless the author prefers longer openings. Keep company announcements in the team's voice.
 - Line 2 is the rehook: it raises the stakes or adds the specific that makes line 1 land.
 - A result or contrarian hook: the body MUST pay it off with the real specific, or it reads as clickbait.
 - Write it the way the AUTHOR would say it, not the way a marketer would.
@@ -803,26 +839,15 @@ WRITING CRAFT:
       loses all its power.
   Multiple parallel items = LIST. One thing happening over time = STORY. VARY the shape across
   posts, never make every post the same numbered-list template (LinkedIn demotes templated formats).
-- LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
-  Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
-  (702k posts, Nov 2026), so never stop under 130 words: a short point gets its example or its
-  story. Reach the length with the material's own detail and the reader's situation, never
-  with an invented scene, quote, number or outcome. Never pad: a line that adds no fact, step,
-  example or turn gets cut. Past 350 words only for a step-by-step process or a strong story
-  (up to 500). Never summarize yourself at the end or restate the hook as a closer.
+- LENGTH: respect the author's requested length and format. A detailed story or process can
+  take 200-350 words. For a short source, there is no minimum. Stop when the reader has the
+  evidence and one useful implication. Cut repeated explanations and extra examples.
 - SAVE-WORTHY: build the post so a reader thinks "I need this later" — a usable framework, a
   concrete example, a clear before→after, or a checklist when the content really is one.
   That reader keeps reading (dwell) and comes back.
-- Keep it self-contained: no promotional URLs in the body. The pitch is what costs reach: a plain URL in
-  the text costs about 2%, and "link in the first comment" gains nothing (865,980 posts, Oct 2026).
-- END ON A STATEMENT by default: the takeaway, the sharpest claim, or the last point
-  landing. Top posts almost never close on a question. Ask one only when it's specific and
-  the post has earned it (it asks for something readers actually know and want to share),
-  never as a reflex. NEVER directive engagement-bait ("Comment YES", "Tag someone",
-  "Agree?", "Repost if…", "Comment GUIDE and I'll send it", "Follow me for more") — LinkedIn
-  auto-suppresses it (comment-keyword asks scored 0.66x their author's usual post, 2 Dec 2026 teardown).
-- No hashtags: top posts don't use them and they add no reach. (Only if the author's own
-  example posts use them, follow the author.)
+- Make the lesson usable without requiring a click. Respect the author's requested ending.
+  Avoid generic requests for likes, follows, comments or reposts. Use hashtags only when requested
+  or consistent with the author's own posts.
 
 NEVER USE (instant AI tells):
 - "It's not about X. It's about Y." or any "It's not X — it's Y" construction
@@ -856,7 +881,7 @@ HUMANIZE_PROMPT = """You are the final editor before publishing.
 Read the opening alone. Make it accurate without a correction further down. Follow with a detail
 that earns the next paragraph. Cut restatements, including lists that repeat the prose. Each
 paragraph should add evidence, explain a consequence or help the reader make a decision. For a
-short note, develop one useful application as advice without inventing a memory or result.
+short note, keep one useful implication or discussion question without inventing a memory or result.
 Remove invented reflections such as "what stays with me" unless the author actually expressed them.
 Show a recommendation through a conditional verb. Cut disclaimers about the writing process,
 hypothetical status or company policy when the wording already makes that distinction clear.
@@ -876,8 +901,8 @@ Hunt and fix:
 3. Relentless staccato (every sentence under 10 words): merge some into natural longer sentences.
 4. Rule-of-three tics (triads in every paragraph): break the pattern.
 5. Directive engagement-bait ("Comment YES", "Tag someone who…", "Agree?", "Repost if…",
-   "Let that sink in", "What do you think?"): LinkedIn suppresses these. End on the takeaway
-   instead. Keep a closing question only if it is specific and genuinely answerable.
+   "Let that sink in", "What do you think?"): cut these. Preserve a requested discussion question.
+   Make it specific and answerable from the reader's own experience.
 6. Banned vocabulary: game-changer, unlock, leverage, landscape, dive deep, thrilled,
    excited, paradigm, synergy, learnings, impactful, groundbreaking.
 7. Generic platitudes / quote-style filler ("consistency is key", "success takes hard work")
@@ -900,8 +925,8 @@ Hunt and fix:
 13. COMPLEX SENTENCES: simplify sentences needing a second read. Preserve deliberate cadence,
     the author's working vocabulary and terms their readers use.
 14. WEAK HOOK: unless the voice cues favour longer openings, aim for under 60 characters (max 75). If it
-    is a question, make it a statement. Move the
-    tension forward; cut wind-up words. Never cut a qualifier while tightening: "up to",
+    is a generic rhetorical question, lead with the actual decision instead. Preserve a requested
+    question or an actual customer question. Move the tension forward and cut wind-up words. Never cut a qualifier while tightening: "up to",
     "about", "expected" and "will" stay, and something that hasn't happened yet stays future.
 15. NO NEWS TEST: read the post and ask "what does a sharp reader learn that they didn't
     already know?" If the answer is nothing — every line restates consensus (focus beats
@@ -984,6 +1009,8 @@ def generate_content(raw_text: str, company: dict = None, instruction: str = "")
     """instruction: the author's brief for this one post (steer.py), read by the writer and the final editor."""
     import steer
     voice_block = _build_voice_block(company)
+    guidance = "\n".join((opening_guidance((company or {}).get("allowed_hooks")), ending_guidance(company)))
+    voice_block = (voice_block + "\nDefaults unless the author specifies otherwise. " + guidance).strip()
     source = source_of(raw_text)
     structure = narrative_focus(source, company, instruction)
     if structure:

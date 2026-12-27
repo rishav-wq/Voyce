@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
 
 from llm import generate as llm_generate
-from generator import (voice_examples, voice_guidance, narrative_focus, count_claim_issue, missing_detail_issue, writing_focus, SOURCE_RULES, _plain,
+from generator import (opening_guidance, ending_guidance, voice_examples, voice_guidance, narrative_focus, count_claim_issue, missing_detail_issue, writing_focus, SOURCE_RULES, _plain,
                        clean_generated_tags, FACTS_CHARS, HUMANIZE_PROMPT, _strip_markdown,
                        drop_author_furniture, author_rules, editor_brief,
                        RULES_NOTE, EXAMPLE_CHARS, KNOWLEDGE_CHARS, SAMENESS_RULES, uncopy, fit_length, fit_first_line)
@@ -164,49 +164,10 @@ POST_TYPE_DESCRIPTIONS = {
 }
 
 # ── Hook style hints (from the profile's allowed_hooks setting) ───────────────
-_HOOK_STYLE_HINTS = {
-    "story_moment":    "opening on a specific moment the author lived",
-    "own_result":      "leading with the author's own or a client's result, with a number and a time (only a real one)",
-    "how_to":          "promising how to solve one problem, or N ways to do it",
-    "belief_shift":    "saying what the author used to believe and what changed",
-    "framework":       "naming the author's own framework or method",
-    "specific_number": "leading with a striking, specific number or percentage",
-    "named_event":     "reacting to a named company, report, or event",
-    "counterintuitive": "stating a counterintuitive truth that sounds wrong until explained",
-    "confession":      "opening with an honest confession or a mistake",
-    "myth_buster":     "challenging a belief most people in the field hold",
-    "unexpected_comparison": "drawing an unexpected comparison ('X is like Y') that reframes the topic",
-}
-
-
 def _hook_guidance(allowed_hooks: list | None) -> str:
-    hints = [_HOOK_STYLE_HINTS[k] for k in (allowed_hooks or []) if k in _HOOK_STYLE_HINTS]
-    if hints:
-        return ("\nOPENING LINE: open the post by " + ", or by ".join(hints) +
-                ". The first line must be specific and impossible to ignore — no warm-up text.")
-    return ("\nOPENING LINE: under 60 characters, specific and impossible to ignore, in first person (I, my, we) when the moment or result is the author's own. No warm-up text.\n"
-            + _RANKED_OPENINGS + "\nLINE 2 is the rehook: it raises the stakes or adds the specific that makes line 1 "
-            "land (a number, a name, the cost of getting it wrong).")
+    return ("\nOPENING LINE: " + opening_guidance(allowed_hooks)
+            + " Follow with a concrete detail that adds information.")
 
-
-_RANKED_OPENINGS = """OPENINGS THAT WIN ON LINKEDIN (23 Nov 2026 hook research: 134,522 posts each scored against the same author's
-other posts, 309,614 and 1.18M-post studies, top creators' best posts). Pick the one the material really supports:
-  1. A STORY MOMENT: a specific scene the author lived ("Last Tuesday a CFO stopped me mid-pitch."). Story openings
-     beat bold claims by 31%.
-  2. A RESULT WITH A NUMBER AND A TIME: the author's own or a client's ("We cut CPA from $350 to $105 in one
-     quarter."). Only a result stated in the author's facts, notes or past posts; never an invented one.
-  3. A PLAIN CLAIM a reader could check or disagree with ("Your proposal loses the deal on page one."): the
-     only opener above par in a 12,791-post study (1.06x, Oct 2026). Never lead with someone else's statistic
-     (0.84-0.96x): open on what it means and give their number in line 2. A number from the author's own work
-     is fine in line 1 (1.20-1.23x).
-  4. A BELIEF THAT CHANGED: "I used to think a 9-5 was safe." (true for the author, then what changed).
-  5. A CONTRARIAN LINE backed by a real specific in the next lines (an empty hot take gets demoted).
-  6. THE AUTHOR'S OWN FRAMEWORK, anchored in something they saw: "My 4-step check before any SOW, after
-     the one that cost us a quarter." A bare named framework scores 0.89x.
-  1, 2 and 4 need a real moment, result or belief from the author's facts, notes or past posts; without one,
-  use 3, 5 or 6 and invent nothing.
-  Never a question (19 vs 29 median likes across 1.18M posts; only 3% of top posts open with one), never a warm-up,
-  never "How to…" (0.78x: open a how-to post on the problem as a moment or a number instead)."""
 
 # ── Company prompt templates ──────────────────────────────────────────────────
 COMPANY_PROMPTS = {
@@ -419,20 +380,10 @@ QUALITY RULES (non-negotiable):
   mimics, "information density", furthermore, "Ultimately,", "it is worth noting".
 - Prefer plain words. Preserve the author's cadence and the terms their audience uses.
   If a sentence needs a second read, rewrite it.
-- LENGTH: aim for 200-350 words (about 1,200-2,100 characters) and let the material set it.
-  Posts under 100 words score 0.72-0.82x; 200-300 words 1.10-1.26x and 300-400 words 1.20-1.44x
-  (702k posts, Nov 2026), so never stop under 130 words. Reach the length with the material's own
-  detail and the reader's situation, never with an invented scene, quote, number or outcome.
-  Never pad: a line that adds no fact, step, example or turn gets cut. Past 350 words
-  only for a step-by-step process or a strong story (up to 500). Never summarize yourself at
-  the end or restate the hook as a closer. Never end on a generic question ("What do you think?", "Agree?",
-  "Thoughts?": it cost 7% of total engagement across 134,522 posts); end on the line that hands the point to
-  the reader.
-- HOLD ATTENTION (dwell time is a confirmed reach signal): one idea per line, whitespace,
-  and a shape that pulls the eye down — a narrative arc, a numbered list, or a before→after.
-- SAVE-WORTHY: build the post so a reader wants to keep it — a usable framework, a concrete
-  example, a clear before→after, or a list when the content really is a set of parallel items.
-  A save drives far more reach than a like, so make the post reference-worthy, not just agreeable.
+- LENGTH: respect the author's requested length and format. A detailed story or process can
+  take 200-350 words. For a short source, there is no minimum. Stop when the reader has the
+  evidence and one useful implication. Cut repeated explanations and extra examples.
+- Give readers a concrete example or an action they can apply. Use a list only for parallel items.
 - NEVER invent how a platform or algorithm works: no made-up thresholds, mechanisms, or
   rules. If a mechanism isn't in the provided context, state the idea generally or drop it.
 - EVERY STAT NAMES ITS SOURCE in the post body ("per LinkedIn's 2026 report...") or gets cut.
@@ -442,13 +393,8 @@ QUALITY RULES (non-negotiable):
   what they're building — UNLESS the context explicitly marks THIS post as a product
   reveal/launch post. Repeated product mentions train both readers and the feed algorithm to
   ignore the account; the author's product may inform their perspective, never the post's ask.
-- END ON A STATEMENT by default: the takeaway, the sharpest claim, or the last point
-  landing. Top posts almost never close on a question. Ask one only when it's specific and
-  the post has earned it (it asks for something readers actually know and want to share),
-  never as a reflex. NEVER directive engagement-bait ("Comment YES", "Tag someone",
-  "Agree?", "Repost if…", "Comment GUIDE and I'll send it", "Follow me for more") — LinkedIn
-  auto-suppresses it (comment-keyword asks scored 0.66x their author's usual post, 2 Dec 2026 teardown).
-- No promotional URLs in the body — off-platform links drag reach.
+- Follow the purpose of this post and the author's explicit instructions for the ending.
+  Never request likes, reposts or keyword comments. Keep the post useful without requiring a click.
 - No hashtags: top posts don't use them and they add no reach. (Only if the author's own
   example posts use them, follow the author.)
 
@@ -2294,7 +2240,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     # (16 Dec 2026 pilot)
     focus = ""
     if not company.get("_thanks"):
-        focus = "\n".join(filter(None, (writing_focus(material, post_type),
+        focus = "\n".join(filter(None, (ending_guidance(company, post_type), writing_focus(material, post_type),
                                         narrative_focus(material, company, post_type=post_type))))
     prompt += _today_block(company) + "\n\n" + SOURCE_RULES + ("\n" + focus if focus else "")
     if not is_personal:

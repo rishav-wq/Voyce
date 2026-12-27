@@ -32,7 +32,10 @@ Reject a format supported only by an aside. Prefer text when the visual would ne
 For charts cite both measured values of the same metric, using one line only if it contains both.
 Sharing a unit does not make two metrics comparable. Before and after outcomes are a comparison.
 Only choose revision when the author supplies an original wording and its replacement.
-Use photo only for a first-person moment. Use myth for an actual misconception and correction,
+Account for the selected goal only when two formats fit the evidence equally well.
+For authority prefer a reusable example. For leads show the work behind the decision.
+For network leave room for discussion without inventing opposing views.
+Use photo only for a first-person moment with a concrete setting or event. Use myth for an actual misconception and correction,
 revision for two actual wordings, compare for two distinct options, diagram for dependencies,
 carousel for developed steps, list for independent points. Choose post if a visual adds nothing.
 For implicit comparisons and corrections, cite BOTH distinct lines in reading order: the two
@@ -110,7 +113,12 @@ def suggest(text, profile, has_photos, judge):
     exchange = (not items and profile.get("profile_type") == "personal" and
                 bool(matching(r"\b(?:I|we)\s+(?:asked|sent|wrote|replied|received|signed|replaced)\b")))
     if has_photos and not no_photo:
-        add("photo",story)
+        # A shared setting can be documented. A generic first-person statement
+        # such as "we had a problem" is not evidence that a portrait fits.
+        events = matching(r"\b(?:i|we)\s+(?:met|visited|hosted|attended|joined|toured|presented|"
+                          r"spoke at|walked into|sat (?:with|in)|ran (?:an? |the )?(?:workshop|session|event))\b"
+                          r"|\b(?:i|we)\b.*\b(?:on stage|at the event|in the room|at a conference|in person)\b")
+        add("photo", [i for i in events if not lines[i].endswith("?")])
     opening = hook_card.opening(text)
     if opening and len(opening.split())>=4 and not opening.endswith("?") and 0 not in items:
         add("hook",[0])
@@ -175,7 +183,9 @@ def suggest(text, profile, has_photos, judge):
             implicit = {key:prose for key in ("compare","myth","diagram") if key not in allowed}
             allowed.update(implicit)
     if len(allowed)>1 and judge:
+        goal = profile.get("goal")
         prompt = json.dumps({"lines":lines,"audience":audience,"preferred_card":prefer,
+                             "goal":goal if goal in ("leads", "network", "authority") else "",
                              "choices":{k:CHOICES[k][2] for k in allowed}},ensure_ascii=False)
         try:
             result = judge(prompt,system=SYSTEM)
