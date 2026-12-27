@@ -139,11 +139,11 @@ def recommend(raw):
     if "|" not in raw:
         return None
     require(len(raw)<=5000,"Paste up to 5000 characters.")
+    # None means "no special layout here": the ordinary chart reader takes the table. An error is only for a table that
+    # clearly wants one of these layouts and has a mistake in it (27 Dec 2026: every plain table was refused).
     lines = [s.strip() for s in raw.splitlines() if s.strip()]
     if not lines[0].lower().startswith("title:"):
-        if sum("|" in s for s in lines)<2:
-            return None
-        raise ValueError("Add Title: and a headline above your table, or choose a format manually.")
+        return None
     require(len(lines)>1,"Add the table below your title.")
     table = [[s.strip() for s in line.split("|")] for line in lines[1:]]
     header = table[0]
@@ -154,7 +154,8 @@ def recommend(raw):
         report_charts.parse(raw,layout)
         return (layout,"Report combines counts and metric scores." if layout=="report"
                 else "Radar compares two sets of scores on the same scale.")
-    require(all(len(r)==len(header) and all(r) for r in table),"Fill every cell and use the same number of columns on each row.")
+    if not all(len(r)==len(header) and all(r) for r in table):
+        return None
     normalized = [s.casefold() for s in header]
     if normalized == ["cycle", "action"]:
         layout, why = "cycle", "Cycle connects four stages that repeat."
@@ -165,29 +166,31 @@ def recommend(raw):
     elif len(header)==2:
         values = [r[1] for r in table]
         if any(re.match(r"[+-]\d",s) for s in values):
-            layout,why = "waterfall","Waterfall shows how signed changes lead to the final total."
+            layout,why = "waterfall","This chart shows how each change leads to the final total."
         elif all(re.fullmatch(r"\d+",s) for s in values):
-            require(re.search(r"\b(total|enrolled|started|entrants|applicants|cohort|received|all)\b",header[0],re.I),
-                    "Choose Sankey if the first count is the whole group. For separate values, choose Bars.")
-            layout,why = "sankey","Sankey shows how the starting group splits into outcomes."
-        elif all(any(c.isalpha() for c in s) and not re.match(r"^[+-]?\d",s) for s in values):
+            counts = [int(v) for v in values]
+            split = len(counts) > 3 and counts[0] and counts[0] == sum(counts[1:])   # 60 enquiries = 9 + 14 + 37; 10 = 5 + 5 may be chance
+            if not split and not re.search(r"\b(total|enrolled|started|entrants|applicants|cohort|received|all)\b",header[0],re.I):
+                return None
+            layout,why = "sankey","This chart shows how the starting group splits into outcomes."
+        elif all(s[:1].isalpha() and len(s.split())>1 for s in values):   # an action in words, never "₹1.2 lakh"
             layout,why = "swimlane","The handoff diagram shows who owns each step."
         else:
-            raise ValueError("Use role and action pairs, a total with outcomes, or signed changes.")
+            return None
     elif len(header)>=3:
         grid = header[0].casefold() in {"time","hour","day","weekday","week","month","date"}
         if len(header)>=4 and period_order(header[1:]) and not grid:
-            layout,why = "multiples","Small multiples compare series over equally spaced periods."
+            layout,why = "multiples","One small trend line for each series, on the same scale."
         elif len(header)==3 and not grid and not period_order(header[1:]):
             named_axes = [s.lower() for s in header[1:]]==["x","y"] or any(
                 re.search(r"\b(per|rate|cost|price|orders|sales|revenue|returns|volume|score|time|hours|visits|spend|profit|minutes|distance|age|height|weight)\b",s,re.I)
                 for s in header[1:])
-            require(len(table)>=4 and (named_axes or len(table)>6),
-                    "Choose Heatmap for one measure across categories or Scatter plot for two measures.")
-            layout,why = "scatter","Scatter plot compares two measures for each observation."
+            if not (len(table)>=4 and (named_axes or len(table)>6)):
+                return None
+            layout,why = "scatter","Each point compares two measures for one row."
         else:
-            require(grid or period_order(header[1:]) or header[0].casefold() in {"region","location","category","team","store","site"},
-                    "Choose Heatmap for a single measure across categories or Small multiples for equally spaced periods.")
+            if not (grid or period_order(header[1:]) or header[0].casefold() in {"region","location","category","team","store","site"}):
+                return None
             layout,why = "heatmap","Heatmap highlights high and low values across a grid. Use one unit throughout."
     else:
         raise ValueError("Use | between the cells in each row.")
@@ -231,9 +234,9 @@ def takeaway(layout,head,rows):
     if len(highs)==len(cells):
         return f"All values equal {peak}"
     if len(highs)>1:
-        return f"Peak of {peak} across {len(highs)} cells"
+        return f"Highest: {peak}, in {len(highs)} places"
     r,c = highs[0]
-    return f"Peak of {peak} · {c} at {r}" if head[0].casefold()=="time" else f"Peak of {peak} · {r} / {c}"
+    return f"Highest: {peak} · {c}, {r}"
 
 
 class Graphic(Card):
@@ -264,7 +267,7 @@ class Graphic(Card):
             color = colors[i]
             self.d.rounded_rectangle((x,y+8,x+68,y+73),13,fill=color)
             self.center(str(i+1),x,y+8,68,65,39,INK if E._ratio(color,INK)>=4.5 else self.bg)
-            self.text(stage,x+86,y,360,86,49,30,color=color)
+            self.text(stage,x+86,y,360,86,49,30,color=self.ink)   # the badge carries the colour, the word is read
             self.text(action,x,y+87,448,110,40,29,"regular")
 
     def lesson(self, head, rows):
@@ -348,7 +351,7 @@ class Graphic(Card):
             self.d.rounded_rectangle((x+12,y,x+w-24,y+height),17,fill)
             self.d.rounded_rectangle((x+22,y-15,x+84,y+26),15,INK,outline=fill,width=2)
             self.center(f"{i+1:02}",x+22,y-14,62,39,28,fill)
-            self.center(action,x+20,y+29,w-52,height-35,37,INK)
+            self.center(action,x+20,y+30,w-52,height-46,37,INK)
 
     def heatmap(self,head,rows):
         cells = [(v,row[0],col) for row in rows for col,v in zip(head[1:],row[1:])]
@@ -413,7 +416,7 @@ class Graphic(Card):
             total = i in (0,len(rows)-1)
             a,b = (0,v) if total else (runs[i-1],runs[i])
             y,z = [1040-round(490*n/scale) for n in (a,b)]
-            color = self.ink if total else ((174,63,40) if v<0 else (16,115,95))
+            color = self.ink if total else (C._mix(self.bg,self.ink,.42) if v<0 else self.accent)
             if i:
                 level = z if total else y
                 self.d.line((x-40,level,x,level),fill=self.ink,width=3)
@@ -578,7 +581,13 @@ class Graphic(Card):
                 self.d.ellipse((u-9,v-9,u+9,v+9),fill=line)
             u,v = points[-1]
             self.d.ellipse((u-14,v-14,u+14,v+14),fill=bg,outline=line,width=7)
-        self.center("  ·  ".join(head[1:]),72,1222,936,60,30)
+        if wide and max(map(len,head[1:]))*(len(head)-1) <= 40:   # each period under its own point
+            left,right = 72+442,72+w-34
+            for j,period in enumerate(head[1:]):
+                at = left+round((right-left)*j/max(1,len(head)-2))
+                self.center(period,max(72,min(at-60,1008-120)),1222,120,60,29)
+        else:
+            self.center("  ·  ".join(head[1:]),72,1222,936,60,30)
 
     def __init__(self,company,layout):
         dark = layout in ("swimlane","sankey","cycle")
@@ -608,16 +617,13 @@ def render_with_design(raw, layout, source, company, scene_design="auto", avoid=
         page.save(buf, "PNG")
         return buf.getvalue(), title, raw.strip()+("\n"+source.strip() if source.strip() else ""), page.info.get("guide_design", "").partition(":")[2]
     card = Graphic(company or {},layout)
-    names = {"swimlane":"Handoffs","heatmap":"Heatmap","waterfall":"Waterfall",
-             "sankey":"Flow breakdown","scatter":"Scatter plot","multiples":"Small multiples",
-             "interval":"Range","cycle":"Cycle","lesson":"Worked example"}
-    card.text((company or {}).get("name") or names[layout],72,41,936,66,37,25)
-    card.rule(128)
+    who, position = E._who(company or {},None)
+    if who:
+        card.text(who,72,33,936,66,37,25)
+        card.rule(114)
     card.text(title,72,143,936,185,90,49,"display")
     getattr(card,layout)(head,rows)
-    card.rule(1288 if layout=="multiples" else 1237)
-    card.center(source.strip() or names[layout],72,1290 if layout=="multiples" else 1254,936,
-                55 if layout=="multiples" else 77,30)
+    card.foot(source,position,*((1288,42) if layout=="multiples" else (1237,77)),align="center")
     buf=io.BytesIO()
     card.image.save(buf,"PNG")
     summary = getattr(card,"summary","") or takeaway(layout,head,rows)

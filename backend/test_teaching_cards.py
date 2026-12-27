@@ -1,3 +1,4 @@
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import io
 import unittest
 from unittest.mock import patch
@@ -90,7 +91,8 @@ class TeachingCards(unittest.TestCase):
     def test_scene_subject_and_label_guards(self):
         cases = [
             ("Where referrals stall", ["Missing context", "Unclear owner", "No date"], "handoff"),
-            ("The cost of delay", ["Lost time", "More meetings", "Budget pressure"], "receipt"),
+            ("The cost of delay", ["Lost time", "More meetings", "Budget pressure"], None),   # a bill needs amounts
+            ("The cost of delay", ["Overtime: ₹40,000", "Rework: ₹15,000", "Penalty: ₹9,000"], "receipt"),
             ("Cut the cost of delay", ["Time", "Budget"], None),
             ("Handoff", ["Team", "Owner"], None),
             ("Handoff", ["Context", "Unrelated"], None),
@@ -210,3 +212,6 @@ class TeachingCards(unittest.TestCase):
         im, kind = E.render(post,self.company)
         self.assertEqual((kind,im.info["guide_layout"]), ("list","coaching"))
         sketch.assert_not_called()
+
+    def test_scripts_the_fonts_cannot_draw_are_refused(self):
+        self.assertIsNone(T.render({}, "list", "ग्राहक जाने से पहले", ["पहला संकेत", "दूसरा संकेत"], "Alex", "", None))

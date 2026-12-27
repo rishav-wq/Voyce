@@ -822,7 +822,7 @@
     .photos-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .photos-grid button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 6px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 2px 6px; cursor: pointer; }
     .photos-grid .empty { grid-column: 1 / -1; color: #6b7280; font-size: 13px; }
-    #pair-input { width:min(440px,94vw); max-height:90vh; padding:20px; border:0; border-radius:16px; color:#172d41; }
+    #pair-input { margin:auto; width:min(440px,94vw); max-height:90vh; padding:20px; border:0; border-radius:16px; color:#172d41; }
     #pair-input::backdrop { background:#10203088; }
     #pair-input input,#pair-input textarea { box-sizing:border-box; width:100%; display:block; font:inherit; padding:9px; border:1px solid #cbd2de; margin:4px 0 12px; border-radius:6px; }
     #pair-input label,#pair-input legend { display:block; min-width:0; font-size:14px; }
@@ -870,7 +870,7 @@
     #visual-advice { margin: 12px 0 16px; padding: 15px; background: #f6f8fc; border: 1px solid #dbe3f3; border-radius: 12px; color: #213253; font-size: 14px; }
     .va-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
     .va-note { margin-top: 6px; color: #52607b; font-size: 13px; }
-    #caption-learning { margin:12px 0; padding:14px; border:1px solid #dbe3f3; border-radius:12px; color:#213253; background:#fff; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
+    #caption-learning { max-width:980px; margin:14px auto 0; padding:14px; border:1px solid #dbe3f3; border-radius:12px; color:#213253; background:#fff; font-size:14px; line-height:1.5; overflow-wrap:anywhere; }
     #caption-learning summary { cursor:pointer; font-weight:600; }
     #format-study { margin-top:12px; line-height:1.5; overflow-wrap:anywhere; }
     #format-study summary { cursor:pointer; font-weight:600; }
@@ -892,11 +892,17 @@
     #scene-design-options { margin: 12px 0; }
     #chart-sample summary { cursor: pointer; color: #2442ac; font-size: 14px; font-weight: 600; }
     #chart-sample img { display: block; width: min(100%, 340px); height: auto; margin: 12px auto; border-radius: 8px; }
+    .chart-layouts details { grid-column: 1/-1; }
+    .chart-layouts summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #24365e; padding: 6px 2px; }
+    .chart-layouts .chart-more { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; padding-top: 4px; }
+    .chart-layouts .chart-more label:first-of-type { grid-column: auto; }
+    .chart-layouts .chart-more label:first-of-type span { display: grid; place-items: center; padding: 9px 0; }
+    @media (min-width: 700px) { .chart-layouts .chart-more { grid-template-columns: repeat(5,minmax(0,1fr)); } }
     .chart-layouts legend { font-size: 13px; font-weight: 600; color: #24365e; padding: 0; }
     .chart-layouts label { position: relative; cursor: pointer; }
     .chart-layouts label:first-of-type { grid-column: 1/-1; }
     .chart-layouts label:first-of-type span { display: flex; justify-content: center; align-items: center; padding: 6px; }
-    .chart-layouts span { display: grid; place-items: center; gap: 5px; padding: 9px 0; color: #495779; border: 1px solid #d5dae3; border-radius: 8px; font-size: 12px; }
+    .chart-layouts span { display: grid; place-items: center; gap: 5px; padding: 9px 0; color: #495779; border: 1px solid #d5dae3; border-radius: 8px; font-size: 12px; text-align: center; }
     .chart-layouts input { opacity: 0; position: absolute; width: 1px; height: 1px; }
     .chart-layouts span:hover, .chart-layouts input:checked + span { background: #eff4ff; border-color: #3759bd; color: #2046ae; }
     .chart-layouts input:focus-visible + span { outline: 2px solid #2442ac; outline-offset: 2px; }
@@ -1170,8 +1176,7 @@
             <label title="Headline and numbered points"><input type="radio" name="img-style" value="list"><span>List card</span></label>
             <label title="AI picks a takeaway or the opening line from your post, paired with your headshot"><input type="radio" name="img-style" value="hook_smart"><span>Best line · AI pick</span></label>
             <label title="Your opening line, name and headshot in editorial type"><input type="radio" name="img-style" value="hook"><span>Hook · Editorial</span></label>
-            <label title="Your opening line in a social post with a bold closing phrase"><input type="radio" name="img-style" value="hook_native"><span>Hook · Native social</span></label>
-            <label title="Your opening line with one word highlighted"><input type="radio" name="img-style" value="hook_highlight"><span>Hook · Highlighter</span></label>
+            <label title="Your opening line in a social post with a bold closing phrase"><input type="radio" name="img-style" value="hook_native"><span>Hook · Plain post</span></label>
             <label title="Your opening line, name and headshot in bold sans serif"><input type="radio" name="img-style" value="hook_modern"><span>Hook · Modern</span></label>
             <label title="One strong line, large"><input type="radio" name="img-style" value="quote"><span>Quote card</span></label>
             <label title="Your one line, handwritten in pen on paper and signed"><input type="radio" name="img-style" value="note"><span>Handwritten note</span></label>
@@ -1319,7 +1324,8 @@
           <button type="button" class="action-btn" id="visual-suggest">Suggest a visual</button>
         </div>
         <div class="va-note">Uses the edited post and active profile. No image is made.</div>
-        <details id="format-study">
+        <!-- Hidden 27 Dec 2026: it asks for a week-by-week spreadsheet of saves and sends, which no customer keeps -->
+        <details id="format-study" hidden>
           <summary>Use my LinkedIn results</summary>
           <p id="study-status" role="status"></p>
           <p>Compare single images and documents for the same topic and weekly slot. Fill in the URL, impressions, saves and sends at 168 hours. Enter 0 for none. Leave future results blank.</p>
@@ -1351,7 +1357,7 @@
         </div>
         <div class="fmt" data-fmt="carousel">
           <div class="fmt-hd"><b>Carousel</b></div>
-          <div class="fmt-thumb"><span class="fmt-stack"><img src="/static/write-examples/carousel-1.jpg?v=2" alt="" loading="lazy"><img src="/static/write-examples/carousel-2.jpg?v=2" alt="" loading="lazy"><img src="/static/write-examples/carousel-3.jpg?v=2" alt="" loading="lazy"></span><button type="button" class="fmt-make" onclick="makeFormat('carousel', this)">Make it</button></div>
+          <div class="fmt-thumb"><span class="fmt-stack"><img src="/static/write-examples/carousel-1.jpg?v=4" alt="" loading="lazy"><img src="/static/write-examples/carousel-2.jpg?v=4" alt="" loading="lazy"><img src="/static/write-examples/carousel-3.jpg?v=4" alt="" loading="lazy"></span><button type="button" class="fmt-make" onclick="makeFormat('carousel', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="explainer">
@@ -1366,7 +1372,7 @@
         </div>
         <div class="fmt" data-fmt="list">
           <div class="fmt-hd"><b>List card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/list-card.jpg?v=3" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('list', this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/list-card.jpg?v=4" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('list', this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
       </div>
@@ -1374,49 +1380,48 @@
       <div class="fmt-grid fmt-extra" id="fmt-extra" hidden>
         <div class="fmt" data-fmt="sheet">
           <div class="fmt-hd"><b>Cheat sheet</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/sheet_check.jpg" alt="Checklist sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/sheet_check.jpg?v=4" alt="Checklist sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
           <select class="fmt-variant" aria-label="Cheat sheet style" onchange="showCardSample(this)">
             <option value="sheet_auto">Choose from post</option>
             <option value="sheet_check">Checklist</option>
-            <option value="sheet_diagnose">Diagnostic tree</option>
-            <option value="sheet_annotate">Annotated example</option>
-            <option value="sheet_timer">Timed playbook</option>
-            <option value="sheet_lookup">Troubleshooting</option>
+            <option value="sheet_diagnose">What went wrong</option>
+            <option value="sheet_annotate">Example with notes</option>
+            <option value="sheet_timer">Steps with minutes</option>
+            <option value="sheet_lookup">If you see this, check that</option>
             <option value="sheet_fill">Fill-in template</option>
-            <option value="sheet_anatomy">Visual anatomy</option>
-            <option value="sheet_radial">Radial framework</option>
+            <option value="sheet_anatomy">Parts of an example</option>
+            <option value="sheet_radial">One idea, four questions</option>
             <option value="sheet_roadmap">Roadmap</option>
             <option value="sheet_rewrite">Do this instead</option>
             <option value="sheet_pocket">Pocket guide</option>
             <option value="sheet_score">Self-check</option>
-            <option value="sheet_flow">Decision flowchart</option>
+            <option value="sheet_flow">Yes or no steps</option>
           </select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="pair">
           <div class="fmt-hd"><b>Comparison</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/pair_editorial.jpg" alt="Editorial comparison sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/pair_editorial.jpg?v=4" alt="Editorial comparison sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
           <select class="fmt-variant" aria-label="Comparison style" onchange="showCardSample(this)">
-            <option value="pair_editorial">Two perspectives</option>
-            <option value="pair_photo">Before and after</option>
+            <option value="pair_editorial">Two views</option>
+            <option value="pair_photo">Before and after photos</option>
             <option value="pair_edit">Draft and revision</option>
-            <option value="pair_bridge">Illustrated handoff</option>
-            <option value="pair_matrix">Decision guide</option>
-            <option value="pair_data">Paired bars</option>
-            <option value="pair_slope">Slope chart</option>
+            <option value="pair_matrix">Option A or B</option>
+            <option value="pair_data">Two periods, as bars</option>
+            <option value="pair_slope">Two periods, as lines</option>
           </select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="myth">
           <div class="fmt-hd"><b>Myth vs Truth</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/myth.jpg" alt="Myth vs Truth sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
-          <select class="fmt-variant" aria-label="Myth vs Truth style" onchange="showCardSample(this)"><option value="myth">Auto</option><option value="myth_news">News desk</option><option value="myth_conversation">Conversation</option><option value="myth_markup">Editor’s markup</option><option value="myth_art">Illustrated · AI</option></select>
+          <div class="fmt-thumb"><img src="/static/write-examples/myth.jpg?v=4" alt="Myth vs Truth sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Myth vs Truth style" onchange="showCardSample(this)"><option value="myth">Auto</option><option value="myth_news">Fact check</option><option value="myth_conversation">Conversation</option><option value="myth_markup">Red pen</option><option value="myth_art">Illustrated · AI</option></select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="hook">
           <div class="fmt-hd"><b>Author card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/hook.jpg" alt="Author card sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
-          <select class="fmt-variant" aria-label="Author card style" onchange="showCardSample(this)"><option value="hook">Editorial</option><option value="hook_native">Native social</option><option value="hook_highlight">Highlighter</option><option value="hook_modern">Modern</option><option value="hook_smart">Pick best line · AI</option></select>
+          <div class="fmt-thumb"><img src="/static/write-examples/hook.jpg?v=4" alt="Author card sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Author card style" onchange="showCardSample(this)"><option value="hook">Editorial</option><option value="hook_native">Plain post</option><option value="hook_modern">Modern</option><option value="hook_smart">Pick best line · AI</option></select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="data_chart">
@@ -1458,33 +1463,35 @@
           <label title="Choose from the data"><input type="radio" name="chart-layout" value="auto" checked><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M19 2L22 9L29 12L22 15L19 22L16 15L9 12L16 9Z M31 1V7M28 4H34"/></svg>Auto</span></label>
           <label title="Compare 2 to 6 values with longer labels"><input type="radio" name="chart-layout" value="bars"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 4H32V6H4Z M4 11H23V13H4Z M4 18H14V20H4Z"/></svg>Bars</span></label>
           <label title="Compare 2 to 6 values with short labels"><input type="radio" name="chart-layout" value="columns"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M6 21V10H11V21Z M17 21V3H22V21Z M28 21V14H33V21Z"/></svg>Columns</span></label>
-          <label title="Compare 2 to 6 values on the same scale"><input type="radio" name="chart-layout" value="dots"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 5H37M3 12H37M3 19H37M12 2V8M30 9V15M18 16V22"/></svg>Dot plot</span></label>
-          <label title="Show 2 to 6 related metrics in the same unit"><input type="radio" name="chart-layout" value="tiles"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M5 3H18V11H5Z M22 3H35V11H22Z M5 14H18V22H5Z M22 14H35V22H22Z"/></svg>Number cards</span></label>
-          <label title="Two comparable values in the order they happened"><input type="radio" name="chart-layout" value="slope"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M6 18L34 5M4 15V21H9V15Z M31 2H36V8H31Z"/></svg>Before / after</span></label>
           <label title="A trend over 3 to 8 equally spaced periods"><input type="radio" name="chart-layout" value="line"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 19L13 10L23 15L36 4"/></svg>Line</span></label>
-          <label title="Volume over 3 to 8 equally spaced periods"><input type="radio" name="chart-layout" value="area"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 21V15L12 7L22 13L36 3V21Z M10 15V20M16 13V20M22 16V20M28 13V20"/></svg>Area</span></label>
-          <label title="3 to 6 stages of the same group, in order"><input type="radio" name="chart-layout" value="funnel"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37L33 7H7Z M9 11H31L27 15H13Z M15 19H25L23 22H17Z"/></svg>Funnel</span></label>
-          <label title="Label your numbers Actual and Target"><input type="radio" name="chart-layout" value="target"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 9H36V16H3Z M4 12H21M26 4V21"/></svg>Target</span></label>
+          <label title="Two comparable values in the order they happened"><input type="radio" name="chart-layout" value="slope"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M6 18L34 5M4 15V21H9V15Z M31 2H36V8H31Z"/></svg>Before and after</span></label>
           <label title="One share of a whole, including fractional values"><input type="radio" name="chart-layout" value="ring"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 2A10 10 0 1 0 30 12H20Z M24 2V8H30Z"/></svg>Ring</span></label>
-          <label title="One whole percentage of a group"><input type="radio" name="chart-layout" value="grid"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M7 4H33M7 9H33M7 14H33M7 19H33M10 2V21M17 2V21M24 2V21M31 2V21"/></svg>100 squares</span></label>
           <label title="One figure with its meaning"><input type="radio" name="chart-layout" value="stat"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M10 4L6 8M10 4V20M6 20H14M19 5H34L23 20"/></svg>One number</span></label>
+          <label title="3 to 6 stages of the same group, in order"><input type="radio" name="chart-layout" value="funnel"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37L33 7H7Z M9 11H31L27 15H13Z M15 19H25L23 22H17Z"/></svg>Funnel</span></label>
+          <label title="Show 2 to 6 related metrics in the same unit"><input type="radio" name="chart-layout" value="tiles"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M5 3H18V11H5Z M22 3H35V11H22Z M5 14H18V22H5Z M22 14H35V22H22Z"/></svg>Number cards</span></label>
+          <label title="Two to four categories that add up to a whole"><input type="radio" name="chart-layout" value="breakdown"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="20" cy="12" r="9" stroke-width="4" stroke-dasharray="32 2 12 2 7 2"/></svg>Parts of a whole</span></label>
+          <label title="Label your numbers Actual and Target"><input type="radio" name="chart-layout" value="target"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 9H36V16H3Z M4 12H21M26 4V21"/></svg>Target</span></label>
+          <details><summary>More layouts</summary><div class="chart-more">
+          <label title="Compare 2 to 6 values on the same scale"><input type="radio" name="chart-layout" value="dots"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 5H37M3 12H37M3 19H37M12 2V8M30 9V15M18 16V22"/></svg>Dots</span></label>
+          <label title="Volume over 3 to 8 equally spaced periods"><input type="radio" name="chart-layout" value="area"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 21V15L12 7L22 13L36 3V21Z M10 15V20M16 13V20M22 16V20M28 13V20"/></svg>Area</span></label>
+          <label title="One whole percentage of a group"><input type="radio" name="chart-layout" value="grid"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M7 4H33M7 9H33M7 14H33M7 19H33M10 2V21M17 2V21M24 2V21M31 2V21"/></svg>Out of 100</span></label>
           <label title="A segmented ring and two radar series"><input type="radio" name="chart-layout" value="report"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="9" cy="12" r="7"/><path d="M30 3L39 10L35 20H25L22 10Z M30 7L36 11L32 16L26 14Z"/></svg>Report</span></label>
           <label title="Compare two sets of scores"><input type="radio" name="chart-layout" value="radar"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 2L31 9L27 21H13L9 9Z M20 6L26 11L25 18L17 15L12 10Z"/></svg>Radar</span></label>
-          <label title="Two to four categories that add up to a whole"><input type="radio" name="chart-layout" value="breakdown"><span><svg aria-hidden="true" viewBox="0 0 40 24"><circle cx="20" cy="12" r="9" stroke-width="4" stroke-dasharray="32 2 12 2 7 2"/></svg>Breakdown</span></label>
-          <label title="Use two or three roles. Enter each step in order, one owner and one action per line."><input type="radio" name="chart-layout" value="swimlane"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 2V22M15 2V22M28 2V22M5 6H11V12H21V18H36"/></svg>Handoffs</span></label>
+          <label title="Use two or three roles. Enter each step in order, one owner and one action per line."><input type="radio" name="chart-layout" value="swimlane"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 2V22M15 2V22M28 2V22M5 6H11V12H21V18H36"/></svg>Who does what</span></label>
           <label title="Header plus 2–5 rows and 2–5 columns. Use one measure throughout. No blank cells."><input type="radio" name="chart-layout" value="heatmap"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M5 3H35V21H5ZM5 12H35M15 3V21M25 3V21M8 6H12V9H8Z"/></svg>Heatmap</span></label>
-          <label title="Starting amount, 2–4 signed changes, then the final total. All running totals must be nonnegative."><input type="radio" name="chart-layout" value="waterfall"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 21V11H8V21ZM12 11V3H18V11ZM22 3V7H28V3ZM32 21V7H38V21Z"/></svg>Waterfall</span></label>
-          <label title="Start with a total count. Split it into 2–4 non-overlapping outcomes for the same group."><input type="radio" name="chart-layout" value="sankey"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6C22 6 17 2 37 2V9C17 9 22 13 3 13ZM3 13C22 13 17 17 37 17V22C17 22 22 18 3 18Z"/></svg>Sankey</span></label>
-          <label title="Name the two measures in the header, then add 3–12 short labels and their X and Y values."><input type="radio" name="chart-layout" value="scatter"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 2V21H38M9 14h3v3H9ZM19 7h3v3h-3ZM29 11h3v3h-3Z"/></svg>Scatter plot</span></label>
-          <label title="Compare 2–4 series with 3–8 shared, equally spaced periods. Use the same unit for every series."><input type="radio" name="chart-layout" value="multiples"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 9L6 3L16 8M22 4L28 8L38 2M1 21L8 19L16 14M22 14L29 21L38 18"/></svg>Small multiples</span></label>
+          <label title="Starting amount, 2–4 signed changes, then the final total. All running totals must be nonnegative."><input type="radio" name="chart-layout" value="waterfall"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M2 21V11H8V21ZM12 11V3H18V11ZM22 3V7H28V3ZM32 21V7H38V21Z"/></svg>What changed it</span></label>
+          <label title="Start with a total count. Split it into 2–4 non-overlapping outcomes for the same group."><input type="radio" name="chart-layout" value="sankey"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6C22 6 17 2 37 2V9C17 9 22 13 3 13ZM3 13C22 13 17 17 37 17V22C17 22 22 18 3 18Z"/></svg>Where it went</span></label>
+          <label title="Name the two measures in the header, then add 3–12 short labels and their X and Y values."><input type="radio" name="chart-layout" value="scatter"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M4 2V21H38M9 14h3v3H9ZM19 7h3v3h-3ZM29 11h3v3h-3Z"/></svg>Two measures</span></label>
+          <label title="Compare 2–4 series with 3–8 shared, equally spaced periods. Use the same unit for every series."><input type="radio" name="chart-layout" value="multiples"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 9L6 3L16 8M22 4L28 8L38 2M1 21L8 19L16 14M22 14L29 21L38 18"/></svg>Trends side by side</span></label>
           <label title="Start with Cycle | Action. Add four distinct stages in clockwise order, each with one short action."><input type="radio" name="chart-layout" value="cycle"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M8 12A12 9 0 0 1 29 6L31 9M25 9H31V3M32 12A12 9 0 0 1 11 18L9 15M15 15H9V21"/></svg>Cycle</span></label>
           <label title="Enter three rows labelled Rule, Example and Check. Keep each explanation short."><input type="radio" name="chart-layout" value="lesson"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37V21H3ZM9 9H31M9 15H20M25 15L28 18L33 12"/></svg>Lesson</span></label>
-          <label title="Use a header ending in Low | Median | High. Add 2–5 rows in the same unit. Supply the median for each row."><input type="radio" name="chart-layout" value="interval"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6H28M3 2V10M28 2V10M10 18H37M10 14V22M37 14V22M14 2V10M29 14V22"/></svg>Range</span></label>
-          <label title="Use Before, Action, After or Problem, Action, Result on three lines. Include only an outcome you know."><input type="radio" name="chart-layout" value="storyboard"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 4H12V20H1ZM15 4H25V20H15ZM28 4H39V20H28Z"/></svg>Story</span></label>
-          <label title="Ask a yes/no question in the title. Give one action each for Yes and No."><input type="radio" name="chart-layout" value="decision"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 1L26 7L20 13L14 7ZM14 7H5V20M1 16L5 20L9 16M26 7H35V20M31 16L35 20L39 16"/></svg>Decision</span></label>
-          <label title="Use Visible for what readers see and Hidden for a documented detail beneath it."><input type="radio" name="chart-layout" value="iceberg"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 10H39M8 10L18 2L30 10L23 22L13 19ZM18 2L16 10L23 22"/></svg>Iceberg</span></label>
+          <label title="Use a header ending in Low | Median | High. Add 2–5 rows in the same unit. Supply the median for each row."><input type="radio" name="chart-layout" value="interval"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6H28M3 2V10M28 2V10M10 18H37M10 14V22M37 14V22M14 2V10M29 14V22"/></svg>Low to high</span></label>
+          <label title="Use Before, Action, After or Problem, Action, Result on three lines. Include only an outcome you know."><input type="radio" name="chart-layout" value="storyboard"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 4H12V20H1ZM15 4H25V20H15ZM28 4H39V20H28Z"/></svg>Before, action, after</span></label>
+          <label title="Ask a yes/no question in the title. Give one action each for Yes and No."><input type="radio" name="chart-layout" value="decision"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 1L26 7L20 13L14 7ZM14 7H5V20M1 16L5 20L9 16M26 7H35V20M31 16L35 20L39 16"/></svg>Yes or no</span></label>
+          <label title="Use Visible for what readers see and Hidden for a documented detail beneath it."><input type="radio" name="chart-layout" value="iceberg"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 10H39M8 10L18 2L30 10L23 22L13 19ZM18 2L16 10L23 22"/></svg>Seen and unseen</span></label>
+          </div></details>
         </fieldset>
-        <div id="chart-hint" class="data-chart-note" aria-live="polite">Paste numbers or a screenshot. For a table, begin with Title: and a headline, then separate columns with |. Use Suggest format to check it for free.</div>
+        <div id="chart-hint" class="data-chart-note" aria-live="polite">Paste numbers or a table, or add a screenshot. Voyce picks the chart that fits. Put a headline on the first line after Title: if you have one.</div>
         <div id="scene-design-options" hidden>
           <label for="scene-design">Illustration layout</label>
           <select id="scene-design"></select>
@@ -1589,7 +1596,7 @@
             <div class="img-options" id="img-options" hidden></div>
             <div class="li-media-tools">
               <span class="img-meta" id="img-meta"></span>
-              <button type="button" class="img-src-btn" onclick="attachGenerateImage()">🔄 Regenerate</button>
+              <button type="button" class="img-src-btn" onclick="attachRegenerate()">🔄 Regenerate</button>
               <button type="button" class="img-src-btn danger" onclick="attachRemove()">✕ Remove</button>
             </div>
             <form class="img-edit" id="img-edit" hidden onsubmit="attachEditImage(event)">
@@ -1761,7 +1768,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=72"></script>
+  <script src="/static/app.js?v=73"></script>
   <script src="/static/upgrade.js?v=3"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

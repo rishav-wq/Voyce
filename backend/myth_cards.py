@@ -25,20 +25,12 @@ def choose(content, company):
         return content["mr_design"]
     if company.get("card_prefer") == "words" and not content.get("_request_art"):
         return "markup"
-    if SIGNATURE.search(pair) and re.search(r"\b(deal|contract|agreement|buyer|order|proposal|client|paperwork)\b", pair, re.I):
-        return "signature"
     if content.get("_request_art") and content.get("mr_object"):
         return "illustrated"
-    hint = content.get("mr_design")
+    # Automatic drafts get the fact check Rishav picked on 20 Dec 2026. The bubbles, the red pen and the signature
+    # are choices on the Write page; here the red pen only stands in when the last myth card was the same layout.
     import visual_rotation
-    dialogue = CONVERSATION.search(pair + " " + str(company.get("industry", "")))
-    choice = hint if hint in ("conversation","markup","news") else ("conversation" if dialogue else "markup")
-    recent = visual_rotation.recent(company)
-    if "myth:" + choice in recent:
-        for option in (("markup","conversation") if dialogue else ("markup",)):
-            if "myth:" + option not in recent:
-                return option
-    return choice
+    return "markup" if "myth:news" in visual_rotation.recent(company) else "news"
 
 
 def _fit(d, text, width, height, sizes, font, leading):
@@ -180,7 +172,9 @@ def render(content, company, L, author, avatar):
         E._spaced(d, "Fact check", M, 63*S, label, ink, .12)
         d.line((M,130*S,W-M,130*S),fill=ink,width=3*S)
         y = _write(d, a, M, 180*S, ink)
-        length = min(WIDTH, E._tw(d, " ".join(a[0][-1]), a[1]))
+        last = " ".join(a[0][-1])
+        length = min(WIDTH, E._tw(d, last, a[1]))
+        y = max(y, y - a[2] + d.textbbox((0,0), last, font=a[1])[3] + 12*S)   # under the letters, not through them
         d.line([(M,y),(M+length*.53,y-8*S),(M+length,y-5*S)],fill=red,width=8*S)
         d.line((M+length*.37,y+8*S,M+length*.87,y+S),fill=red,width=4*S)
         hand = E._tt("Kalam-Bold.ttf", 75) or bold(65)

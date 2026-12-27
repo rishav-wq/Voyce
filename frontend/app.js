@@ -60,7 +60,11 @@ async function loadProfilePicker() {
     _profiles = await res.json();
     updateProgress();
     _paintLooks();   // a carousel opened before the profiles arrived
-    if (!_profiles.length) { _syncProfileState(); return; }
+    if (!_profiles.length) {   // the last profile was deleted: forget its id, or every request names a profile that's gone
+      localStorage.removeItem("cm_profile_id");
+      _syncProfileState();
+      return;
+    }
     let active = getActiveProfileId();
     if (!_profiles.some(p => p.id === active)) active = _profiles[0].id;
     setActiveProfile(active);
@@ -1360,7 +1364,7 @@ async function _sendDraft(d) {
   if (noFile) body.media_away = true;
   else if (sig !== d._sig && !missing) {   // a draft from another device whose picture isn't here yet keeps the account's
     if (d.kind === "carousel") { if (d.pdf) body.pdf = d.pdf; }
-    else { body.img = d.img || ""; body.mime = d.mime || "image/png"; }
+    else { body.img = d.img || ""; body.mime = d.mime || "image/png"; body.alt = d.renderedAlt || ""; }
     body.media_ms = d.mupd || d.id;
   }
   try {
@@ -1452,6 +1456,7 @@ async function _fetchDraftFiles(d) {
     if (s.pdf) d.pdf = s.pdf;
     if (s.content) d.content = s.content;
     if (s.look) d.look = s.look;
+    if (s.alt) d.renderedAlt = s.alt;
     d._sig = _mediaSig(d);
     _putDraft(d);
     return d.kind === "carousel" ? !!d.pdf : !!d.img;
@@ -1880,7 +1885,7 @@ function _paintLooks() {
     row.setAttribute("aria-label", "Carousel layout");
     row.append(_el("span", "", "Layout"));
     for (const key of ["lines", "report", "memo", "route", "pulse"]) {
-      const b = _el("button", key === layout ? "on" : "", key[0].toUpperCase() + key.slice(1));
+      const b = _el("button", key === layout ? "on" : "", { lines: "Bold", report: "Report", memo: "Letter", route: "Path", pulse: "Colour" }[key]);
       b.type = "button";
       b.setAttribute("aria-pressed", String(key === layout));
       b.onclick = () => _redrawCarousel(_carouselLook, key);
@@ -1899,7 +1904,7 @@ function _paintLooks() {
     draw.type = "button";
     draw.setAttribute("aria-describedby","cover-art-terms");
     draw.onclick = () => _redrawCarousel(_carouselLook, layout, "create");
-    const terms = _el("small", "", "On request, Claude plans from selected slide text. Gemini receives the scene and brand style. Claude or Gemini describes the image at phone size. Claude checks that description against the selected slide text. Only a successful illustration uses a picture credit.");
+    const terms = _el("small", "", "Voyce draws a picture for the first slide and checks it before you see it. It uses 1 AI picture only when one comes back.");
     terms.id = "cover-art-terms";
     art.append(draw, terms);
     box.append(art);
@@ -2140,6 +2145,7 @@ function _renderAttachment(dataUrl, renderedAlt = "") {
 function attachRemove() {
   _setImageMeta("", ""); _showImageOptions([], ""); _syncImageEdit("");
   _attachB64 = null;
+  _lastExtra = null;
   _attachedAlt = "";
   _attachMime = "image/png";
   _attachIsUpload = false;
@@ -2159,7 +2165,7 @@ const _CARD_THEMES = [["light", "Cream", "#f4f0e8", "#24365e"], ["mint", "Mint",
   ["peach", "Peach", "#fdefe5", "#0f666b"], ["rose", "Rose", "#fcedf1", "#881337"], ["sand", "Sand", "#f3ede0", "#166534"],
   ["forest", "Forest", "#112b22", "#78e2b2"], ["dark", "Charcoal", "#16181d", "#d6aa48"]];
 const _FORMAT_NAMES = { cheat_sheet: "Cheat sheet", compare: "Comparison", myth: "Myth vs Truth", concept: "Idea picture", photo_card: "Photo + headline", list_card: "List card", quote_card: "Quote card", tweet_card: "Tweet-style post", statement_card: "Statement card", note_card: "Handwritten note", page_card: "Book page", notebook: "Notebook", object_quote: "Quote on an object", diagram: "Diagram", your_photo: "Your photo", explainer: "Explainer sketch", scene: "Photo", source: "Source card" };
-const _DESIGNED = ["hook_smart", "hook", "hook_native", "hook_highlight", "hook_modern", "illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
+const _DESIGNED = ["hook_smart", "hook", "hook_native", "hook_modern", "illustration", "concept", "photo_text", "list", "quote", "diagram", "your_photo", "tweet", "statement"];   // colours apply
 // Drawn by the image model: changeable in words under the picture, and made one at a time
 const _DRAWN_FORMATS = ["concept", "photo_card", "scene", "notebook"];
 let _imgTheme = "";   // "" = surprise me (the author's brand look when the profile has one)
@@ -2237,6 +2243,21 @@ function _showImageOptions(options, format) {
   }));
 }
 
+// Regenerate makes the format on the post again. A chart or a comparison built from their own figures or photos comes out
+// the same every time, so it asks for those again instead of spending a generation on a copy (27 Dec 2026: Regenerate on
+// a comparison used to replace it with an Auto picture).
+let _lastExtra = null;
+async function attachRegenerate() {
+  const extra = _lastExtra;
+  if (extra && extra.style === "data_chart") { openDataChart(); return; }
+  if (extra && extra.comparison) {
+    const comparison = await pairInputs(extra.style);
+    if (comparison) await attachGenerateImage({ ...extra, comparison });
+    return;
+  }
+  await attachGenerateImage(extra);
+}
+
 async function attachGenerateImage(extra = null) {
   // extra: fields for one request that isn't a picked style (the chart from your numbers sends style "data_chart")
   const post = _postText().trim();
@@ -2298,6 +2319,7 @@ async function attachGenerateImage(extra = null) {
     _attachB64  = data.image_base64;
     _attachMime = "image/png";
     _attachIsUpload = false;
+    _lastExtra = extra;
     _renderAttachment("data:image/png;base64," + data.image_base64, data.rendered_alt);
     const fmt = imgStyle === "source" ? "source" : data.format;
     _setImageMeta(fmt, data.theme);
@@ -2658,7 +2680,7 @@ let _fmtPostExample = null;
           if (sceneRoles[pick.variant] && !document.getElementById("chart-data").value.trim()
               && !document.getElementById("chart-shot").files?.length) {
             const radio = document.querySelector('input[name="chart-layout"][value="' + pick.variant + '"]');
-            if (radio) radio.click();
+            if (radio) { radio.click(); radio.closest("details")?.setAttribute("open", ""); }
           }
           openDataChart();
           return;
@@ -2977,18 +2999,31 @@ function pairInputs(style) {
   dialog.dataset.photos = String(photos);
   dialog.querySelector("h3").textContent = photos ? "Compare two photos" : "Compare two periods";
   form.elements.headline.placeholder = photos ? "What changed?" : "Median days per stage";
+  form.elements.first.placeholder = photos ? "Before" : "April";
+  form.elements.second.placeholder = photos ? "After" : "May";
+  if (photos) {   // the usual words are filled in; they can still be changed
+    form.elements.first.value = form.elements.first.value || "Before";
+    form.elements.second.value = form.elements.second.value || "After";
+  }
   form.querySelector(".pair-images").disabled = form.querySelector(".pair-images").hidden = !photos;
   form.querySelector(".pair-figures").disabled = form.querySelector(".pair-figures").hidden = photos;
   const error = form.querySelector("[role=alert]"), submit = form.querySelector("[type=submit]");
   error.textContent = "";
-  function read(file) {
-    if (!file.size || file.size > 5000000) throw Error("Choose images up to 5 MB each.");
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(Error("Could not read the photo."));
-      reader.readAsDataURL(file);
-    });
+  // Made smaller here: a phone photo is 12 to 24 megapixels, and the card shows it at most 936 pixels wide.
+  async function read(file) {
+    if (!file.size || file.size > 25000000) throw Error("Choose photos up to 25 MB each.");
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(Error("Could not read the photo. Try a JPG or PNG.")); img.src = url; });
+      const k = Math.min(1, 1900 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.9);
+    } finally { URL.revokeObjectURL(url); }
   }
   return new Promise(resolve => {
     let result = null;
@@ -3019,8 +3054,7 @@ function showCardSample(select) {
   const tile = select.closest(".fmt");
   const name = select.value === "sheet_auto" ? "sheet_check" : select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
   const thumb = tile.querySelector(".fmt-thumb img");
-  const updated = ["pair_edit", "pair_matrix", "pair_data", "pair_slope"].includes(name);
-  thumb.src = "/static/write-examples/" + name + ".jpg" + (updated ? "?v=2" : "");
+  thumb.src = "/static/write-examples/" + name + ".jpg?v=4";
   thumb.alt = select.selectedOptions[0].textContent + " sample";
   const cost = tile.querySelector(".fmt-cost");
   cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
@@ -3107,7 +3141,7 @@ const chartHints = {
   radar: ["Compare two series on 4 to 10 metrics. Use whole scores from 0 to 100 on the same scale.", "Title: Website performance\n" + radarExample],
   breakdown: ["Use 2 to 4 separate categories. The first count sets the centre percentage. Omit the total.", reportExample],
   "auto": [
-    "Paste numbers or a screenshot. For a table, begin with Title: and a headline, then separate columns with |. Use Suggest format to check it for free.",
+    "Paste numbers or a table, or add a screenshot. Voyce picks the chart that fits. Put a headline on the first line after Title: if you have one.",
     "2023: 1200\n2024: 2050\n2025: 3900"
   ],
   "bars": [
@@ -3212,7 +3246,7 @@ function updateSceneExample() {
     ? "Use three different objects from one setting, such as a cart, price tag and receipt."
     : auto ? "Choose automatically based on your wording." : "This layout stays selected for this format.";
   const image = document.querySelector("#chart-sample img");
-  image.src = "/static/write-examples/chart-" + kind + (auto ? "" : "-" + picker.value) + ".jpg";
+  image.src = "/static/write-examples/chart-" + kind + (auto ? "" : "-" + picker.value) + ".jpg?v=2";
   image.alt = sample;
   document.getElementById("chart-data").placeholder = sample;
 }
@@ -3231,7 +3265,7 @@ function updateChartHint() {
     preview.hidden = !hasPreview;
     if (hasPreview) {
       const image = preview.querySelector("img");
-      image.src = "/static/write-examples/chart-" + selected.value + ".jpg";
+      image.src = "/static/write-examples/chart-" + selected.value + ".jpg?v=2";
       image.alt = example;
     } else {
       preview.open = false;

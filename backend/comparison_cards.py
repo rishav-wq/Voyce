@@ -5,9 +5,10 @@ import re
 from decimal import Decimal
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageFilter, ImageOps
 
 import carousel as C
+import deck_lines as L
 import editorial as E
 
 STYLES = ("pair_editorial", "pair_photo", "pair_edit", "pair_bridge", "pair_matrix", "pair_data", "pair_slope")
@@ -116,7 +117,7 @@ class Card:
         self.d = ImageDraw.Draw(self.image)
         self.alt = []
 
-    def text(self, s, x, y, w, h, size, minimum=32, face="bold", color=None, align="left"):
+    def text(self, s, x, y, w, h, size, minimum=32, face="bold", color=None, align="left", top=False):
         s = clean(s)
         if not s or len(s) > 240:
             raise CopyError("A comparison field is missing or too long.")
@@ -126,6 +127,11 @@ class Card:
                     E.sans(px/E.S, face, self.font))
             if font is None:
                 font = E.sans(px/E.S, "bold")
+            # Instrument Sans has no rupee sign: a field with a character its face lacks is set in Inter, whole.
+            if any(not ch.isascii() and not L._has_glyph(font, ch) for ch in s):
+                font = E.sans(px/E.S, "regular" if face == "regular" else "bold")
+                if any(not ch.isascii() and not L._has_glyph(font, ch) for ch in s):
+                    raise CopyError("These cards can't draw this script or symbol yet. Use a photo, or English words.")
             def box(line):
                 return self.d.textbbox((0,0), line, font=font)
             lines = []
@@ -137,22 +143,30 @@ class Card:
                 else:
                     lines.append(word)
             # Balance the headline without shrinking it to protect the last word.
-            if len(lines) == 2 and (face == "display" or len(lines[-1].split()) == 1):
+            if len(lines) == 2 and (face == "display" or size >= 80 or len(lines[-1].split()) == 1):
                 words = s.split()
                 def balance(index):
                     lengths = [font.getlength(" ".join(part)) for part in (words[:index], words[index:])]
                     return (max(lengths), abs(lengths[0]-lengths[1]))
                 cut = min(range(1,len(words)), key=balance)
                 lines = [" ".join(words[:cut]), " ".join(words[cut:])]
+            elif len(lines) > 2 and len(lines[-1].split()) == 1:   # same lines, no word alone at the end
+                for narrow in range(w-12, w//2, -12):
+                    again = C._wrap(self.d, s, font, narrow)
+                    if len(again) != len(lines):
+                        break
+                    if len(again[-1].split()) > 1:
+                        lines = again
+                        break
             boxes = [box(row) for row in lines]
             step = int(px * (1.03 if face == "display" else 1.19))
-            top = min(b[1] for b in boxes)
-            height = step*(len(lines)-1) + max(b[3] for b in boxes)-top
+            head = min(b[1] for b in boxes)
+            height = step*(len(lines)-1) + max(b[3] for b in boxes)-head
             if height > h or any(r-l > w for l,_,r,_ in boxes):
                 continue
             for i, (line, (l,_,r,_)) in enumerate(zip(lines, boxes)):
                 dx = (w-r+l) * {"left":0, "center":.5, "right":1}[align]
-                self.d.text((x+dx-l, y+(h-height)//2-top+i*step), line, font=font, fill=color or self.ink)
+                self.d.text((x+dx-l, y+(0 if top else (h-height)//2)-head+i*step), line, font=font, fill=color or self.ink)
             self.alt.append(s)
             return
         raise CopyError("Shorten this part so it fits without clipping: " + s[:60])
@@ -168,8 +182,6 @@ class Card:
                 self.text(value,72,y+100,936,342,112,60,"display",GOLD if i and E._ratio(GOLD,self.bg)>4.5 else self.ink)
                 if not i:
                     self.rule(665)
-                    self.d.rectangle((460,607,620,717),fill=self.bg)
-                    self.text("or",460,607,160,110,60,40,"display",self.accent,"center")
             else:
                 x = 72+i*496
                 with Image.open(Path(__file__).with_name(f"bridge-{i}.png")) as asset:
@@ -304,22 +316,54 @@ class Card:
             raise CopyError("Choose two photos in time order.")
         if images[0] == images[1]:
             raise CopyError("Choose two different photos.")
-        for i,(data,label) in enumerate(zip(images,labels)):
-            photo = _photo(data)
-            y = 310+i*457
-            # Preserve all of the subject, including evidence at the edges.
-            photo.thumbnail((760,450),Image.Resampling.LANCZOS)
-            # A label in the margin keeps the source image unobscured.
-            self.image.paste(photo,(1080-photo.width,y+(450-photo.height)//2))
-            self.d.rounded_rectangle((32,y+160,300,y+290),10,self.bg,outline=self.accent,width=2)
-            self.text(label,42,y+170,248,110,42,26,align="center")
+        pics = [_photo(data) for data in images]
+        # Landscape pairs stack. Portrait and square pairs stand side by side, as large as the column allows.
+        # Every photo is shown whole, with its label above it, never over it.
+        if min(p.width/p.height for p in pics) >= 1.15:
+            boxes = [(72,372+i*452,936,386) for i in (0,1)]
+        else:
+            h = min(810,max(round(456*p.height/p.width) for p in pics))
+            boxes = [(72+i*480,372+(850-h)//2,456,h) for i in (0,1)]
+        for i,(pic,label,(x,y,w,h)) in enumerate(zip(pics,labels,boxes)):
+            self.text(label,x,y-58,w,52,40,28)
+            self.image.paste(self._whole(pic,w,h),(x,y))
+
+    def _whole(self, photo, w, h):
+        """The complete photo in its box. A different shape sits on a soft, darkened copy of itself."""
+        back = ImageOps.fit(photo,(max(1,w//8),max(1,h//8))).filter(ImageFilter.GaussianBlur(6)).resize((w,h))
+        back = Image.blend(back,Image.new("RGB",(w,h),self.bg),.45)
+        whole = ImageOps.contain(photo,(w,h),Image.Resampling.LANCZOS)
+        back.paste(whole,((w-whole.width)//2,(h-whole.height)//2))
+        return back
+
+    def settle(self, top, by=36):
+        """With no source or title line below, the page moves down: the headline gets air and the foot is not a gap."""
+        body = self.image.crop((0,top,1080,1350-by))
+        self.d.rectangle((0,top,1080,1350),fill=self.bg)
+        self.image.paste(body,(0,top+by))
+
+    def foot(self, note, title="", y=1244, height=65, align="left"):
+        """The source line, else the author's own title. Nothing at all beats printing the format's name."""
+        for value in (clean(note), clean(title).split("|")[0].strip()):
+            if not value:
+                continue
+            try:
+                self.text(value,72,y+16,936,height,30,25,align=align)
+            except CopyError:
+                if value == clean(note):
+                    raise
+                continue
+            self.rule(y)
+            return value
+        return ""
 
 
 def render(style, fields, company, author=None):
     if style not in STYLES or not isinstance(fields,dict):
         raise CopyError("Choose a comparison style.")
     card = Card(company, style in ("pair_editorial","pair_matrix","pair_photo"))
-    name = E._who(company,author)[0] or "Comparison"
+    name, title = E._who(company,author)
+    name = name or "Comparison"
     labels = [clean(fields.get(k)) for k in ("left","right")]
     if not all(labels) or labels[0].casefold()==labels[1].casefold():
         raise CopyError("Give the two sides distinct labels.")
@@ -343,16 +387,13 @@ def render(style, fields, company, author=None):
             card.revision(a, b, labels)
         else:
             card.pairs(style,a,b,labels)
-    card.rule(1244)
-    caption = {"pair_edit":"Draft and revision","pair_editorial":"Two perspectives",
-               "pair_matrix":"Decision guide","pair_bridge":"Illustrated comparison",
-               "pair_photo":"Before and after"}.get(style,"Change from first to second")
-    if style == "pair_slope":
+    caption = ""
+    if style == "pair_slope":   # this scale does not start at zero, so the card says so
         values = [v for _, a, b in rows for v in (a, b)]
         caption = f"Scale {min(values)} to {max(values)}"
-    elif style == "pair_data":
-        caption = "All bars start at zero"
-    card.text(clean(fields.get("source")) or caption,72,1260,936,65,30,25)
+    foot = card.foot(clean(fields.get("source")) or caption, title)
+    if not foot:
+        card.settle(130)
     if style == "pair_edit":
         parts = [name, clean(fields["title"])]
         for label, value, note in zip(("Draft", "Revision"), (a,b), labels):
@@ -365,5 +406,5 @@ def render(style, fields, company, author=None):
     if style == "pair_matrix":
         card.alt = [name, clean(fields["title"])] + [
             f"{clean(k)}: {labels[0]} {clean(a)}, {labels[1]} {clean(b)}" for k,a,b in fields["rows"]
-        ] + [card.alt[-1]]
+        ] + [foot]*bool(foot)
     return card.image, ". ".join(card.alt)

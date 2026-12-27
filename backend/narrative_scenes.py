@@ -11,7 +11,7 @@ ROLES = {
     "iceberg": ("Visible", "Hidden"),
 }
 STORY_KEYS = (("before", "problem", "challenge"), ("action", "change"), ("after", "result", "outcome"))
-NAMES = {"storyboard": "Field story", "decision": "Decision guide", "iceberg": "Below the surface"}
+NAMES = {"storyboard": "Before, action, after", "decision": "Yes or no", "iceberg": "Seen and unseen"}   # as on Write
 
 
 def match(heading, items):
@@ -101,6 +101,7 @@ def _iceberg(p, values):
 def _decision(p, values):
     # One fork, two equal branches. Neither direction indicates a preferred answer.
     d = p.d
+    same = min(p.centered(v,540,961,382,224,51,28,p.ink,measure=True) for v in values)   # neither answer looks bigger
     for side, label in enumerate(ROLES["decision"]):
         cx = 302+476*side
         x = cx-222
@@ -109,7 +110,7 @@ def _decision(p, values):
         d.rounded_rectangle((x,646,x+444,1130),30,fill=p.tint)
         p.centered(label.upper(),cx,738,370,98,68,36,p.hot,"display")
         d.line((x+42,815,x+402,815),fill=p.rule_color,width=3)
-        p.centered(values[side],cx,961,382,224,51,28,p.ink)
+        p.centered(values[side],cx,961,382,224,same,28,p.ink)
     d.polygon([(540,408),(641,502),(540,596),(439,502)],fill=p.hot)
     p.centered("?",540,507,110,134,100,64,p.bg,"display")
 
@@ -117,7 +118,7 @@ def _decision(p, values):
 # Concrete details only. Multiple possible subjects use a neutral chapter number.
 _MOTIFS = {
     "paper": r"document|brief|quote|proposal|invoice|form|contract|application|report|draft",
-    "mail": r"email|inbox|mail|reply|replies|message|note",
+    "mail": r"email|inbox|mail|reply|replies|replied|message|note",
     "date": r"calendar|date|deadline|appointment|schedule|slot",
     "book": r"books?|textbooks?|reading|definition|glossary",
     "exercise": r"worksheet|exercises?|assignment|quiz|practice problem",
@@ -141,7 +142,9 @@ _MOTIFS = {
 _PATTERNS = {k: re.compile(r"\b(?:" + v + r")\b", re.I) for k,v in _MOTIFS.items()}
 
 
-def motif_for(value):
+def motif_for(value, seen=()):
+    """The one thing the line is about. seen: what earlier steps already show, so a repeat gives way to the line's
+    other subject, or to none (the step's number)."""
     # Sort longer phrases first at each offset and ignore contained matches.
     matches = sorted((m.start(), -m.end(), key) for key, pattern in _PATTERNS.items()
                      for m in pattern.finditer(value))
@@ -151,11 +154,12 @@ def motif_for(value):
         if -neg_end > right:
             subjects.add(key)
             right = -neg_end
+    subjects -= set(seen)
     return next(iter(subjects)) if len(subjects) == 1 else None
 
 
-def _panel(p, value, i, y, framed=True):
-    motif = motif_for(value)
+def _panel(p, value, i, y, framed=True, seen=()):
+    motif = motif_for(value, seen)
     d = p.d
     if framed:
         d.rounded_rectangle((82,y,367,y+214),20,fill=p.tint)
@@ -226,13 +230,13 @@ def story_layout(values, labels):
     return "rows"
 
 
-def _vignette(p, value, i, cx, cy):
+def _vignette(p, value, i, cx, cy, seen=()):
     # Reuse the exact illustrations and typefaces from the vertical sequence.
     tile = copy(p)
     # Preserve the background beneath the tile, including any rounded inset.
     tile.im = p.im.crop((cx-225, cy-107, cx+143, cy+109))
     tile.d = ImageDraw.Draw(tile.im)
-    _panel(tile, value, i, 0, framed=False)
+    _panel(tile, value, i, 0, framed=False, seen=seen)
     p.im.paste(tile.im.crop((82, 0, 368, 215)), (cx-143, cy-107))
 
 
@@ -244,7 +248,7 @@ def _columns(p, values, labels):
     for i, (label, value) in enumerate(zip(labels, values)):
         x = 240 + 300*i
         if not scenic:
-            _vignette(p, value, i, x, 591)
+            _vignette(p, value, i, x, 591, [motif_for(v) for v in values[:i]])
         if i < 2:
             p.d.line((x+49, 752, x+251, 752), fill=p.hot, width=3)
             p.d.line([(x+233, 740), (x+251, 752), (x+233, 764)], fill=p.hot, width=4)
@@ -257,25 +261,26 @@ def _columns(p, values, labels):
 def _outcome(p, values, labels):
     p.d.line((540, 430, 540, 822), fill=p.rule_color, width=3)
     for i, x in enumerate((300, 780)):
-        _vignette(p, values[i], i, x, 525)
+        _vignette(p, values[i], i, x, 525, [motif_for(v) for v in values[:i]])
         p.centered(labels[i].upper(), x, 663, 422, 48, 32, 28, p.hot)
         p.centered(values[i], x, 758, 422, 144, 42, 34, p.ink)
     p.d.rounded_rectangle((80, 868, 1000, 1164), 28, fill=p.hot)
     p.d.rounded_rectangle((109, 900, 395, 1132), 22, fill=p.bg)
-    _vignette(p, values[2], 2, 252, 1016)
+    _vignette(p, values[2], 2, 252, 1016, [motif_for(v) for v in values[:2]])
     p.text(labels[2].upper(), (423, 888, 545, 56), 32, "bold", p.bg)
     p.text(values[2], (423, 948, 545, 190), 53, "bold", p.bg)
 
 
 def _stacked(p, values):
     # Both outcomes get the same space, colour and type hierarchy.
+    same = min(p.centered(v, 660, 595, 595, 284, 53, 34, p.ink, measure=True) for v in values)
     for i, label in enumerate(ROLES["decision"]):
         y = 425 + 386*i
         p.d.rounded_rectangle((80, y, 1000, y+340), 28, fill=p.tint)
         p.d.rounded_rectangle((80, y, 311, y+340), 28, fill=p.hot)
         p.d.polygon([(310,y+138),(342,y+170),(310,y+202)], fill=p.hot)
         p.centered(label.upper(), 195, y+170, 192, 120, 76, 48, p.bg, "display")
-        p.centered(values[i], 660, y+170, 595, 284, 53, 34, p.ink)
+        p.centered(values[i], 660, y+170, 595, 284, same, 34, p.ink)
 
 
 def _waterline(p, values):
@@ -353,7 +358,7 @@ def _rows(p, values, labels):
         if i:
             p.d.line((224,y-40,224,y),fill=p.hot,width=5)
             p.d.polygon([(211,y-19),(237,y-19),(224,y-3)],fill=p.hot)
-        _panel(p,value,i,y)
+        _panel(p,value,i,y,seen=[motif_for(v) for v in values[:i]])
         p.text(key.upper(),(414,y,586,55),33,"bold",p.hot)
         p.text(value,(414,y+61,586,151),50,"bold")
 

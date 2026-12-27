@@ -11,6 +11,8 @@ def record(companies, company, pending):
     epoch = company.get("caption_learning")
     if not epoch or pending.get("post_type") == "Your post":
         return
+    if not pending.get("edited"):   # approved as Voyce wrote it: that is Voyce's length and ending, not theirs
+        return
     final = shape(pending.get("post_text"))
     original = pending.get("caption_baseline") or shape(pending.get("original_text"))
     if final["words"] < 10:
@@ -27,7 +29,7 @@ def guidance(company):
     if not samples or len(samples) < 3:
         return ""
     typical = int(median(s["words"] for s in samples))
-    cues = [f"Recent published approvals typically used {typical} words. Use that as a loose reference for "
+    cues = [f"The captions this author edited typically ended at {typical} words. Use that as a loose reference for "
             "similar material. Never pad a short source or cut essential evidence to match it."]
     if sum(s["shortened"] for s in samples) * 3 >= len(samples) * 2:
         cues.append("This author repeatedly shortens drafts. Lead with the decision and cut repeated explanations.")

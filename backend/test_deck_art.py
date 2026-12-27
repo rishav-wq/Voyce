@@ -1,4 +1,5 @@
 """Opt-in art and same-draft redraws do not change the slide copy."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import base64
 import io
 import unittest

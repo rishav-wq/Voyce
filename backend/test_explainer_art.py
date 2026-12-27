@@ -1,4 +1,5 @@
 """Offline checks for the local copy and generated artwork boundary."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import io
 import unittest
 from unittest.mock import patch

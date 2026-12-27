@@ -1,3 +1,4 @@
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -13,12 +14,13 @@ class LearningTests(unittest.TestCase):
 
     def test_only_published_patterns_and_minimum_evidence(self):
         db = MagicMock()
-        caption = {"post_text":"detail " * 20, "original_text":"detail " * 70 + "why?"}
+        caption = {"post_text":"detail " * 20, "original_text":"detail " * 70 + "why?", "edited":True}
         profile = {"id":"p", "user_id":"u"}
         learning.record(db, profile, caption)
         profile["caption_learning"] = "epoch"
         learning.record(db, profile, dict(caption, post_type="Your post"))
-        learning.record(db, profile, {"post_text":"short"})
+        learning.record(db, profile, {"post_text":"short", "edited":True})
+        learning.record(db, profile, dict(caption, edited=False))   # approved as Voyce wrote it
         db.update_one.assert_not_called()
         learning.record(db, profile, caption)
         query, change = db.update_one.call_args.args

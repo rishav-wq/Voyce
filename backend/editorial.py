@@ -1034,9 +1034,10 @@ def _news_layout(content, company, L, author, avatar):
     note_y = footer - len(notes)*43*S - 28*S
     body_end = note_y - (24*S if notes else 0)
     # Scale the pair together, keeping both statements in view on smaller phones.
-    for size in range(106, 45, -4):
+    # The fact is always set larger than the claim: a feed reader must leave with the fact (20 Dec 2026).
+    for size in range(84, 43, -4):
         cf = _tt("Newsreader-DisplaySemiBold.ttf", size) or sans(size, "bold", font)
-        ff = sans(min(94, size+6), "semi", font)
+        ff = sans(min(100, round(size*1.2)), "semi", font)
         cs, fs = round(cf.size*1.07), round(ff.size*1.17)
         crows = _fact_lines(d, _rs_for("“"+claim+"”", cf), cf, width-6*S)
         frows = _fact_lines(d, _rs_for(fact, ff), ff, width-6*S)
@@ -1078,15 +1079,14 @@ def _news_layout(content, company, L, author, avatar):
     _spaced(d, label, M, y, small, _legible(t["accent"], t["bg"], t["ink"]), .09)
     y += 69*S
     emphasis = _smart(field("mr_emphasis") or field("card_emphasis"))
-    highlights = iter(flag for _, flag in _split_emph(fact, emphasis))
-    marker = C._mix(t["bg"], t["accent"], .16)
+    # Key words in the accent colour, never on a highlighter box.
+    strong = iter(flag for _, flag in _split_emph(fact, emphasis))
+    hot = _legible(t["accent"], t["bg"], t["ink"])
     for row in frows:
         x, baseline = M, y+round(ff.size*.82)
         for word in row:
             ww = _tw(d, word, ff)
-            if next(highlights, False):
-                d.rectangle((x, baseline-ff.size*.72, x+ww, baseline+ff.size*.12), fill=marker)
-            d.text((x, baseline), word, font=ff, fill=t["ink"], anchor="ls")
+            d.text((x, baseline), word, font=ff, fill=hot if next(strong, False) else t["ink"], anchor="ls")
             x += ww + _tw(d, " ", ff)
         y += fs
     for line in notes:

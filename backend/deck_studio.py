@@ -69,8 +69,7 @@ class Page:
         self.display = {"memo":"Newsreader-DisplaySemiBold", "route":"Inter-Bold",
                         "pulse":"Inter-Black","report":"Newsreader-DisplaySemiBold","lines":"Inter-Black"}[style]
         name_font = self.typeface(32,"bold")
-        self.text(C._fit_one_line(self.d, name, name_font, 706), (80, 47, 710, 71), 36, "bold")
-        self.text({"memo":"MEMO", "route":"GUIDE", "pulse":"BRIEF","report":"REPORT","lines":"NOTES"}[style], (824, 47, 180, 71), 33, "bold", self.hot)
+        self.text(C._fit_one_line(self.d, name, name_font, 906), (80, 47, 920, 71), 36, "bold")
         self.rule(139)
         self.rule(1199)
         if avatar is not None and number in (1, total):
@@ -107,26 +106,29 @@ class Page:
                 continue
             if not lines or "".join("".join(lines).split()) != "".join(value.split()):
                 continue
-            # Move a word down when the final line would be stranded.
-            if len(lines)>1 and len(lines[-1].split())==1 and len(lines[-2].split())>=2:
-                front, word = lines[-2].rsplit(" ",1)
-                tail = word+" "+lines[-1]
-                if self.d.textlength(tail,font=f)<w-16:
-                    lines[-2:] = [front,tail]
+            # Headlines break evenly; other text only when its last word would stand alone.
+            if len(lines)>1 and (role=="display" or len(lines[-1].split())==1):
+                lines = L._balance(self.d, value, f, lines, w-12)
             fonts = [f]*len(lines)
             if focus and self.style=="memo" and len(lines)>1:
                 fonts[-1] = face("InstrumentSerif-Italic", px)
             boxes = [self.d.textbbox((0,0), s, font=g) for s,g in zip(lines,fonts)]
             if any(b[2]-b[0]>w-6 for b in boxes):
                 continue
-            step = max(int(px*1.1), max(b[3]-b[1] for b in boxes)+5)
-            height = (len(lines)-1)*step + boxes[-1][3]-boxes[-1][1]
+            # A third line only when a smaller size can't avoid it: a label broken after every other word reads badly.
+            if role!="display" and len(lines)>2 and px>44 and h<260:
+                continue
+            # Every line sits on one baseline grid. Placing each by its own ink left uneven gaps between lines.
+            asc = [g.getmetrics()[0] for g in fonts]
+            inks = [(b[1]-a, b[3]-a) for a,b in zip(asc,boxes)]
+            step = max(int(px*1.1), max(i[1] for i in inks)-min(i[0] for i in inks)+3)
+            height = (len(lines)-1)*step + inks[-1][1]-inks[0][0]
             if height>h or (focus and px>size*.78 and len(lines)>2 and len(value.split())<=5):
                 continue
             top = y+(h-height)//2
             for i,(s,g,b) in enumerate(zip(lines,fonts,boxes)):
                 col = self.hot if focus and i==len(lines)-1 else color or self.ink
-                L._text_fb(self.d,(x-b[0],top+i*step-b[1]),s,g,col)
+                L._text_fb(self.d,(x-b[0],top-inks[0][0]+i*step-asc[i]),s,g,col)
             return
         raise OverflowError("Use a shorter field for this layout.")
 
@@ -137,6 +139,8 @@ class Page:
     def closing(self, slide):
         self.d.rectangle((80,278,238,293), fill=self.hot)
         self.text(slide["text"],(80,329,920,598),126,focus=True)
+        if slide["text"].rstrip().endswith("?"):   # a tick beside a question answers it
+            return
         self.d.ellipse((904,1007,998,1101), fill=self.hot)
         self.d.line([(925,1054),(945,1074),(978,1035)],fill=self.bg,width=9)
 
@@ -163,8 +167,11 @@ class Page:
         self.source(s)
 
     def framework(self, s):
-        self.text(s["title"],(80,174,920,227),90,focus=True)
         items = s["items"]
+        if self.style=="memo" and not L.acronym(items, s["title"]):
+            self.groups(s)
+            return
+        self.text(s["title"],(80,174,920,227),90,focus=True)
         if self.style=="memo":
             stride=704//len(items)
             for i,label in enumerate(items):
@@ -277,10 +284,10 @@ class Page:
                 top = 905-round(396*v/(peak or 1))
                 col = self.hot if v==peak else muted
                 if top<905:
-                    self.d.rectangle((x+17,top,x+width-17,904),fill=col)
-                self.text(row["value"],(x+5,top-94,width-10,78),60,"bold",
+                    self.d.rectangle((x,top,x+width-34,904),fill=col)
+                self.text(row["value"],(x,top-94,width-10,78),60,"bold",
                           self.hot if v==peak else self.ink)
-                self.text(row["label"],(x+5,924,width-10,146),41,"bold")
+                self.text(row["label"],(x,924,width-20,146),41,"bold")
         else:
             stride = 660//len(rows)
             for i,(row,v) in enumerate(zip(rows,values)):
@@ -290,11 +297,11 @@ class Page:
                 self.text(row["value"],(694,y,306,stride-53),68,
                           color=self.hot if highlight else self.ink)
                 line = y+stride-29
-                self.d.line((96,line,982,line),fill=grid,width=5)
-                end = 96+round(886*v/(peak or 1))
+                self.d.line((80,line,985,line),fill=grid,width=5)
+                end = 80+round(905*v/(peak or 1))
                 col = self.hot if highlight else muted
-                if end>96:
-                    self.d.line((96,line,end,line),fill=col,width=10 if self.style=="route" else 23)
+                if end>80:
+                    self.d.line((80,line,end,line),fill=col,width=10 if self.style=="route" else 23)
                 if self.style=="route":
                     self.d.ellipse((end-15,line-15,end+15,line+15),fill=col)
         self.source(s)
@@ -309,9 +316,7 @@ class Page:
             # Keep the same unit size across groups, even when a group wraps.
             tallest = max(p["n"] for p in parts)
             stride = 532//len(parts)
-            cols = max(1, int((tallest*900/(stride-65))**.5))
-            rows = (tallest+cols-1)//cols
-            step = min(46, 900//cols, (stride-65)//rows)
+            cols, step = L.dot_grid(tallest, 920, stride-65, 84)
             for group,part in enumerate(parts):
                 y = 554+group*stride
                 color = self.hot if group==0 else self.ink
@@ -430,10 +435,14 @@ class Page:
                 self.d.ellipse((80,y+16,158,y+94),fill=self.hot)
             self.text(f"{i+1:02d}",(x+17,y+26,60,58),34,"bold",self.bg)
             note=item.get("note")
-            hh=(stride-18)//2 if note else stride-18
-            self.text(item["text"],(x+100,y+3,792-(x-80),hh),53,"bold",self.bg if pulse else self.hot)
+            pad=20 if pulse else 3   # inside a filled card the words keep off its edges
+            room=stride-12-2*pad
+            # The step leads and its note supports it (27 Dec 2026: the note was set larger than the step).
+            hh=room*11//20 if note else room
+            wide=792-(x-80)-(pad if pulse else 0)
+            self.text(item["text"],(x+100,y+pad,wide,hh),62,color=self.bg if pulse else self.ink)
             if note:
-                self.text(note,(x+100,y+hh+3,792-(x-80),hh),61,color=self.bg if pulse else self.ink)
+                self.text(note,(x+100,y+pad+hh,wide,room-hh),44,"regular",self.bg if pulse else self.ink)
 
 
 def render(content, style, t, dark, name, avatar, font, brand):

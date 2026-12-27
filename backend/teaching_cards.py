@@ -72,8 +72,9 @@ class Guide(Page):
                     return
         self.text(heading,(80,128,920,258),108,focus=True)
 
-    def centered(self, value, cx, cy, width, height, maximum, minimum, color, role="bold", *, top=False):
-        """Reject cramped maps so the full-width layout can take over."""
+    def centered(self, value, cx, cy, width, height, maximum, minimum, color, role="bold", *, top=False, measure=False):
+        """Reject cramped maps so the full-width layout can take over. measure: only the size it would use, so two
+        answers side by side can share the smaller one."""
         for px in range(maximum, minimum-1, -2):
             face = self.typeface(px, role)
             lines = C._wrap(self.d, value, face, width-8)
@@ -83,12 +84,14 @@ class Guide(Page):
             advance = max(round(px*1.12), max(b[3]-b[1] for b in boxes)+5)
             if advance*len(lines) > height or any(b[2]-b[0] > width for b in boxes):
                 continue
+            if measure:
+                return px
+            # One baseline grid for the block: centring each line on its own ink gave uneven gaps.
+            head, tail = boxes[0][1], (len(lines)-1)*advance + boxes[-1][3]
+            y = cy - height/2 + (advance-(tail-head-(len(lines)-1)*advance))/2 - head if top else cy - (head+tail)/2
             for i, (line, b) in enumerate(zip(lines, boxes)):
-                y = cy + (i-(len(lines)-1)/2)*advance
-                if top:
-                    y = cy - height/2 + (i+.5)*advance
-                L._text_fb(self.d, (round(cx-(b[0]+b[2])/2), round(y-(b[1]+b[3])/2)), line, face, color)
-            return
+                L._text_fb(self.d, (round(cx-(b[0]+b[2])/2), round(y+i*advance)), line, face, color)
+            return px
         raise OverflowError
 
     def hub(self, heading, items):
@@ -157,7 +160,8 @@ class Guide(Page):
                 self.d.line((208,y,1000,y), self.rule_color, 3)
             if kind=="checklist":
                 self.d.rounded_rectangle((92,cy-33,158,cy+33), 15, outline=self.hot, width=5)
-                self.d.line([(107,cy),(121,cy+14),(148,cy-17)], self.hot, 8)
+                if not L.asks(items):
+                    self.d.line([(107,cy),(121,cy+14),(148,cy-17)], self.hot, 8)
             elif kind=="explainer":
                 self.d.line((94,cy,172,cy), self.hot, 5)
                 self.d.ellipse((150,cy-11,172,cy+11), self.hot)
@@ -177,23 +181,22 @@ def render(theme, kind, heading, items, name, title, avatar, tag="", note="", st
         return None
     if not all(isinstance(s, str) and s.strip() for s in items):
         return None
+    # A script or symbol these faces can't draw prints as boxes: no card, so the draft keeps its words (27 Dec 2026).
+    plain = L._body(40, "", "regular")
+    if not all(ch.isspace() or L._has_glyph(plain, ch) for ch in "".join([heading, *items, note or ""])):
+        return None
     if kind == "framework" and structure == "steps":
         kind = "steps"
     page = Guide(theme, kind in ("list","framework","explainer"))
     page.im.info["guide_layout"] = kind
-    label = tag or {"list":"Field notes", "framework":"Framework", "steps":"Step by step",
-                    "checklist":"Checklist", "explainer":"Breakdown"}[kind]
+    # Only the author's own tag is printed. "Field notes" and "Breakdown" were our names for the layout (27 Dec 2026).
+    label = tag
     page.im.info["guide_alt"] = " ".join(
         s if s.endswith((".", "!", "?")) else s + "." for s in [heading, *items, note] if s)
-    if kind=="explainer" and not tag and not note:
-        import business_scenes
-        import narrative_scenes
-        label = (narrative_scenes.NAMES.get(narrative_scenes.match(heading, items))
-                 or business_scenes.eyebrow(heading,items) or label)
     bottom = 1060 if note else 1174
     try:
         page.d.rectangle((80,72,146,85), page.hot)
-        page.text(label.upper(), (174,48,826,62), 34, "bold", page.hot)
+        page.text((label or "").upper(), (174,48,826,62), 34, "bold", page.hot)
         if kind=="framework" and structure=="peers" and 3 <= len(items) <= 6 and not note and "hub" not in avoid:
             try:
                 page.hub(heading, items)

@@ -1,4 +1,5 @@
 """The model can rank supported choices, never generate the evidence."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import json
 import unittest
 from unittest.mock import Mock
@@ -12,7 +13,7 @@ class AdvisorTests(unittest.TestCase):
         profile = {"profile_type": "personal"}
         self.assertEqual(suggest(text, profile, True, None)["tile"], "post")
         profile["card_prefer"] = "hook_highlight"
-        self.assertEqual(suggest(text, profile, True, None)["variant"], "hook_highlight")
+        self.assertEqual(suggest(text, profile, True, None)["variant"], "hook_native")   # the marker card was withdrawn
 
     def test_outcomes_are_not_automatically_wording_edits(self):
         text = "Before: We waited for a full week.\nAfter: The answer came the same day."
@@ -149,7 +150,7 @@ class AdvisorTests(unittest.TestCase):
     def test_author_card_preference(self):
         text = "The best co-sell plan reads like the customer wrote it."
         result = suggest(text,{"card_prefer":"hook_highlight"},False,None)
-        self.assertEqual(result["variant"],"hook_highlight")
+        self.assertEqual(result["variant"],"hook_native")
         self.assertEqual(result["evidence"],[text])
 
     def test_numbers_require_matching_units(self):

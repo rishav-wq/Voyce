@@ -1,4 +1,5 @@
 """Regression checks for pasted data. No external services."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import io
 import unittest
 from PIL import Image
@@ -105,11 +106,16 @@ class Infographics(unittest.TestCase):
         getattr(card,layout)(head,rows)
         return card
 
+    def test_a_group_that_splits_is_recognised_by_its_sums(self):
+        self.assertEqual(I.recommend("Title: Last quarter\nEnquiries | 60\nClients | 9\nTalking | 14\nQuiet | 37")[0], "sankey")
+        self.assertIsNone(I.recommend("Title: Deals by team\nNorth | 12\nSouth | 9\nWest | 15"))
+        self.assertIsNone(I.recommend("Title: Who leads what\nPriya | Sales\nRavi | Finance\nAsha | Delivery"))
+
     def test_heatmap_highlights(self):
         for values,caption in [
                 ("Mon | 0 | 0\nTue | 0 | 0","All values equal 0"),
-                ("Mon | 4 | 9\nTue | 9 | 0","Peak of 9 across 2 cells"),
-                ("Mon | 4 | 9\nTue | 3 | 0","Peak of 9 · Mon / B")]:
+                ("Mon | 4 | 9\nTue | 9 | 0","Highest: 9, in 2 places"),
+                ("Mon | 4 | 9\nTue | 3 | 0","Highest: 9 · B, Mon")]:
             card = self.draw_data("heatmap","Day | A | B\n"+values)
             self.assertIn(caption,card.alt)
 
@@ -357,11 +363,19 @@ class Infographics(unittest.TestCase):
                 self.assertEqual(choice,layout)
                 self.assertTrue(reason)
 
-    def test_auto_declines_ambiguous_tables(self):
-        self.assertIsNone(I.recommend("Jan: 10\nFeb: 20"))
-        for data in ("A | 10\nB | 5\nC | 5",
-                     "Group | East | West\nA | 1 | 2\nB | 2 | 4\nC | 1 | 7",
-                     "Total | 20\nA | 1\nB | 3",
+    def test_auto_leaves_ordinary_tables_to_the_chart_reader(self):
+        """27 Dec 2026 audit: all ten plain tables tried on Write were refused with an error."""
+        for raw in ("Jan: 10\nFeb: 20", "Team | Deals\nNorth | 12\nSouth | 9",
+                    "Title: Deals by team\nTeam | Deals\nNorth | 12\nSouth | 9",
+                    "Title: Results\nA | 10\nB | 5\nC | 5",
+                    "Title: Results\nGroup | East | West\nA | 1 | 2\nB | 2 | 4\nC | 1 | 7",
+                    "Title: Fees\nYear | Fee\n2024 | \u20b91.2 lakh\n2025 | \u20b91.5 lakh",
+                    "Title: Results\nTeam | Q1\nNorth | 4\nSouth"):
+            with self.subTest(raw=raw):
+                self.assertIsNone(I.recommend(raw))
+
+    def test_auto_says_when_the_sums_are_wrong(self):
+        for data in ("Total | 20\nA | 1\nB | 3",
                      "Plan | 30\nWork | +5\nQA | -3\nFinal | 90"):
             with self.assertRaises(ValueError):
                 I.recommend("Title: Results\n"+data)

@@ -1,4 +1,5 @@
 """Offline regression checks for Write cheat sheets."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch
 

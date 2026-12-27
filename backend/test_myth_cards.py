@@ -1,4 +1,5 @@
 """Offline checks for Myth vs Truth. Run in backend with python -m unittest test_myth_cards."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch
 
@@ -30,15 +31,18 @@ class MythCards(unittest.TestCase):
             self.assertEqual(M.choose(dict(self.base, mr_design="conversation", **field), self.co), "news")
 
     def test_auto(self):
-        self.assertEqual(self.render(), "markup")
+        """Auto is the fact check Rishav picked on 20 Dec 2026; the red pen stands in when the last one was the same."""
+        self.assertEqual(self.render(), "news")
         self.assertEqual(self.render(mr_myth="Short interviews mean weak candidates.",
-                                     mr_reality="Score the skills the candidate showed during the interview."), "conversation")
-        self.assertEqual(self.render(mr_myth="The buyer said yes. The deal is done.",
-                                     mr_reality="Ask who signs next and what could still block the order."), "signature")
+                                     mr_reality="Score the skills the candidate showed during the interview."), "news")
+        self.co["_recent_visuals"] = ["myth:news"]
+        self.assertEqual(self.render(), "markup")
+        self.co = {**self.co, "_recent_visuals": [], "card_prefer": "words"}
+        self.assertEqual(self.render(), "markup")
 
     def test_illustration_requires_explicit_request(self):
         with patch.object(C, "_checked_image", return_value=Image.new("RGB", (700, 300))) as generate:
-            self.assertEqual(self.render(mr_object="a bridge"), "markup")
+            self.assertEqual(self.render(mr_object="a bridge"), "news")
             generate.assert_not_called()
             self.assertEqual(self.render(mr_object="a bridge", _request_art=True), "illustrated")
             generate.assert_called_once()

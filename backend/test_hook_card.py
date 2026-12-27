@@ -1,4 +1,5 @@
 """Run from backend with python -m unittest test_hook_card. No network or account required."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import io
 import unittest
 from unittest.mock import patch
@@ -45,18 +46,21 @@ class HookCardTests(unittest.TestCase):
     def test_three_treatments(self):
         text = "The best co-sell plan reads like the customer wrote it."
         outputs = set()
-        for style in ("hook_native", "hook", "hook_highlight"):
+        for style in ("hook_native", "hook", "hook_modern"):
             result = card.make(text, {"name": "Test User", "card_prefer": style}, None)
             self.assertEqual(result["kind"], style)
             self.assertEqual(result["theme"], "light")
             self.assertEqual(result["alt"], "Test User: " + text)
             outputs.add(result["png"])
         self.assertEqual(len(outputs), 3)
+        # The marker was withdrawn on 27 Dec 2026: a profile that saved it gets the plain post card.
+        old = card.make(text, {"name": "Test User", "card_prefer": "hook_highlight"}, None)
+        self.assertEqual(old["kind"], "hook_native")
 
     def test_focus_is_verbatim(self):
         words = "The best co-sell plan reads like the customer wrote it.".split()
         self.assertEqual(card._focus(words, "customer wrote it", "hook"), (7, 10))
-        self.assertEqual(card._focus(words, "invented", "hook_highlight"), (7, 8))
+        self.assertEqual(card._focus(words, "invented", "hook_native"), (7, 10))
         with patch("llm.generate_json", return_value={"index": 1, "emphasis": "named owner"}) as ai:
             selection = card.select_copy(self.post, "hook_smart")
             for theme in ("dark", "light"):

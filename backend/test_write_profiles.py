@@ -1,4 +1,5 @@
 """Write must never substitute a different profile for an explicit selection."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch
 
@@ -9,11 +10,13 @@ class WriteProfileTests(unittest.TestCase):
         with patch.object(main, "list_companies", return_value=[{"id":"first"},{"id":"next"}]):
             self.assertEqual(main._resolve_profile("test")["id"], "first")
             self.assertEqual(main._resolve_profile("test", "next")["id"], "next")
-        with patch.object(main, "list_companies", return_value=[]):
-            self.assertIsNone(main._resolve_profile("test"))
+        with patch.object(main, "list_companies", return_value=[{"id":"first"}]):
             with self.assertRaises(main.HTTPException) as err:
                 main._resolve_profile("test", "removed")
             self.assertEqual(err.exception.status_code, 404)
+        with patch.object(main, "list_companies", return_value=[]):   # nothing left to mix it up with
+            self.assertIsNone(main._resolve_profile("test"))
+            self.assertIsNone(main._resolve_profile("test", "removed"))
 
     def test_unavailable_profile_stops_before_work_or_charges(self):
         from fastapi.testclient import TestClient
@@ -81,3 +84,14 @@ class WriteProfileTests(unittest.TestCase):
             store.find.side_effect = RuntimeError("history unavailable")
             with self.assertLogs(level="ERROR"):
                 self.assertEqual(draw("full"), first)
+
+    def test_visual_suggestions_have_a_daily_cap(self):
+        from fastapi.testclient import TestClient
+        import main
+        stop = main.HTTPException(status_code=429, detail="That's all for today.")
+        with patch.object(main, "_require_user", return_value={"id":"test"}), patch.object(main, "_rate_limit"), \
+                patch.object(main, "list_companies", return_value=[{"id":"first"}]), \
+                patch.object(main, "_daily_cap", side_effect=stop) as cap:
+            response = TestClient(main.app).post("/visual/suggest", json=dict(post_text="A supplier quote " * 5, profile_id="first"))
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(cap.call_args.args[1], "visuals")

@@ -2615,8 +2615,7 @@
                   <option value="hook_smart" ${raw.card_prefer === "hook_smart" ? "selected" : ""}>Best line + headshot · AI pick</option>
                   <option value="hook" ${raw.card_prefer === "hook" ? "selected" : ""}>My hook + headshot · Editorial</option>
                   ${raw.brand_kit?.looks?.length === 3 || raw.card_prefer === "hook_rotate" ? `<option value="hook_rotate" ${raw.card_prefer === "hook_rotate" ? "selected" : ""}>Editorial · Brand rotation 60/30/10</option>` : ""}
-                  <option value="hook_native" ${raw.card_prefer === "hook_native" ? "selected" : ""}>My hook + headshot · Native social</option>
-                  <option value="hook_highlight" ${raw.card_prefer === "hook_highlight" ? "selected" : ""}>My hook + headshot · Highlighter</option>
+                  <option value="hook_native" ${["hook_native", "hook_highlight"].includes(raw.card_prefer) ? "selected" : ""}>My hook + headshot · Plain post</option>
                   <option value="hook_modern" ${raw.card_prefer === "hook_modern" ? "selected" : ""}>My hook + headshot · Modern</option>
                   <option value="words" ${raw.card_prefer === "words" ? "selected" : ""}>My line and my photo, no grids</option>
                 </select></label>`,
@@ -2715,7 +2714,7 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok) { toast(d.detail || "Couldn't save that.", "warn"); return; }
       (currentProfiles || []).forEach(p => { if (p.id === id) p.card_prefer = d.card_prefer; });
-      toast(d.card_prefer === "hook_rotate" ? "Saved. Editorial will rotate this profile’s three brand looks over ten posted cards." : d.card_prefer === "hook_smart" ? "Saved. AI can choose a takeaway or your opening line for this profile." : ["hook", "hook_native", "hook_highlight", "hook_modern"].includes(d.card_prefer) ? "Saved for this profile. Picture posts will use your opening line and headshot when there’s no matching photo or proof." : d.card_prefer === "words" ? "Saved. Cards carry your line and your photo; grids only for your own method or numbers." : "Saved. Voyce picks the card that fits each post.", "success");
+      toast(d.card_prefer === "hook_rotate" ? "Saved. Editorial will rotate this profile’s three brand looks over ten posted cards." : d.card_prefer === "hook_smart" ? "Saved. AI can choose a takeaway or your opening line for this profile." : ["hook", "hook_native", "hook_modern"].includes(d.card_prefer) ? "Saved for this profile. Picture posts will use your opening line and headshot when there’s no matching photo or proof." : d.card_prefer === "words" ? "Saved. Cards carry your line and your photo; grids only for your own method or numbers." : "Saved. Voyce picks the card that fits each post.", "success");
     }
     // ── The growth plan card (2 Dec 2026, growth_plan.py) ──────────────────────────────────────────────────────
     async function loadPlans() {
@@ -3426,8 +3425,7 @@
         <p class="pm-hint">Pick a takeaway with AI or use your exact opening line. Initials replace a missing photo. No AI picture credit needed.</p>
         <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_smart'})">Best line · AI pick</button>
         <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook'})">Hook · Editorial</button>
-        <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_native'})">Hook · Native social</button>
-        <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_highlight'})">Hook · Highlighter</button>
+        <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_native'})">Hook · Plain post</button>
         <button type="button" class="act-btn" onclick="setDraftPicture('${pid}', {mode: 'hook_modern'})">Hook · Modern</button>
         <div class="pm-sec">One of your photos</div>
         <div class="pm-grid" id="dp-photos"><div class="pm-hint">Loading…</div></div>

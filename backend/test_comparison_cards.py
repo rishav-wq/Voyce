@@ -1,4 +1,5 @@
 """Offline checks for comparison cards. Never call a model or use customer data."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import base64
 import io
 import unittest
@@ -107,3 +108,16 @@ class Comparisons(unittest.TestCase):
         for invalid in ([],images[:1],[images[0]]*2,["bad",images[1]]):
             with self.assertRaises(cc.CopyError):
                 cc.render("pair_photo",dict(self.pair,images=invalid),self.profile)
+
+    def test_rupee_in_a_font_without_one(self):
+        """Instrument Sans has no ₹ and drew an empty box; the field moves to a font that has it."""
+        profile = dict(self.profile, brand_kit={"font":"Instrument Sans"})
+        fields = dict(self.pair, b="Can you decide on the ₹2,50,000 advance by Friday?")
+        self.assertIn("₹2,50,000", cc.render("pair_edit", fields, profile)[1])
+        with self.assertRaises(cc.CopyError):
+            cc.render("pair_edit", dict(self.pair, b="क्या आप शुक्रवार तक तय कर सकते हैं?"), profile)
+
+    def test_no_format_name_printed_as_a_source(self):
+        card = cc.Card(self.profile, False)
+        self.assertEqual(card.foot(""), "")
+        self.assertEqual(card.foot("", "Leadership coach | Speaker"), "Leadership coach")

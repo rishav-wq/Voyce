@@ -55,7 +55,7 @@ def _fit_bal(d, text: str, sizes, make, max_w: int, max_h: int, max_lines: int, 
         ls = C._wrap(d, text, f, w)
         if len(ls) != len(lines):
             break
-        widths = [C._tw(d, x, f) for x in ls[:-1]] or [w]
+        widths = [C._tw(d, x, f) for x in ls]   # the last line too: it is where a word gets left alone
         score = min(widths) / max(widths)
         if best_score is None or score > best_score:
             best, best_score = ls, score
@@ -189,45 +189,41 @@ def _cover(s, t, name, title, avatar, total, end=False):
 
 
 def _line(s, t, num, total, **_):
+    """One line on the page; the words of `mark` in the accent colour (never a marker box behind them)."""
     img, d = _page(t)
     _masthead(d, t, _.get("name", ""))
     y = 330 * S
     d.rectangle([M, y, M + 64 * S, y + 8 * S], fill=t["accent"])
     f, ls, _h = _fit_bal(d, s["text"], (92, 84, 76, 68), lambda p: _serif(p, "medium"), CW, 560 * S, 6, 1.1)
     y += 56 * S
-    if s.get("mark"):
-        _highlight(d, t, ls, f, s["mark"], M, y, 1.1)
-    y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.1)
+    y = _marked_lines(d, t, ls, f, s.get("mark") or "", M, y, 1.1)
     if s.get("sub"):
-        fs, lss, _h = L._fit(d, s["sub"], (44, 40, 36), lambda p: _sans(p), CW, 300 * S, 5, 1.32)
+        fs, lss, _h = L._fit(d, s["sub"], (44, 40, 36), lambda p: _sans(p), CW, min(300 * S, BOTTOM - 74 * S - y), 5, 1.32)
         L._draw_lines(d, lss, fs, M, y + 44 * S, t["body"], 1.32)
     _foot(d, t, num, total)
     return img
 
 
-def _highlight(d, t: dict, lines, f, mark: str, x: int, y: int, gap: float):
-    """A flat marker swipe behind the words of `mark` where they fall in the wrapped lines (only an exact run of the
-    line's own words; nothing is drawn when the mark isn't in the text)."""
+def _marked_lines(d, t: dict, lines, f, mark: str, x: int, y: int, gap: float) -> int:
+    """The wrapped lines, with the words of `mark` in the accent colour where they are an exact run of the line's own
+    words. It was a marker swipe until 27 Dec 2026: no highlighter boxes."""
     norm = lambda w: "".join(ch for ch in w.lower() if ch.isalnum())
     words = [w for ln in lines for w in ln.split()]
     want = [norm(w) for w in mark.split() if norm(w)]
     have = [norm(w) for w in words]
     start = next((i for i in range(len(have) - len(want) + 1) if have[i:i + len(want)] == want), None) if want else None
     if start is None:
-        return
+        return L._draw_lines(d, lines, f, x, y, t["ink"], gap)
     marked, k = set(range(start, start + len(want))), 0
     lh = L._lh(d, f)
-    tint = C._mix(t["accent"], t["bg"], 0.72)
     for ln in lines:
         ws = ln.split()
-        idx = [k + j for j in range(len(ws)) if k + j in marked]
-        if idx:
-            a, b = idx[0] - k, idx[-1] - k
-            x0 = x + int(d.textlength(" ".join(ws[:a]) + (" " if a else ""), font=f)) - 8 * S
-            x1 = x + int(d.textlength(" ".join(ws[:b + 1]), font=f)) + 8 * S
-            d.rectangle([x0, y + int(lh * 0.34), x1, y + int(lh * 0.98)], fill=tint)
+        for j, w in enumerate(ws):
+            before = " ".join(ws[:j]) + (" " if j else "")
+            L._text_fb(d, (x + L._tw_fb(d, before, f), y), w, f, t["accent_text"] if k + j in marked else t["ink"])
         k += len(ws)
         y += int(lh * gap)
+    return y
 
 
 def _big(s, t, num, total, exhibit=1, **kw):
@@ -250,10 +246,10 @@ def _big(s, t, num, total, exhibit=1, **kw):
         d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=t["rule"], width=wd)
         d.arc([cx - r, cy - r, cx + r, cy + r], -90, -90 + 360 * pct / 100, fill=t["accent"], width=wd)
     y += bb[3] - bb[1] + 48 * S
-    fl, ll, _h = L._fit(d, s["label"], (64, 58, 52), lambda p: _serif(p, "medium"), CW, 220 * S, 3, 1.08)
+    fl, ll, _h = _fit_bal(d, s["label"], (80, 72, 64, 58, 52), lambda p: _serif(p, "medium"), CW, 270 * S, 3, 1.08)
     y = L._draw_lines(d, ll, fl, M, y, t["ink"], 1.08)
     if s.get("line"):
-        fs, ls, _h = L._fit(d, s["line"], (40, 38, 36), lambda p: _sans(p), CW, BOTTOM - y - 80 * S, 5, 1.34)
+        fs, ls, _h = L._fit(d, s["line"], (50, 46, 42, 38, 36), lambda p: _sans(p), CW, BOTTOM - y - 80 * S, 5, 1.34)
         L._draw_lines(d, ls, fs, M, y + 34 * S, t["body"], 1.34)
     _foot(d, t, num, total, s.get("source", ""))
     return img
@@ -267,14 +263,15 @@ def _bars(s, t, num, total, exhibit=1, **kw):
     vals = [b.get("num") or C._plot_value(b["value"]) or 0 for b in s["bars"]]
     top = max(vals) or 1
     hi = vals.index(max(vals))
-    fl, fv = _sans(38, "semi"), _serif(52)
+    fv = _serif(52)
+    fl = L.bar_label(d, s["bars"], lambda p: _sans(p, "semi"), (38, 35), CW - 40 * S - max(C._tw(d, b["value"], fv) for b in s["bars"]))
     n = len(s["bars"])
     bh = 64 * S if n <= 3 else 52 * S
     step = min(250 * S, (BOTTOM - 60 * S - y) // max(1, n))
     y += 20 * S
     for i, (b, v) in enumerate(zip(s["bars"], vals)):
-        d.text((M, y), C._fit_one_line(d, b["label"], fl, CW - 300 * S), font=fl, fill=t["ink"])
         vw = C._tw(d, b["value"], fv)
+        d.text((M, y), C._fit_one_line(d, b["label"], fl, CW - 40 * S - vw), font=fl, fill=t["ink"])
         vb = d.textbbox((0, 0), b["value"], font=fv)
         d.text((W - M - vw, y + L._lh(d, fl) - vb[3] + 4 * S), b["value"], font=fv,
                fill=t["accent_text"] if i == hi else t["ink"])
@@ -293,25 +290,21 @@ def _steps(s, t, num, total, **kw):
     items = s["items"]
     room = BOTTOM - 40 * S - y0
     col = 140 * S
-    for px, npx in ((46, 34), (42, 32), (38, 30), (36, 30)):
-        ft, fn = _sans(px, "semi"), _sans(npx)
-        blocks = []
-        for it in items:
-            lt = C._wrap(d, it["text"], ft, CW - col)[:2]
-            ln = C._wrap(d, it["note"], fn, CW - col)[:1] if it.get("note") else []
-            blocks.append((lt, ln, len(lt) * int(L._lh(d, ft) * 1.15) + len(ln) * int(L._lh(d, fn) * 1.2) + 44 * S))
-        if sum(b[2] for b in blocks) <= room:
-            break
-    fnum = _serif(56)
+    pad = (38 if len(items) < 6 else 28) * S
+    ft, fn, blocks = L.fit_steps(d, items, lambda p: _sans(p, "semi"), lambda p: _sans(p), CW - col, room - pad * len(items), 0)
+    blocks = [(lt, ln, bh + pad) for lt, ln, bh in blocks]
+    px = ft.size // S
+    more = L._spread(sum(b[2] for b in blocks), room, len(blocks), 90 * S)
+    fnum = _serif(56 if px < 52 else 68)
     y = y0
     for i, (lt, ln, bh) in enumerate(blocks):
         d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
         lab = f"{i + 1:02d}"
         nb = d.textbbox((0, 0), lab, font=fnum)
-        d.text((M, y + 22 * S - nb[1] + 4 * S), lab, font=fnum, fill=t["accent_text"])
-        ty = L._draw_lines(d, lt, ft, M + col, y + 24 * S, t["ink"], 1.15)
+        d.text((M, y + 22 * S - nb[1] + 4 * S + more // 2), lab, font=fnum, fill=t["accent_text"])
+        ty = L._draw_lines(d, lt, ft, M + col, y + 24 * S + more // 2, t["ink"], 1.15)
         L._draw_lines(d, ln, fn, M + col, ty + 2 * S, t["muted"], 1.2)
-        y += bh
+        y += bh + more
     _foot(d, t, num, total)
     return img
 
@@ -320,18 +313,21 @@ def _chips(s, t, num, total, **kw):
     img, d = _page(t)
     _masthead(d, t, kw.get("name", ""))
     y = _headline(d, t, s["title"], 210 * S) + 10 * S
-    for px in (50, 46, 42, 38):
+    for px in (58, 54, 50, 46, 42, 38, 35, 32):
         f = _sans(px, "semi")
-        blocks = [C._wrap(d, it, f, CW - 70 * S)[:2] for it in s["items"]]
+        blocks = [L.rows(d, it, f, CW - 70 * S) for it in s["items"]]
         hs = [len(b) * int(L._lh(d, f) * 1.18) + 70 * S for b in blocks]
-        if sum(hs) <= BOTTOM - 40 * S - y:
+        if max(map(len, blocks)) <= 2 and sum(hs) <= BOTTOM - 40 * S - y:
             break
+    more = L._spread(sum(hs), BOTTOM - 40 * S - y, len(hs), 80 * S)
     sq = 18 * S
     for b, h in zip(blocks, hs):
         d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
-        d.rectangle([M, y + 44 * S, M + sq, y + 44 * S + sq], fill=t["accent"])
-        L._draw_lines(d, b, f, M + 70 * S, y + 32 * S, t["ink"], 1.18)
-        y += h
+        ty = y + 32 * S + more // 2
+        sy = ty + (L._lh(d, f) - sq) // 2 + 4 * S
+        d.rectangle([M, sy, M + sq, sy + sq], fill=t["accent"])
+        L._draw_lines(d, b, f, M + 70 * S, ty, t["ink"], 1.18)
+        y += h + more
     d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
     _foot(d, t, num, total)
     return img
@@ -343,20 +339,27 @@ def _compare(s, t, num, total, **kw):
     y = _headline(d, t, s["title"], 210 * S, (76, 70, 64)) + 10 * S
     g = 56 * S
     colw = (CW - g) // 2
-    fh, fi = _sans(30, "bold"), _sans(38, "semi")
+    sides = (s["left"]["items"], s["right"]["items"])
+    room = BOTTOM - 110 * S - y
+    for px in (32, 30, 28, 26):   # a head keeps to two lines; its letters are spaced, so they need more width than plain
+        fh = _sans(px, "bold")
+        if max(len(C._wrap(d, s[k]["head"].upper(), fh, int(colw * 0.86))) for k in ("left", "right")) <= 2:
+            break
+    fi, tall, sides = L.pair_size(d, sides, lambda p: _sans(p, "semi"), (60, 56, 52, 48, 44, 40, 38), colw, room, 54 * S)
+    pad = 26 * S + L._spread(tall, room, max(map(len, sides)), 90 * S) // 2
     d.rectangle([M + colw + g // 2 - S, y, M + colw + g // 2 + S, BOTTOM - 40 * S], fill=t["rule"])
-    for side, x, head_col, item_col in ((s["left"], M, t["muted"], t["muted"]),
-                                         (s["right"], M + colw + g, t["accent_small"], t["ink"])):
+    for side, x, head_col, item_col in ((dict(s["left"], items=sides[0]), M, t["muted"], t["muted"]),
+                                         (dict(s["right"], items=sides[1]), M + colw + g, t["accent_small"], t["ink"])):
         yy = y
-        for ln in C._wrap(d, side["head"].upper(), fh, colw)[:2]:
+        for ln in C._wrap(d, side["head"].upper(), fh, int(colw * 0.86)):
             _spaced(d, x, yy, ln, fh, head_col, 0.1)
             yy += int(L._lh(d, fh) * 1.25)
         yy += 24 * S
         for it in side["items"]:
             d.rectangle([x, yy, x + colw, yy + 2 * S], fill=t["rule"])
-            lines = C._wrap(d, it, fi, colw)[:3]
-            ly = yy + 26 * S
-            yy = L._draw_lines(d, lines, fi, x, ly, item_col, 1.2) + 26 * S
+            lines = C._wrap(d, it, fi, colw)
+            ly = yy + pad
+            yy = L._draw_lines(d, lines, fi, x, ly, item_col, 1.2) + pad
             if x == M:   # the usual way, crossed out in red pen (the red-pen poster on the Pinterest sheet)
                 for ln in lines:
                     lw, mid = int(d.textlength(ln, font=fi)), ly + int(L._lh(d, fi) * 0.55)
@@ -370,18 +373,24 @@ def _check(s, t, num, total, **kw):
     img, d = _page(t)
     _masthead(d, t, kw.get("name", ""))
     y = _headline(d, t, s["title"], 210 * S, (76, 70, 64)) + 10 * S
-    for px in (46, 42, 38):
+    room = BOTTOM - 40 * S - y
+    pad = (64 if len(s["items"]) < 5 else 44) * S
+    for px in (58, 52, 46, 42, 38, 35, 32):
         f = _sans(px, "semi")
-        blocks = [C._wrap(d, it, f, CW - 90 * S)[:2] for it in s["items"]]
-        if sum(len(b) * int(L._lh(d, f) * 1.25) + 64 * S for b in blocks) <= BOTTOM - 40 * S - y:
+        blocks = [L.rows(d, it, f, CW - 90 * S) for it in s["items"]]
+        used = sum(len(b) * int(L._lh(d, f) * 1.25) + pad for b in blocks)
+        if max(map(len, blocks)) <= 2 and used <= room:
             break
+    more = L._spread(used, room, len(blocks), 80 * S)
     box = 44 * S
     for b in blocks:
         d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
-        by = y + 34 * S
+        ty = y + pad // 2 - 2 * S + more // 2
+        by = ty + (int(L._lh(d, f) * 1.12) - box) // 2
         d.rectangle([M, by, M + box, by + box], outline=t["accent_text"], width=4 * S)
-        d.line([(M + 10 * S, by + 23 * S), (M + 19 * S, by + 32 * S), (M + 35 * S, by + 12 * S)], fill=t["accent_text"], width=5 * S)
-        y = L._draw_lines(d, b, f, M + box + 34 * S, y + 30 * S, t["ink"], 1.25) + 34 * S
+        if not L.asks(s["items"]):
+            d.line([(M + 10 * S, by + 23 * S), (M + 19 * S, by + 32 * S), (M + 35 * S, by + 12 * S)], fill=t["accent_text"], width=5 * S)
+        y = L._draw_lines(d, b, f, M + box + 34 * S, ty, t["ink"], 1.25) + pad // 2 + 2 * S + more - more // 2
     d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
     _foot(d, t, num, total)
     return img
@@ -396,29 +405,24 @@ def _dots(s, t, num, total, exhibit=1, **kw):
     f = _serif(150)
     top = d.textbbox((0, 0), s["number"], font=f)[1]
     d.text((M, y - top), s["number"], font=f, fill=t["accent_text"])
-    y += d.textbbox((0, 0), s["number"], font=f)[3] - top + 24 * S
+    y += d.textbbox((0, 0), s["number"], font=f)[3] - top + 40 * S
     fl, ll, _h = L._fit(d, s["label"], (52, 48, 44), lambda p: _serif(p, "medium"), CW, 140 * S, 2, 1.08)
     y = L._draw_lines(d, ll, fl, M, y, t["ink"], 1.08) + 40 * S
     parts = s["parts"]
     n = sum(p["n"] for p in parts)
-    cols = 25 if n > 150 else 15
-    cell = CW // cols
+    shades = L.part_fills(L._readable(t["rule"], t["bg"], t["ink"], 1.7), t["ink"], t["accent"], len(parts))
+    fk = _sans(34, "semi")
+    more = (L.dot_key(d, parts, shades, fk, 0, None, draw=False) - 1) * 52 * S
+    cols, cell = L.dot_grid(n, CW, BOTTOM - 130 * S - y - more, 118 * S)
     r = int(cell * 0.36)
     cols_fill = []
     for i, p in enumerate(parts):
-        cols_fill += [t["accent"] if i == len(parts) - 1 else t["bar"]] * p["n"]
+        cols_fill += [shades[i]] * p["n"]
     for k, col in enumerate(cols_fill):
         cx, cy = M + (k % cols) * cell + cell // 2, y + (k // cols) * cell + cell // 2
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
     y += (-(-n // cols)) * cell + 34 * S
-    fk = _sans(34, "semi")
-    x = M
-    for i, p in enumerate(parts):
-        col = t["accent"] if i == len(parts) - 1 else t["bar"]
-        d.ellipse([x, y + 8 * S, x + 26 * S, y + 34 * S], fill=col)
-        lab = f"{p['n']} {p['label'].lower()}"
-        d.text((x + 40 * S, y), lab, font=fk, fill=t["ink"])
-        x += 40 * S + int(d.textlength(lab, font=fk)) + 60 * S
+    L.dot_key(d, parts, shades, fk, y, t["ink"])
     _foot(d, t, num, total, s.get("source", ""))
     return img
 
@@ -431,12 +435,10 @@ def _ledger(s, t, num, total, exhibit=1, **kw):
     y = _headline(d, t, s["title"], y, (76, 70, 64))
     rows = s["rows"][:5]
     room = BOTTOM - 40 * S - y
-    rh = min(170 * S, room // max(1, len(rows)))
-    fv = _serif(min(96, int(rh / S * 0.62)))
-    fl = _sans(34, "semi")
-    for row in rows:
+    rh = min(240 * S, room // max(1, len(rows)))
+    fl, fv, labels = L.fit_ledger(d, rows, lambda p: _sans(p, "semi"), range(min(128, int(rh / S * 0.62)), 40, -6), _serif, _mwidth, rh)
+    for row, lb in zip(rows, labels):
         d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
-        lb = C._wrap(d, row["label"], fl, CW // 2 - 20 * S)[:2]
         L._draw_lines(d, lb, fl, M, y + (rh - len(lb) * int(L._lh(d, fl) * 1.2)) // 2, t["body"], 1.2)
         vb = d.textbbox((0, 0), row["value"].replace("★", ""), font=fv)
         _mtext(d, (W - M - _mwidth(d, row["value"], fv) - vb[0], y + (rh - (vb[3] - vb[1])) // 2 - vb[1]), row["value"], fv, t["accent_text"])
@@ -494,7 +496,7 @@ def _figure(s, t, num, total, fig=1, **kw):
     pics = [p for p in pics if p]
     if not pics:
         return _line({"text": s.get("text") or s.get("caption", ""), "sub": ""}, t, num, total, **kw)
-    fc = _sans(30)
+    fc, cl, _h = L._fit(d, f"Fig. {fig}. {s.get('caption', '')}".strip(), (30, 28), lambda p: _sans(p), CW, 120 * S, 2, 1.25)
     cap_h = L._lh(d, fc) * 2 + 40 * S
     bottom = BOTTOM - 30 * S - cap_h
     if len(pics) == 2:
@@ -504,14 +506,14 @@ def _figure(s, t, num, total, fig=1, **kw):
             _photo_box(img, d, t, p, (M + i * (w + g), y, M + i * (w + g) + w, bottom))
     else:
         _photo_box(img, d, t, pics[0], (M, y, W - M, bottom))
-    cap = f"Fig. {fig}. {s.get('caption', '')}".strip()
-    cl = C._wrap(d, cap, fc, CW)[:2]
     L._draw_lines(d, cl, fc, M, bottom + 22 * S, t["muted"], 1.25)
     _foot(d, t, num, total, s.get("source", ""))
     return img
 
 
 def _framework(s, t, num, total, **kw):
+    if not L.acronym(s["items"], s["title"]):
+        return _chips(s, t, num, total, **kw)
     img, d = _page(t)
     _masthead(d, t, kw.get("name", ""))
     y = _headline(d, t, s["title"], 210 * S, (76, 70, 64)) + 6 * S

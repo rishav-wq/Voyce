@@ -16,7 +16,8 @@ def subject(heading, items, symbols):
         if (2 <= len(items) <= 4 and len(set(symbols)) == len(items)
                 and set(symbols) <= {"calendar", "people", "doc", "chat", "target", "money", "clock"}):
             return "handoff"
-    if (re.search(r"\bcosts? of\b", heading, re.I)
+    amounts = sum(bool(re.search(r"[₹$€£]\s?\d|\b(?:Rs\.?|INR)\s?\d|\b\d[\d,.]*\s?(?:lakhs?|crores?|k|cr)\b", s, re.I)) for s in items)
+    if (words & {"cost", "costs", "price", "bill", "fee", "fees", "paid", "spent"} and amounts == len(items)
             and 2 <= len(items) <= 5 and not words & {"reduce", "avoid", "prevent", "cut", "lower", "reducing", "cutting", "avoiding"}):
         return "receipt"
     return business_scenes.match(heading, items) or industry_scenes.match(heading, items)

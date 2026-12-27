@@ -8,6 +8,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 import carousel as C
 
+# hook_highlight (a word under marker pen) was withdrawn on 27 Dec 2026: Rishav's rule is no highlighter boxes. A profile
+# or an open page that still asks for it gets hook_native.
 STYLES = ("hook", "hook_smart", "hook_modern", "hook_native", "hook_highlight", "hook_rotate")
 
 
@@ -72,12 +74,6 @@ def _focus(words, phrase, style):
         for i in range(len(tokens) - len(target) + 1):
             if tokens[i:i+len(target)] == target:
                 return i, i + len(target)
-    if style == "hook_highlight":
-        # A single substantial word near the payoff, never a row of fluorescent text.
-        candidates = [i for i, word in enumerate(tokens) if len(word) >= 4 and word.isalnum()]
-        if candidates:
-            i = max(candidates, key=lambda n: (len(tokens[n]), n))
-            return i, i+1
     if len(words) < 4 or style == "hook_modern":
         return 0, 0
     start = len(words) - min(3, len(words)//2)
@@ -105,7 +101,7 @@ def _layout(words, focus, style, width, height):
     native = style == "hook_native"
     editorial = style in ("hook", "hook_smart", "hook_rotate")
     base = "Newsreader-DisplaySemiBold" if editorial else "Inter-Regular" if native else "Inter-SemiBold"
-    cap, leading = (138, 1.07) if editorial else (102, 1.25) if native else (108, 1.22)
+    cap, leading = (156, 1.07) if editorial else (126, 1.22) if native else (132, 1.18)   # filled, not floating
     start, end = focus
     best_layout = None
     best_cost = float("inf")
@@ -185,8 +181,6 @@ def draw(text, name, avatar, palette, style, phrase=""):
     rows, step, space = layout
     bg, ink, accent = (tuple(palette[k]) for k in ("bg", "ink", "accent"))
     ink = _readable(bg, ink)
-    marker = next((c for c in (C._mix(bg, accent, mix) for mix in (.54, .40, .30, .20, .10))
-                   if _contrast(c, ink) >= 4.5), bg)
     accent = _readable(bg, accent)
     image = Image.new("RGB", (w, h), bg)
     d = ImageDraw.Draw(image)
@@ -232,9 +226,6 @@ def draw(text, name, avatar, palette, style, phrase=""):
         for word, face, marked, advance, extra, top, bottom in row:
             left = min(0, face.getbbox(word, anchor="ls")[0])
             colour = accent if marked else ink
-            if marked and style == "hook_highlight":
-                d.rectangle((x, baseline-face.size*.34, x+advance, baseline+face.size*.16), fill=marker)
-                colour = ink
             if extra:
                 # Shear only the glyph mask, so accents and descenders stay inside the measured box.
                 tile = Image.new("L", (advance+extra, bottom-top+2))
@@ -294,6 +285,8 @@ def default_theme(company):
 
 def make(text, company, author, theme="", style="", selection=None):
     style = style or company.get("card_prefer") or "hook"
+    if style == "hook_highlight":
+        style = "hook_native"
     hook, phrase = selection if selection is not None else select_copy(text, style)
     if not hook:
         return None
@@ -315,8 +308,6 @@ def make(text, company, author, theme="", style="", selection=None):
             palette.update(bg=(255, 247, 232), ink=(24, 44, 72), accent=(162, 57, 29))
         elif style == "hook_native":
             palette.update(bg=(255, 255, 255), ink=(18, 28, 42), accent=(21, 60, 117))
-        elif style == "hook_highlight":
-            palette.update(bg=(252, 252, 248), ink=(24, 36, 31), accent=(185, 224, 28))
     if theme in C.BRAND_LOOKS and style in ("hook", "hook_smart", "hook_rotate"):
         palette["accent"] = _brand_text(palette["bg"], palette["accent"])
     image = draw(hook, name, avatar, palette, style, phrase)

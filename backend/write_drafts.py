@@ -113,7 +113,7 @@ def save(user_id: str, cid: int, body: dict) -> dict:
     kind = "carousel" if body.get("kind") == "carousel" else "post"
     now_ms = int(_now().timestamp() * 1000)
     fields = {"user_id": user_id, "cid": int(cid), "kind": kind, "updated_at": _now()}
-    for k, cap in (("text", TEXT_MAX), ("name", 120), ("hook", 300)):
+    for k, cap in (("text", TEXT_MAX), ("name", 120), ("hook", 300), ("alt", 600)):
         if body.get(k) is not None:
             fields[k] = str(body[k])[:cap]
     if "profile_id" in body:

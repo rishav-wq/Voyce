@@ -1,3 +1,4 @@
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch
 from format_results import summarize

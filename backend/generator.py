@@ -109,7 +109,8 @@ def voice_guidance(company: dict | None) -> str:
         if not learned and recurring(lambda p: p[-1].endswith("?")):
             cues.append("A concrete question addressed to the reader is a natural ending when relevant.")
         if recurring(lambda p: sum(len(s.split()) for s in p) <= 9 * len(p)):
-            cues.append("Keep the author's short, conversational lines. Avoid forced transitions.")
+            cues.append("Keep the author's short, conversational sentences, grouped into short paragraphs. "
+                        "Avoid forced transitions.")
     if not cues:
         return ""
     return ("VOICE CUES (explicit writing instructions take priority, never add facts to match a style):\n"
@@ -370,6 +371,20 @@ def clean_generated_tags(post: str, company: dict | None, source: str = "", inst
     return "\n".join(lines) if lines else post
 
 
+def author_facts(company: dict | None) -> str:
+    """The author's real background for the final editor (27 Dec 2026 audit: told to delete whatever the source doesn't
+    say, it had never been shown their career, so true lines about them were cut). Shorter than the writer's copy."""
+    company = company or {}
+    analysis = company.get("analysis") if isinstance(company.get("analysis"), dict) else {}
+    parts = [f"{company.get('name', '')}, {company['designation']}" if company.get("designation") else "",
+             str(analysis.get("description") or "")[:600],
+             "Career: " + str(company["profile_facts"]).strip()[:4000] if str(company.get("profile_facts") or "").strip() else "",
+             "Facts they gave: " + str(company["knowledge"]).strip()[:4000] if str(company.get("knowledge") or "").strip() else "",
+             "Their site: " + str(company["website_content"])[:1500]
+             if company.get("website_content") and company.get("website_type") != "external" else ""]
+    return "\n".join(p for p in parts if p.strip())
+
+
 def editor_brief(company: dict | None, source: str = "", instruction: str = "",
                  *, focus: str | None = None) -> str:
     """What the final editor needs to know. It used to see the draft alone, so its checklist beat the
@@ -405,7 +420,8 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
         out.append("BEGIN ORIGINAL MATERIAL\n" + source.strip()[:8000] + "\nEND ORIGINAL MATERIAL" +
                    "\n\nCut external figures, studies and dates absent from the supplied material and facts. "
                    "An attribution in the draft alone is not evidence. Preserve documented first-party details. "
-                   "Before editing, silently map each factual clause of the draft to words in the original. "
+                   "Before editing, silently map each factual clause of the draft to words in the original or in "
+                   "what is known about the author. "
                    "Delete unmatched details even if normal for the industry. A missing field tells you nothing "
                    "about the other fields. Check both the hook and the final sentence against the body. "
                    "If the source establishes a comparison on one dimension, never imply in the advice "
@@ -413,6 +429,10 @@ def editor_brief(company: dict | None, source: str = "", instruction: str = "",
                    "does not establish a difference in the underlying values. "
                    "Remove invented "
                    "memories, policies, dates and outcomes, including any introduced by the opening line.")
+        known = author_facts(company)
+        if known:
+            out.append("KNOWN ABOUT THE AUTHOR (true, from their own profile, site and posts. Keep what the draft uses "
+                       "from here. Never add more of it, and never call it the original material):\n" + known)
     if use_defaults and ending_guidance(company):
         out.append("Final check, subject to the explicit author brief. " + ending_guidance(company))
     return ("\n\n".join(out) + "\n\n") if out else ""
@@ -496,7 +516,7 @@ def fit_length(post: str, company: dict | None) -> str:
         out = generate(f"Limit: {cap} words. The post has {n}.\n\nPost:\n\n{post}", system=_TRIM_PROMPT,
                        max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
         out = (out or "").strip()
-        if out and not _claims_preserved(post, out):
+        if out and not _trim_safe(post, out):
             out = ""
         if out and cap * 0.6 <= post_words(out) <= cap * 1.04:
             return out
@@ -507,7 +527,7 @@ def fit_length(post: str, company: dict | None) -> str:
         out2 = generate(f"Limit: {cap} words. The post has {m}: cut at least {m - cap} words." + chr(10) * 2 + "Post:" + chr(10) * 2 + base,
                         system=_TRIM_PROMPT, max_tokens=1024, temperature=0.3, model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
         out2 = (out2 or "").strip()
-        if out2 and cap * 0.6 <= post_words(out2) < m and _claims_preserved(base, out2):
+        if out2 and cap * 0.6 <= post_words(out2) < m and _trim_safe(base, out2):
             return out2
         return base
     except Exception:
@@ -567,7 +587,17 @@ _UNIT = re.compile(
 )
 
 
+def _expand(text: str) -> str:
+    """"won't" and "will not" are the same claim."""
+    text = str(text or "").replace("\u2019", "'")
+    text = re.sub(r"(?i)\bwon't\b", "will not", text)
+    text = re.sub(r"(?i)\bcan't\b|\bcan not\b", "cannot", text)
+    text = re.sub(r"(?i)n't\b", " not", text)
+    return re.sub(r"(?i)'ll\b", " will", text)
+
+
 def _claim_signature(text: str) -> tuple:
+    text = _expand(text)
     figures = []
     for match in _HOOK_FIGURE.finditer(text):
         bound = _BOUND.search(text, max(0, match.start() - 24), match.start())
@@ -580,6 +610,41 @@ def _claim_signature(text: str) -> tuple:
 
 def _claims_preserved(original: str, edited: str) -> bool:
     return _claim_signature(original) == _claim_signature(edited)
+
+
+def _claim_flipped(original: str, edited: str, reach: int) -> bool:
+    """A small word change that turns a claim round: a "not", "may" or "plan" taken out of a sentence that stays, or
+    one put in. A sentence that left whole is no flip. reach: the longest change, in words, that counts as small."""
+    from difflib import SequenceMatcher
+    def cut(text):
+        return re.findall(r"[^\W_]+(?:[.,'][^\W_]+)*|[.!?\n]+", _expand(text).casefold())
+    def markers(tokens):
+        return [len(m.findall(" ".join(tokens))) for m in _CLAIM_MARKERS]
+    a, b = cut(original), cut(edited)
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        gone, new = markers(a[i1:i2]), markers(b[j1:j2])
+        if any(n > g for g, n in zip(gone, new)):
+            return True
+        if gone != new and i2 - i1 <= reach and not any(t[0] in ".!?\n" for t in a[i1:i2]):
+            return True
+    return False
+
+
+def _trim_safe(original: str, trimmed: str) -> bool:
+    """A trim may leave facts out. What it keeps must stand as it was: every figure (with its bound and unit) and
+    every day or month comes from the original, and no claim is turned round."""
+    old, new = _claim_signature(original), _claim_signature(trimmed)
+    return (set(new[0]) <= set(old[0]) and set(new[1]) <= set(old[1])
+            and not _claim_flipped(original, trimmed, 5))
+
+
+def _reword_safe(original: str, reworded: str) -> bool:
+    """Fresh words for the same facts: the figures, dates, plans and forecasts match, and no "not" was dropped."""
+    old, new = _claim_signature(original), _claim_signature(reworded)
+    return (old[0] == new[0] and old[1] == new[1] and old[2][1] == new[2][1] and old[2][3] == new[2][3]
+            and not _claim_flipped(original, reworded, 2))
 
 
 def _opening_only(original: str, edited: str) -> bool:
@@ -620,7 +685,7 @@ def uncopy(post: str, company: dict | None) -> str:
         fixed = generate("Copied phrases:\n" + "\n".join(f"- {s}" for s in spans) + f"\n\nPost:\n\n{post}",
                          system=_UNCOPY_PROMPT, max_tokens=1024, temperature=0.5,
                          model=CLAUDE_EDIT_MODEL, effort=CLAUDE_EDIT_EFFORT)
-        if fixed and len(fixed.strip()) > len(post) * 0.6 and _claims_preserved(post, fixed):
+        if fixed and len(fixed.strip()) > len(post) * 0.6 and _reword_safe(post, fixed):
             return fixed.strip()
         return post
     except Exception:
@@ -731,11 +796,14 @@ def opening_guidance(allowed_hooks=None):
         return ("Preferred opening styles, subject to the supplied evidence: " + " or ".join(choices)
                 + ". If none fits, lead with a supported decision or consequence. Never invent a scene, "
                   "result, time period or belief to fit a style.")
-    return ("Try a documented moment against a direct statement of the reader's decision. When the event "
-            "reveals the problem, open on the action that exposed it. Skip setup and invented dialogue. "
-            "When there is no event, lead with a specific claim, constraint or tradeoff. Use a number only "
-            "when the source establishes what it measures. Keep its scope and attribution. A real question "
-            "is useful when its answer is the subject of the post or the author requested it.")
+    # Ranked by the 23 Nov 2026 hook research (134,522 posts scored against the same author's other posts).
+    return ("Pick the first of these the material really supports. 1. A documented moment the author lived, opened on "
+            "the action that exposed the problem. 2. A result with its number and time, the author's own or a "
+            "client's. 3. A plain claim a reader could check or disagree with. 4. A belief the author changed. "
+            "5. A contrarian line the next lines prove. Skip setup and invented dialogue. Keep a number's scope and "
+            "attribution, and never lead with someone else's statistic: say what it means first. "
+            "Do not open on a question (openings that ask do worst) or on \"How to\", unless the author asked for one "
+            "or it is a question a customer really asked.")
 
 
 def ending_guidance(company=None, post_type=""):
@@ -849,9 +917,11 @@ WRITING CRAFT:
       loses all its power.
   Multiple parallel items = LIST. One thing happening over time = STORY. VARY the shape across
   posts, never make every post the same numbered-list template (LinkedIn demotes templated formats).
-- LENGTH: respect the author's requested length and format. A detailed story or process can
-  take 200-350 words. For a short source, there is no minimum. Stop when the reader has the
-  evidence and one useful implication. Cut repeated explanations and extra examples.
+- LENGTH: the author's requested length and format come first. Otherwise aim for 200-350 words and
+  let the material set it: posts of 200-400 words do best and posts under 100 do worst (702k posts,
+  Nov 2026). Reach the length with the material's own detail and the reader's situation, never with
+  an invented scene, quote, number or outcome. A note of a sentence or two has no minimum: stop when
+  the reader has the evidence and one useful implication. Cut repeated explanations and extra examples.
 - SAVE-WORTHY: build the post so a reader thinks "I need this later" — a usable framework, a
   concrete example, a clear before→after, or a checklist when the content really is one.
   That reader keeps reading (dwell) and comes back.

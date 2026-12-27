@@ -398,9 +398,14 @@ DAILY_LIMITS = {
     "profile_ai": (5,   20, 40),       # reading pasted posts, a new website, a LinkedIn PDF or post screenshots
     "topics":    (15,   40, 80),       # topic suggestions for a job title
     "profiles":  (5,    10, 20),       # new profiles a day: each one reads a website and starts an ideas run
+    # 27 Dec 2026 audit: one AI call a click, with only a per-minute limit; a cover is a paid drawing even when it is
+    # turned down, so the tries are counted, not the successes
+    "visuals":   (15,   40, 80),
+    "covers":    (3,    10, 20),
 }
 _DAILY_LABELS = {"drafts": "previews and idea lists", "rewrites": "rewrites", "hashtags": "hashtag suggestions",
-                 "profile_ai": "profile analyses", "topics": "topic suggestions", "profiles": "new profiles"}
+                 "profile_ai": "profile analyses", "topics": "topic suggestions", "profiles": "new profiles",
+                 "visuals": "visual suggestions", "covers": "cover illustrations"}
 
 
 def _plan_tier(user: dict) -> str:
@@ -566,6 +571,8 @@ def _resolve_profile(user_id: str, profile_id: str = ""):
     for profile in profiles:
         if profile.get("id") == profile_id:
             return profile
+    if not profiles:   # their only profile was deleted while the browser still named it: write without one
+        return None
     raise HTTPException(status_code=404, detail="Select an available profile and try again.")
 
 
@@ -2187,6 +2194,7 @@ def redraw_carousel(request: CarouselRedrawRequest, x_token: str = Header(None))
                 if info["ai_limit"] != -1 and info["ai_used"] >= info["ai_limit"]:
                     raise HTTPException(status_code=402,detail=_ai_pictures_used_message(info))
                 _rate_limit(f"cover-art:{user['id']}", 5)
+                _daily_cap(user, "covers")
                 kit = carousel._brand_kit_theme(profile,request.theme or (profile or {}).get("carousel_theme",""))
                 if kit:
                     palette = [kit[k] for k in ("bg","ink","accent")]
@@ -2433,6 +2441,7 @@ def suggest_visual(request: VisualSuggestion, x_token: str = Header(None)):
     profile = _resolve_profile(user["id"], request.profile_id) or {}
     if not request.post_text.strip():
         raise HTTPException(status_code=400, detail="Write your post first.")
+    _daily_cap(user, "visuals")
     return visual_advisor.suggest(request.post_text, profile,
                                   author_photos.count(profile.get("id", "")) > 0, llm.quick_json)
 
@@ -2763,8 +2772,8 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 if gen_info["ai_limit"] != -1:
                     ai_after = max(0, gen_info["ai_limit"] - gen_info["ai_used"] - 1)
                     notice = f"{ai_after} AI picture{'' if ai_after == 1 else 's'} left in your plan."
-            elif content["format"] in _AI_PICTURE_FORMATS:
-                # It used to fall back without a word, even when the picture was asked for by name
+            elif content["format"] in _AI_PICTURE_FORMATS and request.style != "illustration":
+                # Only for a picture asked for by name: Auto may have chosen the card without trying to draw. It used to fall back without a word, even when the picture was asked for by name
                 notice = ("The picture didn't pass Voyce's check, so this one is a card. Try again for a new "
                           "picture: this one isn't counted.")
         content["post_text"] = _caption(caption, content)
@@ -3645,6 +3654,7 @@ class WriteDraftBody(BaseModel):
     content: dict | list | None = None
     img: str | None = None        # "" = the picture was removed; left out = unchanged
     mime: str | None = None
+    alt: str | None = None        # the picture's description, read out by screen readers on LinkedIn
     pdf: str | None = None
     updated_ms: int | None = None
     media_ms: int | None = None

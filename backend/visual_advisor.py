@@ -12,7 +12,7 @@ CHOICES = {
     "photo": ("your_photo", "", "Your photo", "Check your library for a real photo of this moment. Keep the post as text if none fits."),
     "hook": ("hook", "hook", "Author card", "Give the opening claim room to stand alone. Use the caption to explain what led you there."),
     "myth": ("myth", "myth", "Myth vs Truth", "Put the assumption beside the correction so readers can see exactly what changes."),
-    "compare": ("pair", "pair_editorial", "Two perspectives", "Show both approaches side by side and keep the deciding detail visible."),
+    "compare": ("pair", "pair_editorial", "Two views", "Show both approaches side by side and keep the deciding detail visible."),
     "revision": ("pair", "pair_edit", "Draft and revision", "Show the original wording and its replacement together so readers can reuse the edit."),
     "checks": ("sheet", "sheet_check", "Checklist", "Turn the four checks into a reference readers can use while doing the task."),
     "roadmap": ("sheet", "sheet_roadmap", "Roadmap", "Keep the four stages in order so readers can find their next step."),
@@ -86,6 +86,8 @@ def suggest(text, profile, has_photos, judge):
     if not lines:
         raise ValueError("Write your post first.")
     prefer = profile.get("card_prefer")
+    if prefer == "hook_highlight":   # withdrawn 27 Dec 2026 (hook_card.py)
+        prefer = "hook_native"
     # A fully labelled story can be illustrated locally, without asking a model
     # to infer an outcome or a relationship. Preserve explicit author card choices.
     scene = narrative_scenes.from_post(text)

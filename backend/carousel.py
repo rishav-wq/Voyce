@@ -3818,15 +3818,15 @@ def render_source_card_png(meta: dict, company: dict = None) -> bytes:
 
     # Headline: the biggest size that fits in ≤6 lines
     f_head, head_lines = None, []
-    for s in (66, 60, 54, 48, 44):
+    for s in (66, 60, 54, 48, 44, 40, 36, 32):
         f_try = _font(s * _SCALE, bold=True)
         lines = _wrap(scratch, headline, f_try, inner)
         if len(lines) <= 6:
             f_head, head_lines = f_try, lines
             break
     if f_head is None:
-        f_head = _font(44 * _SCALE, bold=True)
-        head_lines = _wrap(scratch, headline, f_head, inner)[:6]
+        f_head = _font(32 * _SCALE, bold=True)
+        head_lines = _wrap(scratch, headline, f_head, inner)
     head_gap = int(14 * _SCALE)
     h_head = _wrap_height(scratch, head_lines, f_head, head_gap)
 

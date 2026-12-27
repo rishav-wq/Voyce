@@ -1,4 +1,5 @@
 """Offline checks for the layout used on screen and the one remembered by Auto."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch, MagicMock
 
@@ -47,9 +48,10 @@ class Rotation(unittest.TestCase):
             self.assertIn(". ".join(items),img.info["guide_alt"])
 
     def test_myth_protections(self):
-        company = {"_recent_visuals":["myth:conversation"]}
+        company = {"_recent_visuals":["myth:news"]}
         post = dict(mr_myth="Every team needs meetings", mr_reality="Some teams need focus",mr_design="conversation")
         self.assertEqual(myth_cards.choose(post,company),"markup")
+        self.assertEqual(myth_cards.choose(post,{"_recent_visuals":["myth:markup"]}),"news")
         self.assertEqual(myth_cards.choose(dict(post,_manual_design=True),company),"conversation")
         self.assertEqual(myth_cards.choose(dict(post,mr_source="Evidence"),company),"news")
 

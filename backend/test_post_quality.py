@@ -1,4 +1,5 @@
 """Offline regressions for the shared Write / Daily final edits."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import unittest
 from unittest.mock import patch
 
@@ -73,6 +74,31 @@ class FinalEditTests(unittest.TestCase):
         bad = "We have results. " + "context " * 40
         with patch.object(generator, "generate", side_effect=[first, bad]):
             self.assertEqual(generator.fit_length(source, {"knowledge": "never over 50 words"}), first.strip())
+
+    def test_a_trim_may_drop_facts_but_not_turn_one_round(self):
+        """27 Dec 2026 audit: 86% of honest trims were refused, so posts ran past the author's own limit."""
+        full = ("We opened in Pune, and we will not go to Delhi before March. It cost \u20b912 lakh. "
+                "I didn't call the old clients. That was the mistake.")
+        for kept in ("We opened in Pune. It cost \u20b912 lakh. That was the mistake.",
+                     "We opened in Pune, and we won't go to Delhi before March.",
+                     "It cost \u20b912 lakh. I did not call the old clients."):
+            with self.subTest(kept=kept):
+                self.assertTrue(generator._trim_safe(full, kept))
+        for bad in (full.replace("will not", "will"), full.replace("12 lakh", "21 lakh"),
+                    full.replace("March", "May"), full.replace("didn't call", "called")):
+            with self.subTest(bad=bad):
+                self.assertFalse(generator._trim_safe(full, bad))
+
+    def test_copied_lines_can_be_said_in_fresh_words(self):
+        self.assertTrue(generator._reword_safe("We didn't win the bid.", "We lost the bid."))
+        self.assertFalse(generator._reword_safe("We did not win the bid.", "We did win the bid."))
+        self.assertFalse(generator._reword_safe("We plan to hire 2 people.", "We hired 2 people."))
+
+    def test_editor_is_told_what_is_true_about_the_author(self):
+        brief = generator.editor_brief({"name": "Asha", "profile_facts": "Ran the Pune plant for nine years."},
+                                       "We received one quote.")
+        self.assertIn("Ran the Pune plant", brief)
+        self.assertIn("what is known about the author", brief)
 
     def test_uncopy_cannot_change_units(self):
         source = "It took 3 weeks to get through the queue."

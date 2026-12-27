@@ -170,8 +170,9 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
     weaker one 6): the first at REL_GOOD or better is used; otherwise the best that reached REL_FLOOR; otherwise None.
     Craft only has to reach CRAFT_FLOOR, because the judge marks his chosen soft-sketch style 5-6 even on his own.
     keep_best: the author asked for their design by name (5 Dec 2026: Sam picked "Your design" on Write and got a
-    different design when both tries missed the floors). Preserve this preference for drawings
-    that passed the blocker and visual checks, even if craft or relevance is below the usual floor."""
+    different design when both tries missed the floors), so the best drawing that passed the blocker check is kept
+    whatever its scores, and also when the judge can't answer. A drawing the judge says contradicts the post or
+    belongs to another subject is still refused."""
     words, best, tried = None, None, []
     any_best = None   # (relevance, craft, picture, words) of every drawing that passed the blocker check
     for attempt in range(max(1, tries)):
@@ -184,14 +185,16 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
             logger.info(f"[Banner] try {attempt + 1}: the drawing failed the check ({words['object'][:80]!r})")
             continue
         craft, rel, why = _scores(im, post_text, company)
-        if rel is None or craft is None:
+        if rel is None or craft is None:      # the judge couldn't answer: their design stands, anyone else's waits
+            if keep_best and any_best is None:
+                any_best = (0, 0, im, words)
             break
         logger.info(f"[Banner] try {attempt + 1}: relevance {rel}, craft {craft} ({why[:140]})")
         if craft == 0:  # A visual veto cannot become the best manual option.
             continue
         if any_best is None or (rel, craft) > (any_best[0], any_best[1]):
             any_best = (rel, craft, im, words)
-        if craft < CRAFT_FLOOR:
+        if craft < CRAFT_FLOOR or why.startswith(_BELOW):
             continue
         if best is None or rel > best[0]:
             best = (rel, im, words)
@@ -212,9 +215,12 @@ def make(post_text: str, company: dict | None, tries: int = 3, keep_best: bool =
             "headline": f"{words['line1']} {words['line2']}", "words": words}
 
 
+_BELOW = "Below the visual floors"
+
+
 def _scores(im: Image.Image, post_text: str, company=None) -> tuple:
     """(craft, relevance, why) from the app's picture judge (carousel._CRAFT_SYSTEM), read separately; Nones when it
-    can't answer."""
+    can't answer, craft 0 when the drawing contradicts the post, why starting with _BELOW when it misses a floor."""
     import carousel as C
     from llm import look_json
     try:
@@ -226,11 +232,16 @@ def _scores(im: Image.Image, post_text: str, company=None) -> tuple:
         values = visual_quality.scores(r, branded=bool(brand), extra=("score", "relevance"))
         if not values:
             return None, None, ""
-        if not visual_quality.passes(values) or values["relevance"] < C.IMAGE_RELEVANCE_MIN:
-            return 0, 0, "Below visual quality thresholds"
+        if values["meaning"] in ("conflict", "unrelated"):
+            return 0, 0, "The drawing says something else than the post"
     except Exception:
         return None, None, ""
-    return values["score"], values["relevance"], str(r.get("why") or "")
+    why = str(r.get("why") or "")
+    # Worth another try only when it can't be read at a glance. The judge marks this chosen style low on originality
+    # every time, and relevance has its own floors in make().
+    if min(values["clarity"], values["readability"]) < visual_quality.MINIMUM["clarity"]:
+        why = f"{_BELOW}: {why}"
+    return values["score"], values["relevance"], why
 
 
 def _draw(post_text: str, company: dict | None, words: dict, judge_min: int = TEMPLATE_JUDGE_MIN):

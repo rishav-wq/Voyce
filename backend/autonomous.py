@@ -381,9 +381,11 @@ QUALITY RULES (non-negotiable):
   mimics, "information density", furthermore, "Ultimately,", "it is worth noting".
 - Prefer plain words. Preserve the author's cadence and the terms their audience uses.
   If a sentence needs a second read, rewrite it.
-- LENGTH: respect the author's requested length and format. A detailed story or process can
-  take 200-350 words. For a short source, there is no minimum. Stop when the reader has the
-  evidence and one useful implication. Cut repeated explanations and extra examples.
+- LENGTH: the author's requested length and format come first. Otherwise aim for 200-350 words and
+  let the material set it: posts of 200-400 words do best and posts under 100 do worst (702k posts,
+  Nov 2026). Reach the length with the material's own detail and the reader's situation, never with
+  an invented scene, quote, number or outcome. A note of a sentence or two has no minimum: stop when
+  the reader has the evidence and one useful implication. Cut repeated explanations and extra examples.
 - Give readers a concrete example or an action they can apply. Use a list only for parallel items.
 - NEVER invent how a platform or algorithm works: no made-up thresholds, mechanisms, or
   rules. If a mechanism isn't in the provided context, state the idea generally or drop it.
@@ -1876,14 +1878,6 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                         "alt": cap[:200], "extra": [_photo_jpeg(p) for p in album[1:]] if MULTI_IMAGE else []}
         except Exception as e:
             logger.warning(f"[Autonomous] album skipped: {e}")
-        # Explicit profile preference, after real proof and before generated imagery.
-        if company.get("card_prefer") in hook_card.STYLES:
-            try:
-                pic = hook_card.make(post_text, company, li.author_for_profile(company, company.get("user_id", "")))
-                if pic:
-                    return pic
-            except Exception:
-                logger.exception("[Autonomous] hook card unavailable")
         # The author's own picture template (sketch_banner.py, 2 Dec 2026: MB Sam's standard image), after their real
         # photos and before anything generic; when it can't be made, the usual picture below
         try:
@@ -1898,6 +1892,16 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
         except Exception as e:
             logger.warning(f"[Autonomous] own template skipped: {e}")
         has_photos = author_photos.count(company.get("id", "")) > 0
+        # Their choice in Settings: a card of the opening line on days with no matching photo or proof. A lived story
+        # still gets their photo (below), and a question is no line for a card.
+        if (company.get("card_prefer") in hook_card.STYLES and not (post_type in _STORY_TYPES and has_photos)
+                and not hook_card.opening(post_text).endswith("?")):
+            try:
+                pic = hook_card.make(post_text, company, li.author_for_profile(company, company.get("user_id", "")))
+                if pic:
+                    return pic
+            except Exception:
+                logger.exception("[Autonomous] hook card unavailable")
         last_fmt, last_kind = _last_daily_picture(company.get("id", ""))
         subject = {**company, "last_picture_format": last_fmt or company.get("last_picture_format", ""),
                    "last_picture_kind": last_kind if last_fmt else company.get("last_picture_kind", ""),
@@ -2118,7 +2122,7 @@ def recent_shape(texts: list[str]) -> dict:
     }
 
 
-def _variety_block(company: dict, n: int = 4) -> str:
+def _variety_block(company: dict, n: int = 4, post_type: str = "") -> str:
     """Tell the writer how this author's last few drafts were built, and what to do differently today."""
     try:
         texts = [e.get("post_text", "") for e in db.post_log.find(
@@ -2139,7 +2143,8 @@ def _variety_block(company: dict, n: int = 4) -> str:
     if s["this_week"] >= 2:
         todo.append('Don\'t write "this week" or "your move". If a practical step is needed, say what to do and when '
                     'it naturally happens.')
-    if s["questions"] >= 2:
+    # not for a post whose job is the question (ending_guidance asks those to end on one)
+    if s["questions"] >= 2 and company.get("goal") != "network" and post_type != "open_question":
         todo.append("End on a statement, not a question (unless the author's own rules require a closing question).")
     if s["mirrored"]:
         todo.append("Don't end on a two-sentence contrast: end on one plain sentence, a concrete detail or a decision.")
@@ -2231,7 +2236,7 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     prompt += _hook_guidance(company.get("allowed_hooks"))
     openings = _openings_to_avoid(company)
     prompt += _avoid_block(openings)
-    variety = _variety_block(company)
+    variety = _variety_block(company, post_type=post_type)
     prompt += variety
     prompt += _recent_ideas_block(company)
     # The author's own note only: focus built from news pushed every news post to the same "verify the comparison"
@@ -2508,9 +2513,11 @@ Judge on {"FOUR" if story_rule else ("THREE" if history_rule else "TWO")} axes:
    supported by the relevant source above? If yes, that is an automatic FAIL — those are fabrications
    on the author's real profile. A fact from the news stated MORE strongly than the news
    states it (dropping "up to", "expected" or "will", turning a plan into a done deal) is a
-   fabrication too. A hook contradicted by the body or a personal thought, exchange or
-   observed change missing from the supplied evidence also fails this check. In these cases
-   set passes to false even if the post would otherwise score highly.{history_rule}{story_rule}
+   fabrication too. So is a hook the body contradicts, or an event, a conversation or an
+   observed change that the supplied evidence does not contain. In these cases set passes to
+   false even if the post would otherwise score highly. The author's own opinion, feeling or
+   reading of a supplied event ("what stays with me", "that was enough") is not a fact to
+   check and never fails here.{history_rule}{story_rule}
 
 Return ONLY JSON: {{"score": 1-10, "passes": true or false (passes = score >= 7 AND no
 unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no second story" if story_rule else ""}), "reason": "one line naming the biggest problem (quote the fabricated stat, memory or imported story if any)"}}"""

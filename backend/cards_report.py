@@ -63,32 +63,33 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
         f, ls, _h = R._fit_bal(d, title, tsizes, lambda p: R._serif(p), CW, 260 * S, 3, 1.06)
         y += len(ls) * int(L._lh(d, f) * 1.06) + 18 * S
         fd = R._sans(34)
-        dl = C._wrap(d, dek, fd, CW)[:2] if with_dek and dek else []
+        dl = L.rows(d, dek, fd, CW) if with_dek and dek else []
         y += len(dl) * int(L._lh(d, fd) * 1.25) + (26 * S if dl else 0) + 14 * S
         band_h = 118 * S if with_band and band else 0
         room = FOOT - 30 * S - y - (band_h + 30 * S if band_h else 0)
         fl, fdt = R._sans(lpx, "semi"), R._sans(dpx)
         rows = []
         for lab, det in points:
-            ll = C._wrap(d, lab, fl, CW - col)[:2]
-            dtl = C._wrap(d, det, fdt, CW - col)[:2] if det else []
+            ll = L.rows(d, lab, fl, CW - col)
+            dtl = L.rows(d, det, fdt, CW - col) if det else []
             rows.append((ll, dtl, 24 * S + len(ll) * int(L._lh(d, fl) * 1.14) + len(dtl) * int(L._lh(d, fdt) * 1.2) + 22 * S))
-        return sum(r[2] for r in rows) <= room, (f, ls, fd, dl, band_h, fl, fdt, rows)
+        ok = sum(r[2] for r in rows) <= room and all(len(r[0]) <= 2 and len(r[1]) <= 2 for r in rows)
+        return ok, (f, ls, fd, dl, band_h, fl, fdt, rows, room)
 
     img, d = R._page(t)
     # every point first: drop the band, then the dek, then step the type down to the 34/30 px floor; only past that
     # does the last point wait for the post (never fewer than three)
-    tries = [(ts, dk, bd, lp, dp) for lp, dp in ((42, 36), (40, 34), (38, 32), (36, 30), (34, 30))
+    tries = [(ts, dk, bd, lp, dp) for lp, dp in ((54, 42), (48, 39), (42, 36), (40, 34), (38, 32), (36, 30), (34, 30))
              for ts, dk, bd in (((80, 74, 68), True, True), ((72, 66, 60), True, True), ((72, 66, 60), True, False),
                                 ((66, 60, 56), False, False))]
     for ts, dk, bd, lp, dp in tries:
         ok, parts = plan(d, ts, dk, bd, lp, dp)
         if ok:
             break
-    f, ls, fd, dl, band_h, fl, fdt, rows = parts
-    while not ok and len(rows) > 3:
+    f, ls, fd, dl, band_h, fl, fdt, rows, room = parts
+    while len(rows) > 3 and sum(r[2] for r in rows) > room:
         rows.pop()
-        ok = True
+    more = L._spread(sum(r[2] for r in rows), room, len(rows), 90 * S)
     R._masthead(d, t, name)
     y = R._kicker(d, t, "Field guide", 172 * S)
     y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 18 * S
@@ -100,10 +101,10 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
         d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
         lab = f"{i + 1:02d}"
         nb = d.textbbox((0, 0), lab, font=fnum)
-        d.text((M - nb[0], y + 22 * S - nb[1] + 2 * S), lab, font=fnum, fill=t["accent_text"])
-        ty = L._draw_lines(d, ll, fl, M + col, y + 24 * S, t["ink"], 1.14)
+        d.text((M - nb[0], y + 22 * S - nb[1] + 2 * S + more // 2), lab, font=fnum, fill=t["accent_text"])
+        ty = L._draw_lines(d, ll, fl, M + col, y + 24 * S + more // 2, t["ink"], 1.14)
         L._draw_lines(d, dtl, fdt, M + col, ty + 2 * S, t["muted"], 1.2)
-        y += rh
+        y += rh + more
     d.rectangle([M, y, W - M, y + 2 * S], fill=t["rule"])
     if band_h:
         by = FOOT - 30 * S - band_h
@@ -141,7 +142,13 @@ def _pencil(d, box, seed: int = 0):
 
 def _caption_bit(note: str) -> str:
     bit = re.split(r"[.;,:(]", note or "", maxsplit=1)[0].strip()
-    return " ".join(bit.split()[:6])
+    words = bit.split()
+    if len(words) <= 7:
+        return bit
+    words = words[:7]   # a long note ends before its last "in the ...", never on it ("projected in the")
+    joints = {"in", "at", "on", "of", "for", "with", "from", "by", "during", "after", "before", "to", "and", "near", "outside"}
+    stop = max((i for i, w in enumerate(words) if w.lower() in joints and i >= 2), default=len(words))
+    return " ".join(words[:stop])
 
 
 def _captions(pics: list, post_text: str) -> list:
@@ -194,9 +201,8 @@ def collage(docs: list, company: dict | None, post_text: str = "") -> Image.Imag
         f, ls, _h = R._fit_bal(d, first, (64, 58, 54), lambda p: R._serif(p), CW, 150 * S, 2, 1.06)
         y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 10 * S
     y += 24 * S
-    fc = R._sans(30)
     caps = [f"{i + 1:02d} {c}." for i, c in enumerate(_captions(pics, post_text))]
-    cap_lines = C._wrap(d, " ".join(caps), fc, CW)[:3]
+    fc, cap_lines, _h = L._fit(d, " ".join(caps), (30, 28), lambda p: R._sans(p), CW, 200 * S, 3, 1.25)
     cap_h = len(cap_lines) * int(L._lh(d, fc) * 1.25)
     bottom = FOOT - 34 * S - cap_h - 30 * S
     g = 24 * S
@@ -241,16 +247,18 @@ def _mount(img, pic, box, t: dict):
     return (mx, my, mx + mw, my + mh)
 
 
-def _label(d, t: dict, x: int, y: int, w: int, title: str, lines: list, note: str = "", key: str = "") -> int:
+def _label(d, t: dict, x: int, y: int, w: int, title: str, lines: list, note: str = "", key: str = "", draw: bool = True) -> int:
     """The museum label: a white card, a bold title, the line that matters, credit lines, the permission note."""
     pad = 28 * S
-    ft, fk, fl, fn = R._sans(36, "bold"), R._serif(36, "medium"), R._sans(32), R._sans(28)
-    tl = C._wrap(d, title, ft, w - 2 * pad)[:3]
-    kl = C._wrap(d, f"\u201c{key}\u201d", fk, w - 2 * pad)[:4] if key else []
-    ll = [x for ln in lines if ln for x in C._wrap(d, ln, fl, w - 2 * pad)[:2]]
-    nl = C._wrap(d, note, fn, w - 2 * pad)[:2] if note else []
+    fl, fn = R._sans(32), R._sans(28)
+    ft, tl, _h = L._fit(d, title, (36, 34, 32), lambda p: R._sans(p, "bold"), w - 2 * pad, H, 3)
+    fk, kl, _h = L._fit(d, f"\u201c{key}\u201d" if key else "", (36, 34, 32), lambda p: R._serif(p, "medium"), w - 2 * pad, H, 4)
+    ll = [x for ln in lines if ln for x in C._wrap(d, ln, fl, w - 2 * pad)]
+    nl = C._wrap(d, note, fn, w - 2 * pad) if note else []
     h = (pad + len(tl) * int(L._lh(d, ft) * 1.2) + (14 * S + len(kl) * int(L._lh(d, fk) * 1.2) if kl else 0)
          + 12 * S + len(ll) * int(L._lh(d, fl) * 1.25) + (10 * S + len(nl) * int(L._lh(d, fn) * 1.25) if nl else 0) + pad)
+    if not draw:   # its height, so the picture can leave it room
+        return h
     d.rectangle([x, y, x + w, y + h], fill=(255, 255, 255), outline=t["rule"], width=2 * S)
     yy = L._draw_lines(d, tl, ft, x + pad, y + pad, t["ink"], 1.2)
     if kl:
@@ -286,8 +294,8 @@ def proof(doc: dict, company: dict | None, post_text: str = "") -> Image.Image |
     tall = pic.height / max(1, pic.width) >= 1.2
     y = R._kicker(d, t, "Exhibit", 172 * S)
 
-    def whole(lines) -> bool:   # the claim fits whole, or it isn't printed (it was cut mid-sentence: "...reply within")
-        return " ".join(lines).split() == claim.split()
+    def whole(lines) -> bool:   # the claim fits whole at a headline's size, or it isn't printed
+        return " ".join(lines).split() == claim.split() and f.size >= 40 * S
     if tall:
         lw = 424 * S
         if claim:
@@ -297,12 +305,13 @@ def proof(doc: dict, company: dict | None, post_text: str = "") -> Image.Image |
         _label(d, t, M, y, lw, title, credit, note, key)
         _mount(img, pic, (M + lw + 32 * S, 172 * S, W - M, FOOT - 30 * S), t)
     else:
+        lab_h = _label(d, t, M, 0, CW, title, credit, note, key, draw=False)   # a guess ran it through the footer
         if claim:
-            f, ls, _h = R._fit_bal(d, claim, (64, 58, 54, 50, 46), lambda p: R._serif(p), CW, 200 * S, 3, 1.06)
-            if whole(ls):
+            f, ls, h = R._fit_bal(d, claim, (64, 58, 54, 50, 46), lambda p: R._serif(p), CW, 200 * S, 3, 1.06)
+            # the screenshot is the point: the claim goes only where the picture keeps a good half of the card
+            if whole(ls) and FOOT - 70 * S - lab_h - (y + h + 30 * S) >= 480 * S:
                 y = L._draw_lines(d, ls, f, M, y, t["ink"], 1.06) + 30 * S
-        lab_h = 300 * S if key else 230 * S
-        mat = _mount(img, pic, (M, y, W - M, FOOT - 40 * S - lab_h), t)
+        mat = _mount(img, pic, (M, y, W - M, FOOT - 70 * S - lab_h), t)
         _label(d, t, M, mat[3] + 30 * S, CW, title, credit, note, key)
     d.rectangle([M, FOOT, W - M, FOOT + 2 * S], fill=t["rule"])
     fo = R._sans(30)

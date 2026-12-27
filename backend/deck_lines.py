@@ -294,14 +294,15 @@ def clean(raw: dict, source: str, photos: dict | None = None) -> dict | None:
     if not out:
         return None
     if out[0]["kind"] != "cover":
-        first = next((x for x in out if x["kind"] in ("cover", "line")), None)
+        first = next((x for x in out if x["kind"] in ("cover", "line") and _t(x["text"], 10)), None)
         if not first:
             return None
         out.remove(first)
-        out.insert(0, {"kind": "cover", "text": first["text"], "sub": first.get("sub", "")})
+        out.insert(0, {"kind": "cover", "text": first["text"], "sub": _t(first.get("sub", ""), 14)})
     out = [out[0]] + [x for x in out[1:] if x["kind"] != "cover"]
     if out[-1]["kind"] != "end":
-        last = next((x for x in reversed(out[1:]) if x["kind"] in ("end", "line")), None)
+        last = next((x for x in reversed(out[1:]) if x["kind"] in ("end", "line") and _t(x["text"], 12)
+                     and not _ASK.search(x["text"])), None)
         if not last:
             return None
         out.remove(last)
@@ -395,16 +396,153 @@ def _lh(d, f) -> int:
 
 
 def _fit(d, text: str, sizes, make, max_w: int, max_h: int, max_lines: int, gap: float = 1.12):
-    """The largest size whose wrapped text fits: (font, lines, height), or the smallest size cut to max_lines."""
-    for px in sizes:
+    """The largest size whose wrapped text fits: (font, lines, height). Past the last size it keeps shrinking, and it
+    never cuts: until 27 Dec 2026 the words past max_lines were left off the slide."""
+    for px in (*sizes, *range(int(sizes[-1]) - 4, 27, -4)):
         f = make(px)
         lines = C._wrap(d, text, f, max_w)
         h = int(len(lines) * _lh(d, f) * gap)
         if len(lines) <= max_lines and h <= max_h:
+            if len(lines) > 1 and len(lines[-1].split()) == 1:   # no word alone on the last line
+                lines = _balance(d, text, f, lines, max_w)
             return f, lines, h
-    f = make(sizes[-1])
-    lines = C._wrap(d, text, f, max_w)[:max_lines]
-    return f, lines, int(len(lines) * _lh(d, f) * gap)
+    return f, lines, h
+
+
+def _balance(d, text: str, f, lines: list, max_w: int) -> list:
+    """The same number of lines, broken as evenly as they go: no word alone on the last line ("Why clients left us in /
+    2026")."""
+    if len(lines) < 2:
+        return lines
+    def score(ls):
+        ws = [_tw_fb(d, x, f) for x in ls]
+        # One word of the next sentence hanging on a line ("week. They") costs more than uneven lines do.
+        stubs = sum(1 for x in ls if re.search(r"[.!?] \S+$|^\S+[.!?] \S", x))
+        return min(ws) / max(ws) - 0.25 * (stubs + (" " not in ls[-1].strip()))
+    def pulled(ls):   # the same lines with one word moved down to join a last word standing alone
+        front, _, word = ls[-2].rpartition(" ")
+        if " " in ls[-1].strip() or not front or _tw_fb(d, word + " " + ls[-1], f) > max_w:
+            return ls
+        return ls[:-2] + [front, word + " " + ls[-1]]
+    best, top = max(((x, score(x)) for x in (lines, pulled(lines))), key=lambda p: p[1])
+    for w in range(max_w, int(max_w * 0.45), -max(8, max_w // 60)):
+        ls = C._wrap(d, text, f, w)
+        if len(ls) != len(lines):
+            break
+        for x in (ls, pulled(ls)):
+            if score(x) > top + 0.02:
+                best, top = x, score(x)
+    return best
+
+
+def rows(d, text: str, f, w: int) -> list:
+    """All of a row's words, wrapped with no word alone on the last line."""
+    return _balance(d, text, f, C._wrap(d, text, f, w), w)
+
+
+def fit_steps(d, items: list, make_text, make_note, w: int, room: int, gap: int, least: int = 0):
+    """(text font, note font, [(text lines, note lines, height)]) for numbered rows: the largest size at which every word
+    of every step and note fits. When none does, the steps go out without their notes: a missing note reads better than
+    a sentence cut in half."""
+    for notes in (True, False):
+        for px, npx in ((60, 44), (54, 40), (48, 36), (44, 34), (40, 32), (36, 32), *(() if notes else ((33, 30),))):
+            ft, fn = make_text(px), make_note(npx)
+            out = []
+            for it in items:
+                lt = rows(d, it["text"], ft, w)
+                ln = rows(d, it["note"], fn, w) if notes and it.get("note") else []
+                out.append((lt, ln, max(least, len(lt) * int(_lh(d, ft) * 1.15) + len(ln) * int(_lh(d, fn) * 1.2) + 6 * S)))
+            small = px <= 44
+            if (all(len(a) <= (3 if px <= 40 else 2) and len(b) <= (2 if small else 1) for a, b, _h in out)
+                    and sum(h for _a, _b, h in out) + gap * (len(out) - 1) <= room):
+                return ft, fn, out
+        if not any(it.get("note") for it in items):
+            break
+    return ft, fn, out
+
+
+def _spread(used: int, room: int, n: int, most: int) -> int:
+    """The extra height each of n rows takes so a short slide fills its page: a share of what is left, at most `most`."""
+    return max(0, min(most, int((room - used) * 0.8) // max(1, n)))
+
+
+def dot_key(d, parts: list, shades: list, f, y: int, ink, draw: bool = True) -> int:
+    """The key under a dot chart, wrapped inside the margins (long labels ran off the right edge until 27 Dec 2026).
+    Returns the rows it takes; draw=False only counts them."""
+    x, lines = M, 1
+    for p, col in zip(parts, shades):
+        lab = f"{p['n']} {p['label'].lower()}"
+        w = 40 * S + int(d.textlength(lab, font=f))
+        if x > M and x + w > W - M:
+            x, y, lines = M, y + 52 * S, lines + 1
+        if draw:
+            d.ellipse([x, y + 8 * S, x + 26 * S, y + 34 * S], fill=col)
+            d.text((x + 40 * S, y), lab, font=f, fill=ink)
+        x += w + 60 * S
+    return lines
+
+
+def bar_label(d, bars: list, make, sizes, room: int):
+    """The largest font at which every bar's label shows in full."""
+    for px in (*sizes, 32, 29, 26):
+        f = make(px)
+        if all(_tw_fb(d, b["label"], f) <= room for b in bars):
+            break
+    return f
+
+
+def acronym(items: list, title: str = "") -> bool:
+    """True when the first letters mean something: the title names them ("AIDA") or they are all the same (five C's).
+    Big letters that spell nothing are decoration."""
+    letters = "".join(str(i).strip()[:1] for i in items).upper()
+    return len(letters) > 2 and (len(set(letters)) == 1 or re.search(r"\b" + re.escape(letters) + r"\b", title or "") is not None)
+
+
+def pair_size(d, sides, make, sizes, w: int, room: int, gap: int):
+    """(font, height, sides) for two columns side by side: the size that breaks the fewest items, then the largest.
+    "Shared / inbox" at 58 is worse than "Shared inbox" at 46. When even the smallest size is too tall the last item of
+    the longer column waits for the post, never half a sentence."""
+    sides = [list(side) for side in sides]
+    while True:
+        f, tall, ok = _pair_size(d, sides, make, (*sizes, 34, 32, 30), w, room, gap)
+        if ok or max(map(len, sides)) <= 2:
+            return f, tall, sides
+        most = max(map(len, sides))
+        sides = [side[:most - 1] for side in sides]
+
+
+def _pair_size(d, sides, make, sizes, w: int, room: int, gap: int):
+    best = None
+    for px in sizes:
+        f = make(px)
+        wraps = [[C._wrap(d, it, f, w) for it in side] for side in sides]
+        tall = max(sum(len(ls) * int(_lh(d, f) * 1.2) + gap for ls in side) for side in wraps)
+        flat = [ls for side in wraps for ls in side]
+        if tall < room and all(len(ls) <= (3 if px > 40 else 4) and all(_tw_fb(d, ln, f) <= w for ln in ls) for ls in flat):
+            breaks = sum(map(len, flat))
+            if best is None or (breaks < best[0] and px >= 42):
+                best = (breaks, f, tall)
+    return (best[1], best[2], True) if best else (f, tall, False)
+
+
+def dot_grid(n: int, w: int, h: int, most: int) -> tuple[int, int]:
+    """(columns, cell) for n marks as large as the box allows, up to `most`: 17 clients should not be a thin strip."""
+    best = (n, 0)
+    for cols in range(1, n + 1):
+        cell = min(most, w // cols, h // -(-n // cols))
+        if cell > best[1] or (cell == best[1] and cell == most):
+            best = (cols, cell)
+    return best
+
+
+def part_fills(quiet, ink, accent, n: int) -> list:
+    """One colour per part, the last in the accent. With three parts the middle one gets its own shade."""
+    return [quiet, C._mix(quiet, ink, 0.55), accent] if n == 3 else ([quiet, accent] if n == 2 else [accent])
+
+
+def asks(items: list) -> bool:
+    """A checklist of questions: its boxes stay empty, for the reader to tick."""
+    return any(str(x).strip().endswith("?") for x in items)
 
 
 def _draw_lines(d, lines, f, x: int, y: int, col, gap: float = 1.12) -> int:
@@ -491,7 +629,7 @@ def _source(d, t: dict, text: str, key: str):
 
 def _title(d, t: dict, text: str, key: str, y: int, sizes=(84, 76, 70, 64)) -> int:   # 64+ reads two-up
     f, lines, h = _fit(d, text, sizes, lambda p: _disp(p, key), CW, 260 * S, 3)
-    return _draw_lines(d, lines, f, M, y, t["ink"]) + 30 * S
+    return _draw_lines(d, _balance(d, text, f, lines, CW), f, M, y, t["ink"]) + 30 * S
 
 
 def _cover(s, t, key, name, title, avatar, total, end=False):
@@ -500,6 +638,7 @@ def _cover(s, t, key, name, title, avatar, total, end=False):
         _mark(d, t, total, total, key)
     sizes = (104, 96, 88, 80, 72) if end else (118, 108, 98, 90, 82)
     f, lines, h = _fit(d, s["text"], sizes, lambda p: _disp(p, key), CW, 620 * S, 6, 1.08)
+    lines = _balance(d, s["text"], f, lines, CW)
     y = _draw_lines(d, lines, f, M, (320 if end else 240) * S, t["ink"], 1.08)
     if not end and s.get("sub"):
         fs, ls, _ = _fit(d, s["sub"], (44, 40, 36), lambda p: _body(p, key, "regular"), CW, 220 * S, 3, 1.3)
@@ -512,9 +651,10 @@ def _line(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
     f, lines, h = _fit(d, s["text"], (92, 84, 76, 68), lambda p: _disp(p, key), CW, 620 * S, 6, 1.1)
+    lines = _balance(d, s["text"], f, lines, CW)
     y = _draw_lines(d, lines, f, M, 300 * S, t["ink"], 1.1)
     if s.get("sub"):
-        fs, ls, _ = _fit(d, s["sub"], (44, 40, 36), lambda p: _body(p, key), CW, 330 * S, 5, 1.32)
+        fs, ls, _ = _fit(d, s["sub"], (44, 40, 36), lambda p: _body(p, key), CW, min(330 * S, H - 190 * S - y), 5, 1.32)
         _draw_lines(d, ls, fs, M, y + 50 * S, t["body"], 1.32)
     return img
 
@@ -531,10 +671,10 @@ def _big(s, t, key, num, total):
     y = 250 * S
     _text_fb(d, (M, y), n, f, t["accent_text"])
     y += int(_lh(d, f) * 1.02) + 40 * S
-    fl, ll, hl = _fit(d, s["label"], (70, 62, 56), lambda p: _disp(p, key), CW, 260 * S, 3, 1.08)
+    fl, ll, hl = _fit(d, s["label"], (84, 76, 70, 62, 56), lambda p: _disp(p, key), CW, 280 * S, 3, 1.08)
     y = _draw_lines(d, ll, fl, M, y, t["ink"], 1.08)
     if s.get("line"):
-        fs, ls, _ = _fit(d, s["line"], (44, 40, 36), lambda p: _body(p, key), CW, 300 * S, 5, 1.32)
+        fs, ls, _ = _fit(d, s["line"], (52, 48, 44, 40, 36), lambda p: _body(p, key), CW, 300 * S, 5, 1.32)
         _draw_lines(d, ls, fs, M, y + 36 * S, t["body"], 1.32)
     _source(d, t, s.get("source", ""), key)
     return img
@@ -546,11 +686,13 @@ def _bars(s, t, key, num, total):
     y = _title(d, t, s["title"], key, 200 * S)
     vals = [C._plot_value(b["value"]) or 0 for b in s["bars"]]
     top = max(vals) * 1.08 or 1
-    fl, fv = _body(40, key, "semi"), _body(42, key, "bold")
+    fv = _body(42, key, "bold")
+    fl = bar_label(d, s["bars"], lambda p: _body(p, key, "semi"), (40, 36),
+                   CW - 40 * S - max(_tw_fb(d, b["value"], fv) for b in s["bars"]))
     y += 50 * S
     for b, v in zip(s["bars"], vals):
-        d.text((M, y), C._fit_one_line(d, b["label"], fl, CW - 260 * S), font=fl, fill=t["ink"])
         vw = _tw_fb(d, b["value"], fv)
+        d.text((M, y), C._fit_one_line(d, b["label"], fl, CW - 40 * S - vw), font=fl, fill=t["ink"])
         _text_fb(d, (W - M - vw, y - 2 * S), b["value"], fv, t["accent_text"])
         y += _lh(d, fl) + 16 * S
         d.rounded_rectangle([M, y, W - M, y + 60 * S], radius=8 * S, fill=t["rule"])
@@ -568,16 +710,10 @@ def _steps(s, t, key, num, total):
     y0 = _title(d, t, s["title"], key, 170 * S, (76, 70, 64))
     items, room = s["items"], H - 150 * S - y0
     r = 40 * S
-    for px, npx in ((48, 36), (44, 34), (40, 32), (36, 32)):
-        ft, fn = _body(px, key, "semi"), _body(npx, key)
-        blocks = []
-        for it in items:
-            lt = C._wrap(d, it["text"], ft, CW - 2 * r - 34 * S)[:2]
-            ln = C._wrap(d, it["note"], fn, CW - 2 * r - 34 * S)[:1] if it.get("note") else []
-            blocks.append((lt, ln, max(2 * r, len(lt) * int(_lh(d, ft) * 1.15) + len(ln) * int(_lh(d, fn) * 1.2) + 6 * S)))
-        gap = 34 * S
-        if sum(b[2] for b in blocks) + gap * (len(blocks) - 1) <= room:
-            break
+    gap = (34 if len(items) < 6 else 24) * S
+    ft, fn, blocks = fit_steps(d, items, lambda p: _body(p, key, "semi"), lambda p: _body(p, key), CW - 2 * r - 34 * S,
+                               room, gap, 2 * r)
+    gap += _spread(sum(b[2] for b in blocks) + gap * (len(blocks) - 1), room, len(blocks) - 1, 80 * S)
     y = y0 + 20 * S
     nf = _body(38, key, "bold")
     for i, (lt, ln, bh) in enumerate(blocks):
@@ -599,15 +735,18 @@ def _chips(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
     y = _title(d, t, s["title"], key, 200 * S) + 40 * S
-    for px in (52, 46, 42, 38):
+    room = H - 160 * S - y
+    for px, pad in ((58, 34), (52, 34), (46, 34), (42, 30), (38, 24), (36, 18), (32, 16)):
         f = _body(px, key, "semi")
-        blocks = [C._wrap(d, it, f, CW - 80 * S)[:2] for it in s["items"]]
-        hs = [len(b) * int(_lh(d, f) * 1.18) + 68 * S for b in blocks]
-        if sum(hs) + 26 * S * (len(hs) - 1) <= H - 160 * S - y:
+        blocks = [rows(d, it, f, CW - 80 * S) for it in s["items"]]
+        hs = [len(b) * int(_lh(d, f) * 1.18) + 2 * pad * S for b in blocks]
+        if max(map(len, blocks)) <= 2 and sum(hs) + 26 * S * (len(hs) - 1) <= room:
             break
+    more = _spread(sum(hs) + 26 * S * (len(hs) - 1), room, len(hs), 70 * S)
     for b, h in zip(blocks, hs):
+        h += more
         d.rounded_rectangle([M, y, W - M, y + h], radius=22 * S, fill=t["panel"], outline=t["rule"], width=4 * S)
-        _draw_lines(d, b, f, M + 40 * S, y + 34 * S, t["ink"], 1.18)
+        _draw_lines(d, b, f, M + 40 * S, y + pad * S + more // 2, t["ink"], 1.18)
         y += h + 26 * S
     return img
 
@@ -617,21 +756,30 @@ def _compare(s, t, key, num, total):
     _mark(d, t, num, total, key)
     y = _title(d, t, s["title"], key, 170 * S, (76, 70, 64)) + 30 * S
     colw, g = (CW - 28 * S) // 2, 28 * S
-    fh, fi = _body(42, key, "bold"), _body(36, key, "semi")
-    cols = [(s["left"], M, t["panel"], t["muted"], t["rule"]), (s["right"], M + colw + g, t["marker"], t["ink"], None)]
+    inner = colw - 64 * S
+    for px in (46, 42, 38, 34, 30):
+        fh = _body(px, key, "bold")
+        if max(len(C._wrap(d, s[k]["head"], fh, inner)) for k in ("left", "right")) <= 2:
+            break
+    fi, tall, sides = pair_size(d, (s["left"]["items"], s["right"]["items"]), lambda p: _body(p, key, "semi"),
+                         (58, 54, 50, 46, 42, 38, 36), colw - 64 * S, H - 330 * S - y, 40 * S)
+    n = max(map(len, sides))
+    gap = 24 * S + _spread(tall, H - 330 * S - y, n, 56 * S)
+    cols = [(dict(s["left"], items=sides[0]), M, t["panel"], t["muted"], t["rule"]),
+            (dict(s["right"], items=sides[1]), M + colw + g, t["marker"], t["ink"], None)]
     hmax = 0
     rendered = []
     for side, x, fill, col, outline in cols:
-        lines = [C._wrap(d, side["head"], fh, colw - 64 * S)[:2]] + [C._wrap(d, it, fi, colw - 64 * S)[:3] for it in side["items"]]
-        h = 40 * S + len(lines[0]) * int(_lh(d, fh) * 1.15) + 24 * S + sum(len(l) * int(_lh(d, fi) * 1.2) + 24 * S for l in lines[1:]) + 20 * S
+        lines = [C._wrap(d, side["head"], fh, inner)] + [C._wrap(d, it, fi, inner) for it in side["items"]]
+        h = 40 * S + len(lines[0]) * int(_lh(d, fh) * 1.15) + gap + sum(len(l) * int(_lh(d, fi) * 1.2) + gap for l in lines[1:]) + 16 * S
         hmax = max(hmax, h)
         rendered.append((lines, x, fill, col, outline))
     hmax = min(hmax, H - 150 * S - y)
     for lines, x, fill, col, outline in rendered:
         d.rounded_rectangle([x, y, x + colw, y + hmax], radius=22 * S, fill=fill, outline=outline, width=4 * S if outline else 0)
-        yy = _draw_lines(d, lines[0], fh, x + 32 * S, y + 40 * S, col if outline else t["ink"], 1.15) + 24 * S
+        yy = _draw_lines(d, lines[0], fh, x + 32 * S, y + 40 * S, col if outline else t["ink"], 1.15) + gap
         for l in lines[1:]:
-            yy = _draw_lines(d, l, fi, x + 32 * S, yy, col, 1.2) + 24 * S
+            yy = _draw_lines(d, l, fi, x + 32 * S, yy, col, 1.2) + gap
     return img
 
 
@@ -639,21 +787,109 @@ def _check(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
     y = _title(d, t, s["title"], key, 170 * S, (76, 70, 64)) + 20 * S
-    for px in (46, 42, 38):
+    room = H - 160 * S - y
+    for px in (60, 54, 50, 46, 42, 38, 35, 32):
         f = _body(px, key, "semi")
-        blocks = [C._wrap(d, it, f, CW - 90 * S)[:2] for it in s["items"]]
-        if sum(len(b) * int(_lh(d, f) * 1.25) + 40 * S for b in blocks) <= H - 160 * S - y:
+        blocks = [rows(d, it, f, CW - 90 * S) for it in s["items"]]
+        used = sum(len(b) * int(_lh(d, f) * 1.25) + 40 * S for b in blocks)
+        if max(map(len, blocks)) <= 2 and used <= room:
             break
-    box = 54 * S
+    box, gap = 54 * S, 40 * S + _spread(used, room, len(blocks), 70 * S)
     for b in blocks:
-        d.rounded_rectangle([M, y + 4 * S, M + box, y + 4 * S + box], radius=12 * S, outline=t["accent_text"], width=5 * S)
-        d.line([(M + 13 * S, y + 4 * S + 28 * S), (M + 23 * S, y + 4 * S + 39 * S), (M + 41 * S, y + 4 * S + 16 * S)],
-               fill=t["accent_text"], width=6 * S)
-        y = _draw_lines(d, b, f, M + box + 30 * S, y, t["ink"], 1.25) + 40 * S
+        by = y + (int(_lh(d, f) * 1.12) - box) // 2
+        d.rounded_rectangle([M, by, M + box, by + box], radius=12 * S, outline=t["accent_text"], width=5 * S)
+        if not asks(s["items"]):
+            d.line([(M + 13 * S, by + 28 * S), (M + 23 * S, by + 39 * S), (M + 41 * S, by + 16 * S)],
+                   fill=t["accent_text"], width=6 * S)
+        y = _draw_lines(d, b, f, M + box + 30 * S, y, t["ink"], 1.25) + gap
     return img
 
 
-_DRAW = {"line": _line, "big": _big, "bars": _bars, "steps": _steps, "chips": _chips, "compare": _compare, "check": _check}
+# The four kinds "The Report" added on 18 Dec 2026, drawn in this look when the author picked it by name (27 Dec 2026:
+# they used to be borrowed from the Report, so one deck changed face half way).
+def fit_ledger(d, rs: list, make_label, value_sizes, make_value, width, rh: int):
+    """(label font, value font, each row's label lines): the largest figures beside which every label shows in full."""
+    for lpx in (42 if len(rs) < 5 else 38, 34, 30):
+        fl = make_label(lpx)
+        for px in value_sizes:
+            fv = make_value(px)
+            ws = [width(d, r["value"], fv) for r in rs]
+            if max(ws) > CW * 0.6:
+                continue
+            labels = [rows(d, r["label"], fl, CW - w - 40 * S) for r, w in zip(rs, ws)]
+            if all(len(lb) <= 3 and len(lb) * int(_lh(d, fl) * 1.2) <= rh - 20 * S for lb in labels):
+                return fl, fv, labels
+    return fl, fv, [rows(d, r["label"], fl, CW - width(d, r["value"], fv) - 40 * S) for r in rs]
+
+
+def _ledger(s, t, key, num, total):
+    """Key numbers, one a row: what it is on the left, the figure on the right."""
+    img, d = _page(t)
+    _mark(d, t, num, total, key)
+    y = _title(d, t, s["title"], key, 170 * S, (76, 70, 64)) + 10 * S
+    rs = s["rows"][:5]
+    rh = min(230 * S, (H - 160 * S - y) // max(1, len(rs)))
+    fl, fv, labels = fit_ledger(d, rs, lambda p: _body(p, key, "semi"), [p for p in range(110, 40, -6) if p * S <= rh * 0.6],
+                                lambda p: _disp(p, key), _tw_fb, rh)
+    for r, lb in zip(rs, labels):
+        d.rectangle([M, y, W - M, y + 3 * S], fill=t["rule"])
+        vw = _tw_fb(d, r["value"], fv)
+        _text_fb(d, (W - M - vw, y + (rh - _lh(d, fv)) // 2), r["value"], fv, t["accent_text"])
+        _draw_lines(d, lb, fl, M, y + (rh - len(lb) * int(_lh(d, fl) * 1.2)) // 2, t["ink"], 1.2)
+        y += rh
+    _source(d, t, s.get("source", ""), key)
+    return img
+
+
+def _dots(s, t, key, num, total):
+    """A count as dots, one per unit, the last part in the accent."""
+    img, d = _page(t)
+    _mark(d, t, num, total, key)
+    f = _disp(150, key)
+    _text_fb(d, (M, 150 * S), s["number"], f, t["accent_text"])
+    y = 150 * S + int(_lh(d, f) * 1.1)
+    fl, ll, _h = _fit(d, s["label"], (56, 50, 44), lambda p: _disp(p, key), CW, 150 * S, 2, 1.1)
+    y = _draw_lines(d, ll, fl, M, y, t["ink"], 1.1) + 40 * S
+    parts = s["parts"]
+    shades = part_fills(_readable(t["rule"], t["bg"], t["ink"], 1.7), t["ink"], t["accent"], len(parts))
+    fills = [shades[i] for i, p in enumerate(parts) for _ in range(p["n"])]
+    fk = _body(36, key, "semi")
+    more = (dot_key(d, parts, shades, fk, 0, None, draw=False) - 1) * 52 * S
+    cols, cell = dot_grid(len(fills), CW, H - 290 * S - y - more, 118 * S if not more else 100 * S)
+    r = int(cell * 0.36)
+    for k, col in enumerate(fills):
+        cx, cy = M + (k % cols) * cell + cell // 2, y + (k // cols) * cell + cell // 2
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
+    y += -(-len(fills) // cols) * cell + 30 * S
+    dot_key(d, parts, shades, fk, y, t["ink"])
+    _source(d, t, s.get("source", ""), key)
+    return img
+
+
+def _figure(s, t, key, num, total):
+    """One or two of the author's own pictures, with their line above and the caption below."""
+    import deck_report as report
+    pics = [report._load(p, k) for p, k in zip(s["photos"][:2], (s.get("kinds") or []) + [""] * 2)]
+    pics = [p for p in pics if p]
+    if not pics:
+        return _line({"text": s.get("text") or s.get("caption", ""), "sub": ""}, t, key, num, total)
+    img, d = _page(t)
+    _mark(d, t, num, total, key)
+    y = _title(d, t, s["text"], key, 150 * S, (76, 70, 64, 58)) if s.get("text") else 170 * S
+    fc, cap, _ = _fit(d, s.get("caption") or "", (34, 32, 30), lambda p: _body(p, key), CW, 130 * S, 2, 1.25)
+    bottom = H - 150 * S - len(cap) * int(_lh(d, fc) * 1.25)
+    g = 24 * S
+    w = (CW - g * (len(pics) - 1)) // len(pics)
+    for i, p in enumerate(pics):
+        report._photo_box(img, d, t, p, (M + i * (w + g), y, M + i * (w + g) + w, bottom))
+    _draw_lines(d, cap, fc, M, bottom + 20 * S, t["body"], 1.25)
+    _source(d, t, s.get("source", ""), key)
+    return img
+
+
+# A framework's parts are equals, so they are the unnumbered cards, not steps.
+_DRAW = {"line": _line, "big": _big, "bars": _bars, "steps": _steps, "chips": _chips, "compare": _compare, "check": _check,
+         "ledger": _ledger, "dots": _dots, "figure": _figure, "framework": _chips}
 
 
 def _plain(s: dict) -> dict | None:
@@ -677,7 +913,6 @@ def render(content: dict, t: dict, t_dark: dict, name: str, title: str, avatar, 
     keep_exhibits = content.get("deck_style") == "lines"
     if not keep_exhibits:
         slides = [x for x in (_plain(s) for s in slides) if x]
-    exhibit = figure = 0
     title = (title or "").split("|")[0].strip()   # the first part of a long headline-style designation
     light, dark = _theme(t), _theme(t_dark)
     total, out = len(slides), []
@@ -686,14 +921,6 @@ def render(content: dict, t: dict, t_dark: dict, name: str, title: str, avatar, 
             img = _cover(s, dark, font_key, name, title, avatar, total)
         elif s["kind"] == "end":
             img = _cover(s, dark, font_key, name, title, avatar, total, end=True)
-        elif keep_exhibits and s["kind"] in ("dots", "ledger", "figure", "framework"):
-            # Switching layouts must keep photos, dot groups, source lines and the fifth metric.
-            import deck_report as report
-            paper, reverse = report._palette(t, t_dark, True)
-            exhibit += s["kind"] in ("dots", "ledger")
-            figure += s["kind"] == "figure"
-            img = report._DRAW[s["kind"]](s, reverse if s["kind"]=="ledger" else paper,
-                                          i,total,exhibit=exhibit,fig=figure,name=name)
         else:
             img = _DRAW[s["kind"]](s, light, font_key, i, total)
         out.append(img.resize((C.SLIDE_W, C.SLIDE_H), Image.LANCZOS) if S != 1 else img)

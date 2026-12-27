@@ -1,4 +1,5 @@
 """Offline checks for the visual judge, including unavailable and malformed answers."""
+import offline_tests  # noqa: F401  (first: no live database, no network)
 import io
 import unittest
 from unittest.mock import patch
@@ -66,19 +67,29 @@ class ReviewTests(unittest.TestCase):
                 self.assertEqual(result is not None, score == 9)
                 self.assertEqual((draw.call_count, review.call_count), (2,4))
 
-    def test_banner_preference_only_overrides_style_floors(self):
+    def test_the_authors_own_design_is_kept_whatever_its_scores(self):
+        """5 Dec 2026, Rishav for Sam: their design, never a different one in its place. Only a drawing that
+        contradicts the post is refused."""
         words = dict(object="a file", line1="Open", line2="the file")
         with patch.object(sketch_banner, "words_for", return_value=words), \
-                patch.object(sketch_banner, "_draw", return_value=self.im):
-            for readability in (3, 9):
-                result = dict(self.good, score=2, readability=readability)
-                with patch("llm.look_json", return_value=result):
-                    option = sketch_banner.make("Point", {}, tries=1, keep_best=True)
-                    self.assertEqual(option is not None, readability == 9)
-
-    def test_banner_cannot_skip_unavailable_review(self):
-        with patch.object(sketch_banner, "words_for",return_value={"object":"a file"}), \
-                patch.object(sketch_banner, "_draw",return_value=self.im) as draw, \
-                patch("llm.look_json",return_value=None):
-            self.assertIsNone(sketch_banner.make("Point", {}, keep_best=True))
+                patch.object(sketch_banner, "_draw", return_value=self.im) as draw:
+            for change, kept in ((dict(score=2, readability=3), True), (dict(originality=4), True),
+                                 (dict(meaning="topic_only", relevance=5), True),
+                                 (dict(meaning="conflict", relevance=2), False)):
+                with self.subTest(change=change), patch("llm.look_json", return_value=dict(self.good, **change)):
+                    option = sketch_banner.make("Point", {}, tries=2, keep_best=True)
+                    self.assertEqual(option is not None, kept)
+            draw.reset_mock()
+            # The judge marks the style low on originality every time: no second paid drawing for that.
+            with patch("llm.look_json", return_value=dict(self.good, originality=4)):
+                sketch_banner.make("Point", {}, keep_best=True)
             self.assertEqual(draw.call_count, 1)
+
+    def test_banner_without_a_review(self):
+        words = dict(object="a file", line1="Open", line2="the file")
+        with patch.object(sketch_banner, "words_for", return_value=words), \
+                patch.object(sketch_banner, "_draw", return_value=self.im) as draw, \
+                patch("llm.look_json", return_value=None):
+            self.assertIsNotNone(sketch_banner.make("Point", {}, keep_best=True))
+            self.assertIsNone(sketch_banner.make("Point", {}))
+            self.assertEqual(draw.call_count, 2)
