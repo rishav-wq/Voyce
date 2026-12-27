@@ -1398,11 +1398,18 @@ card_headline: two short sentences, the setup then the turn, max 12 words in all
   reframe or the cost, and it lands hard (e.g. "Your CXO isn't reading the menu. They're ordering
   one number."). No question marks, no "Here's why", no colon labels, no hashtags.
 card_emphasis: the turn, exactly as it appears at the end of card_headline (drawn in the accent colour).
-image_concept: 2-4 sentences telling an illustrator exactly what to draw: the objects, how they
-  sit, which one wins the eye, and where each piece of text goes on them. ONLY the objects: never
-  the headline (we set it), and never a desk, table, wall or other surface: the objects rest on a
-  plain flat background with a soft shadow.
-image_words: every word written on the objects, as a list of short strings, max 12 words in all
+concept_shot: choose the shot that makes the actual claim visible without the caption.
+- "detail" if a physical defect or small feature is the evidence. Make it large and unmistakable.
+- "workbench" for a real work document, tool or interface in use. Show it in its natural setting.
+- "sequence" for a bottleneck, handoff or change. Show the cause and consequence in a single scene.
+- "studio" for an abstract claim best conveyed by a simple object or visual metaphor.
+image_concept: 2-4 sentences specifying the objects, their relationship, the focal detail and
+  exact label positions. We set the headline separately. For studio use a plain flat background.
+  Otherwise use a believable work surface or setting with no incidental text or unrelated props.
+  Prefer real physical evidence over a diagram, arrows, a red circle or a staged metaphor.
+image_words: every word written on the objects, as a list of short strings, max 12 words in all.
+  Prefer plain labels. A numeric label must be quoted exactly from the input with its unit and context.
+  A ten-field form must never become a ten-step process. Never invent a progress counter
   (every extra word is one more the image model can misspell). Each string sits whole on one
   object: never one word spread across two objects.
 How good concept pictures work:
@@ -1693,6 +1700,55 @@ def _next_concept_look(company: dict | None) -> str:
 
 
 _CONCEPT_LAYOUTS = ("classic", "editorial", "poster")
+_LOCATION_SHOTS = {
+    "detail": "Close-up with raking light. Make the decisive feature occupy at least a third of the frame. "
+              "Keep its edges and the nearby context in focus so the viewer sees exactly what is wrong.",
+    "workbench": "Look down at the working surface from just above the operator's position. "
+                 "Use natural side light, real material texture and legible, nearly front-facing labels.",
+    "sequence": "Shoot along the direction of work from equipment height. Lead the eye from cause to "
+                "consequence in one continuous frame. Keep both the constraint and its effect sharp.",
+}
+
+
+def _concept_shot(value, company, medium=None):
+    """Keep stored studio drafts and custom picture directions on their existing path."""
+    if (not isinstance(value, str) or value not in _LOCATION_SHOTS
+            or (medium or _next_concept_look(company)) != "still"
+            or picture_style.for_prompt(company) or (company or {}).get("picture_template")):
+        return "studio"
+    return value
+
+
+def _ground_shot_labels(plan, source):
+    """Keep generated numeric labels only when the full phrase occurs in the source."""
+    basis = " ".join(source.casefold().split())
+    words = []
+    scene = plan["image_concept"]
+    for label in plan["image_words"]:
+        normalized = " ".join(label.casefold().split())
+        if re.search(r"\d", label) and not re.search(r"(?<!\w)" + re.escape(normalized) + r"(?!\w)", basis):
+            # Remove the matching instruction as well as the allowed text.
+            pattern = r"""(?<!\w)["'“‘]?""" + r"\s+".join(map(re.escape,label.split())) + r"""["'”’]?(?!\w)"""
+            scene = re.sub(pattern, "a blank space without lettering", scene, flags=re.I)
+        else:
+            words.append(label)
+    plan.update(image_concept=scene, image_words=words)
+
+
+def _location_prompt(content, theme, region):
+    shot = content["concept_shot"]
+    words = json.dumps(content.get("image_words") or [], ensure_ascii=False)
+    return (
+        "Make a single landscape 4:3 editorial photograph, edge to edge. "
+        f"{_LOCATION_SHOTS[shot]} Subject: {content.get('image_concept', '')} "
+        "Photograph the actual objects at work. Use the full frame, leaving a small safety margin "
+        "around the evidence. Use a real setting with subtle wear, no studio sweep, floating cutouts, "
+        "arrows, annotations, circles, collage, frames, logos, watermarks, people or faces. "
+        "No headline or footer. The only text allowed is exactly these labels, once each, large "
+        f"and legible: {words}. Leave other markings blank. "
+        f"Use {_describe_color(theme['accent'])} as a restrained accent if natural. "
+        + (f"Use materials appropriate to {region}." if region else "")
+    )
 
 
 def _interface_comparison(content):
@@ -1709,8 +1765,10 @@ def _concept_layout(content, company):
     last = (company or {}).get("concept_layout")
     if last in _CONCEPT_LAYOUTS:
         return _CONCEPT_LAYOUTS[(_CONCEPT_LAYOUTS.index(last)+1) % len(_CONCEPT_LAYOUTS)]
-    if _interface_comparison(content):
+    if _interface_comparison(content) or content.get("concept_shot") == "sequence":
         return "poster"
+    if content.get("concept_shot") == "workbench":
+        return "classic"
     return "classic" if content.get("metaphor_concept") else "editorial"
 
 
@@ -1820,8 +1878,20 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
     """Set the headline and signature separately from the generated scene."""
     S = _SCALE
     rw, rh = IMG_POST_W * S, IMG_POST_H * S
-    img = _cover_crop(pic, rw, rh)
-    free, boxed, bg = _free_top(img)
+    location = str(content.get("concept_shot")) in _LOCATION_SHOTS
+    if location:
+        # The photograph fills one uninterrupted 4:3 area. Reserve a separate
+        # caption area so type never hides evidence or obscures a label.
+        if abs(pic.width / pic.height - 4/3) > .06:
+            raise ValueError("Unexpected scene aspect ratio")
+        photo_h = rw * 3 // 4
+        caption_h = rh - photo_h
+        img = Image.new("RGB", (rw,rh), t["bg"])
+        img.paste(_cover_crop(pic,rw,photo_h), (0,caption_h))
+        free, boxed, bg = caption_h/rh, False, t["bg"]
+    else:
+        img = _cover_crop(pic, rw, rh)
+        free, boxed, bg = _free_top(img)
     if boxed:
         raise ValueError("the objects sit in a box of another colour, not on the background")
     layout = content.get("concept_layout", "classic")
@@ -1838,10 +1908,14 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
     bottom = min(int(rh * free) - 70 * S, int(rh * 0.38))
     centered = layout == "editorial"
     poster = layout == "poster"
+    if location:
+        top = 52*S
+        gap = 14*S
+        bottom = caption_h - (106 if footer else 40)*S
     if poster:
         # Remove only the blank headroom. The image and its labels keep their scale.
         # Pale packaging can extend above the first high-contrast edge.
-        offset = min(int(rh*.42), int(rh*free)-92*S)
+        offset = caption_h if location else min(int(rh*.42), int(rh*free)-92*S)
         if offset < 340*S:
             raise ValueError("Insufficient empty space for the poster caption")
         panel = Image.new("RGB", (rw, rh), t["ink"])
@@ -1898,8 +1972,13 @@ def _letter_concept(pic: Image.Image, content: dict, t: dict, footer: str, font_
         f_foot = _font(26 * S, semi=True)
         fw, fh = draw.textlength(footer, font=f_foot), _ed_line_h(draw, f_foot)
         fx, fy = rw - pad - fw, rh - 64 * S - fh
+        if location and fw > max_w:
+            raise ValueError("Signature too wide for the caption")
         if poster:
             fx, fy = pad, rh - 40*S - fh
+        elif location:
+            fx = (rw-fw)//2 if centered else pad
+            fy = caption_h - 36*S - fh
         draw.rounded_rectangle([fx - 18 * S, fy - 12 * S, fx + fw + 18 * S, fy + fh + 14 * S], radius=10 * S, fill=bg)
         draw.text((fx, fy), footer, font=f_foot, fill=t["muted"])
     return img.resize((IMG_POST_W, IMG_POST_H), Image.LANCZOS)
@@ -2118,20 +2197,24 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
     relevance). Drawn at AI_IMAGE_SIZE (2K since 30 Nov 2026; it was 1K from 1 Nov to save a third of the price)."""
     words = content.get("image_words") or []
     layout = _concept_layout(content, company)
-    planned = {**content, "concept_layout":layout}
+    medium = content.get("concept_look") or _next_concept_look(company)
+    shot = _concept_shot(content.get("concept_shot"), company, medium)
+    location = shot in _LOCATION_SHOTS
+    planned = {**content, "concept_layout":layout, "concept_shot":shot}
+    background = ("A real working environment fills the photo. The separate caption area is intentional."
+                  if location else f"One flat {_describe_color(look['bg'])} colour edge to edge, the objects on it "
+                  "directly (a lighter box, sweep or photo behind them is a blocker)")
     placement = "in a separate solid caption band below the scene" if layout == "poster" else "above the scene"
     check = (f"This concept image was made for a LinkedIn post. The headline is intentionally {placement}. "
              f"The headline and footer are typeset separately. Every fix must be to the scene only.\n"
              f"HEADLINE: \"{content.get('card_headline', '')}\"\n"
-             f"BACKGROUND: one flat {_describe_color(look['bg'])} colour edge to edge, the objects on it "
-             f"directly (a lighter box, sweep or photo behind them is a blocker)\n"
+             f"BACKGROUND: {background}\n"
              f"WORDS ON THE OBJECTS (exactly these, nothing else): {json.dumps(words, ensure_ascii=False)}\n"
              f"WHAT THE PICTURE SHOULD SHOW: {content.get('image_concept', '')}\n"
              f"THE POST IT GOES WITH (start): {(content.get('post_text') or '')[:500]}")
     font_key = str(((company or {}).get("brand_kit") or {}).get("font") or "")
-    medium = content.get("concept_look") or _next_concept_look(company)
     img = None
-    if content.get("metaphor_concept") and medium == "still" and not _interface_comparison(content):
+    if not location and content.get("metaphor_concept") and medium == "still" and not _interface_comparison(content):
         # the bold metaphor first (see concept_metaphor), quick: the reader's-artifact picture is behind it
         meta_c = {**planned, "image_concept": content["metaphor_concept"], "image_words": content.get("metaphor_words") or []}
         meta_check = check.replace(f"WORDS ON THE OBJECTS (exactly these, nothing else): {json.dumps(words, ensure_ascii=False)}",
@@ -2146,14 +2229,16 @@ def _concept_image(content: dict, company: dict, look: dict, footer: str):
         if img is not None:
             content["concept_used"] = "metaphor"
     if img is None:
-        img = _checked_image(_build_concept_prompt(planned, look, _region_for(company), medium,
-                                                   style=picture_style.for_prompt(company)), check, ratio="4:5",
+        prompt = (_location_prompt(planned, look, _region_for(company)) if location else
+                  _build_concept_prompt(planned, look, _region_for(company), medium,
+                                        style=picture_style.for_prompt(company)))
+        img = _checked_image(prompt, check, ratio="4:3" if location else "4:5",
                              size=AI_IMAGE_SIZE, compose=lambda pic: _letter_concept(pic, planned, look, footer, font_key),
                              judge_min=JUDGE_MIN["concept"], concept_review=True, point=content.get("post_text", ""), brand=_review_brand(company))
-        if img is not None and content.get("metaphor_concept"):
-            content["concept_used"] = "artifact"
+        if img is not None and (location or content.get("metaphor_concept")):
+            content["concept_used"] = shot if location else "artifact"
     if img is not None:
-        content["concept_layout"] = layout
+        content.update(concept_layout=layout, concept_shot=shot)
         _remember_concept_look(company, medium, layout)
     return img
 
@@ -3124,6 +3209,9 @@ def generate_ai_image_post(raw_text: str, company: dict = None, force_format: st
     world += ("\nMake the picture for THE READER: objects, documents, labels and rooms from their working day (what is "
               "on their desk, in their board pack, on their meeting table), so they recognise their own world at a glance, "
               "and a headline that speaks to them in their words. Never their company's or anyone's logo.")
+    if _concept_shot("detail", company) == "studio":
+        world += ("\nFor concept pictures this profile uses a custom treatment. Set concept_shot to studio "
+                  "and describe isolated objects on a plain background with no furniture or setting.")
     prompt = f"""Content to turn into ONE post image + caption:
 
 {raw_text[:_FROM_TEXT_MAX]}{voice_section}{world}
@@ -3142,7 +3230,7 @@ REQUIRED FORMAT: "{force_format}" — the user chose this format explicitly. Des
 this format and set "format" to this value.''' if force_format in _IMAGE_FORMATS else ""}
 Return ONLY valid JSON (fill only the fields your format uses; leave the rest empty):
 {{"reader": "who the picture is for, in a few words", "reader_artifact": "(concept) the reader's own thing the picture is built on", "post_shape": "list|contrast|tradeoff|stat|claim|argument|moment", "format": "{'|'.join(_IMAGE_FORMATS)}",
-"image_concept": "... (concept, photo_card and scene)", "image_words": ["... (concept)"],
+"concept_shot": "detail|workbench|sequence|studio (concept only)", "image_concept": "... (concept, photo_card and scene)", "image_words": ["... (concept)"],
 "card_tag": "...", "card_headline": "...", "card_emphasis": "...", "card_subtext": "...", "tweet_text": "... (tweet_card)",
 "page_setup": "... (page_card)",
 "ex_title": "... (explainer)", "ex_scene": "...", "ex_labels": ["..."], "ex_targets": ["..."], "ex_accent": "...",
@@ -3368,8 +3456,13 @@ Return ONLY JSON: {{"post_text": "..."}}""",
             out["format"] = "note_card"
     if force_format not in _IMAGE_FORMATS:
         out = _vary(out, company)
-    if out["format"] == "concept" and out["image_concept"] and out["card_headline"]:
-        out.update(concept_metaphor(out, company))
+    if out["format"] == "concept":
+        out["concept_shot"] = _concept_shot(g("concept_shot"), company)
+        if out["concept_shot"] in _LOCATION_SHOTS:
+            _ground_shot_labels(out, raw_text)
+        if (out["image_concept"] and out["card_headline"] and out["concept_shot"] == "studio"
+                and not _interface_comparison(out)):
+            out.update(concept_metaphor(out, company))
     out["forced"] = force_format in _IMAGE_FORMATS   # the user chose this format by name (Write page)
     return out
 
@@ -3705,7 +3798,8 @@ def render_ai_image_png(content: dict, company: dict, author: dict | None = None
             look["accent"] = _CONCEPT_TURN[theme]
         img = _concept_image(content, company, look, site or _card_author(brand, author)[0])
         if img is not None:
-            meta.update(format="concept", theme=theme, concept_layout=content.get("concept_layout"))
+            meta.update(format="concept", theme=theme, concept_layout=content.get("concept_layout"),
+                        concept_shot=content.get("concept_shot"))
             buf = io.BytesIO()
             _cover_crop(img, IMG_POST_W, IMG_POST_H).save(buf, format="PNG")
             return buf.getvalue()

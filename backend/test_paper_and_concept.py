@@ -50,6 +50,55 @@ class PaperAndConcept(unittest.TestCase):
         for item in content["dg_left"] + content["dg_right"] + [content["dg_left_head"]]:
             self.assertIn(item, drawn)
 
+    def test_photo_direction_preserves_profile_and_legacy_choices(self):
+        for invalid in (None, "", "studio", "unknown", []):
+            self.assertEqual(C._concept_shot(invalid, {}), "studio")
+        for profile in ({"picture_style":"Flat, plain paper"}, {"picture_template":"custom"}):
+            self.assertEqual(C._concept_shot("detail", profile), "studio")
+        self.assertEqual(C._concept_shot("workbench", {}, "sketch"), "studio")
+
+    def test_no_invented_progress_counter_on_workbench(self):
+        plan = dict(image_concept="Sheet headed ‘Step 1 of 10’ beside Import sample project.",
+                    image_words=["Step 1 of 10", "Import sample project", "12 fields"])
+        C._ground_shot_labels(plan, "Replace 12 fields with one click.")
+        self.assertEqual(plan["image_words"], ["Import sample project", "12 fields"])
+        self.assertNotIn("Step 1", plan["image_concept"])
+        self.assertIn("Import sample project", plan["image_concept"])
+
+    def test_first_shot_framing_leaves_profile_rotation_in_charge(self):
+        for shot, layout in (("sequence","poster"), ("workbench","classic"), ("detail","editorial")):
+            self.assertEqual(C._concept_layout({"concept_shot":shot}, {}),layout)
+            self.assertEqual(C._concept_layout({"concept_shot":shot}, {"concept_layout":"classic"}),"editorial")
+
+    def test_location_review_uses_photo_and_no_extra_metaphor(self):
+        for shot in ("detail", "workbench", "sequence"):
+            post = dict(concept_shot=shot, image_concept="A torn parcel on a conveyor.",
+                        image_words=["RETURNS"], card_headline="Inspect the return.",
+                        metaphor_concept="Unrelated studio picture", concept_look="still")
+            with patch.object(C, "_checked_image", return_value=None) as check:
+                self.assertIsNone(C._concept_image(post, {}, C._ed_theme("light"), "Alex"))
+                check.assert_called_once()
+                self.assertEqual(check.call_args.kwargs["ratio"], "4:3")
+                prompt, review = check.call_args.args
+                self.assertIn(C._LOCATION_SHOTS[shot], prompt)
+                self.assertIn("RETURNS", prompt)
+                self.assertIn("real working environment", review)
+                self.assertNotIn("Unrelated studio picture", prompt)
+                self.assertNotIn("concept_layout", post)
+
+    def test_caption_never_covers_a_location_photo(self):
+        photo = Image.new("RGB", (1080,810), (19,70,101))
+        theme = dict(C._ed_theme("light"), mark="text")
+        with patch.object(C, "_SCALE", 1):
+            for layout in C._CONCEPT_LAYOUTS:
+                post = dict(concept_shot="workbench", concept_layout=layout,
+                            card_headline="The work starts here.")
+                card = C._letter_concept(photo, post, theme, "Alex")
+                y = 0 if layout=="poster" else 540
+                self.assertEqual(card.crop((0,y,1080,y+810)).tobytes(), photo.tobytes())
+            with self.assertRaisesRegex(ValueError, "aspect ratio"):
+                C._letter_concept(Image.new("RGB",(400,500)),post,theme,"Alex")
+
     def test_layout_rotation_and_saved_drafts(self):
         for last, expected in zip(C._CONCEPT_LAYOUTS, ("editorial", "poster", "classic")):
             self.assertEqual(C._concept_layout({}, {"concept_layout":last}), expected)
