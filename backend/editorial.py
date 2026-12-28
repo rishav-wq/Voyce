@@ -801,6 +801,12 @@ def _turn_layout(content, company, L, author, avatar):
     name, title = _who(company, author)
     a, b = _turn_pair(content)
     wins = content.get("turn_wins", True) is not False
+    # What each line is, in the post's own words (28 Dec 2026: "sits on the CTO's list" above "sits on a BU head's
+    # scorecard" read as one card contradicting itself). Both or neither, one line each.
+    heads = [" ".join(str(content.get(k) or "").split()).upper() for k in ("dg_left_head", "dg_right_head")]
+    fh = sans(34, "bold", L["font"])
+    heads = heads if all(heads) and heads[0] != heads[1] and all(fh.getlength(h) <= W - 2 * M for h in heads) else []
+    label = 62 * S if heads else 0
     _mark(d, t, L, M, px=32)
     max_w = W - 2 * M
     top, bottom = 160 * S, 1150 * S - 40 * S
@@ -816,16 +822,20 @@ def _turn_layout(content, company, L, author, avatar):
         ha = _measure_rich(d, wa, max_w, fa, fa, gap)[1]
         hb = _measure_rich(d, wb, max_w, fb, fb, gap)[1]
         between = int(px * S * 0.9)
-        if ha + hb + between <= bottom - top:
-            fit = (fa, fb, wa, wb, gap, ha + hb + between, between)
+        if ha + hb + between + 2 * label <= bottom - top:
+            fit = (fa, fb, wa, wb, gap, ha + hb + between + 2 * label, between)
             break
     if not fit:
         return None
     fa, fb, wa, wb, gap, total, between = fit
     y = top + (bottom - top - total) // 2
     loser = t["muted"] if wins else t["ink"]
-    y = _draw_rich(d, wa, M, y, max_w, fa, fa, loser, loser if wins else t["accent"], gap)
-    _draw_rich(d, wb, M, y + between - gap, max_w, fb, fb, t["ink"], t["accent"], gap)
+    if heads:
+        d.text((M, y), heads[0], font=fh, fill=t["muted"])
+    y = _draw_rich(d, wa, M, y + label, max_w, fa, fa, loser, loser if wins else t["accent"], gap)
+    if heads:
+        d.text((M, y + between - gap), heads[1], font=fh, fill=_legible(t["accent"], t["bg"], t["ink"]))
+    _draw_rich(d, wb, M, y + between - gap + label, max_w, fb, fb, t["ink"], t["accent"], gap)
     _byline(img, d, t, L, name, title, H - M, avatar=avatar)
     return img
 

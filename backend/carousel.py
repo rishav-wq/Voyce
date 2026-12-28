@@ -3396,11 +3396,12 @@ def _check_auto_explainer(out, source):
 
 
 def generate_ai_image_post(raw_text: str, company: dict = None, force_format: str = None,
-                           has_photos: bool | None = None) -> dict:
+                           has_photos: bool | None = None, idea_plans: bool = True) -> dict:
     """LLM: pick the strongest idea → a concrete visual concept + caption for the post image.
     force_format pins the output to one of _IMAGE_FORMATS when the user chose the format
     explicitly instead of letting the model pick. has_photos: whether the author has uploaded photos
-    of themselves (looked up when not given), so "your_photo" is only chosen when one can be drawn."""
+    of themselves (looked up when not given), so "your_photo" is only chosen when one can be drawn.
+    idea_plans=False leaves out the two Idea picture plans, for a caller that never draws one."""
     from generator import _strip_markdown, drop_author_furniture
     n_photos = 0
     try:
@@ -3471,7 +3472,7 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "mr_myth": "...", "mr_reality": "...", "mr_verdict": "False|Myth|Not any more|Half true", "mr_when": "...",
 "mr_source": "...", "mr_reality_label": "...", "mr_myth_label": "...", "mr_emphasis": "...", "mr_design": "news|conversation|markup",
 "alt_text": "...", "key_line": "...", "post_text": "..."}}"""
-    if force_format in (None, "", "concept"):
+    if force_format == "concept" or (idea_plans and not force_format):
         prompt += """
 For format concept only, propose two different ways to show the same claim in this JSON response.
 Use the normal top-level fields for the best option. Add a second object "alternative" with only
@@ -3502,7 +3503,7 @@ qualifiers, negatives and quantities. Emphasis is an exact closing phrase includ
 or empty. Avoid repeating the first caption line. Omit short_headline if shortening changes meaning.
 Choose the most specific, credible option first. Never include explanations or reasoning."""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
-    if (force_format or result.get("format")) == "concept":
+    if (force_format or (idea_plans and result.get("format"))) == "concept":
         result = _choose_concept_plan(result, raw_text[:_FROM_TEXT_MAX], company)
 
     # ENFORCE the caption rule: the card carries the claim, the caption makes the case.

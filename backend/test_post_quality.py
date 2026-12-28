@@ -9,6 +9,16 @@ import llm
 
 
 class FinalEditTests(unittest.TestCase):
+    def test_a_reference_is_never_split_across_paragraphs(self):
+        # Neha's live post, 24 Dec 2026: "s.393(1), Sl." and, a paragraph below, "6(iii)"
+        text = ("I get this question every week. The answer sits in the new Act. Fees fall under s.393(1), Sl. 6(iii) "
+                "(earlier 194J): 10% above the limit. Mr. Rao asked about No. 4 as well. It is due on the 7th.")
+        out = autonomous._format_linkedin_post(text)
+        for whole in ("Sl. 6(iii)", "Mr. Rao", "No. 4"):
+            self.assertIn(whole, out)
+        self.assertEqual(len(out.split("\n\n")), 2)
+        self.assertEqual(" ".join(out.split()), text)
+
     def test_short_source_has_no_word_floor(self):
         note = "On Tuesday I asked the supplier for a delivery date. I am waiting for a reply."
         for prompt in (generator.SYSTEM_PROMPT, autonomous._PERSONAL_QUALITY_RULES,

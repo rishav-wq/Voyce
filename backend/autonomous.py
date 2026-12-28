@@ -1618,6 +1618,7 @@ _REAL_PICTURES = ("photo", "your_photo", "work", "upload", "album", "moment", "c
 _LINE_KINDS = ("quote", "poster", "object", "quote_card", "statement_card", "note_card", "dark_note", "page_card",
                "object_quote")
 ROTATE_LAST = 2
+TEACHING_CARDS = os.getenv("TEACHING_CARDS", "1") != "0"   # daily_formats.teaching; 0 = the pictures before 28 Dec 2026
 
 
 def _kind_key(fmt, kind, design=""):
@@ -1640,6 +1641,21 @@ def _recent_kinds(company_id: str, n: int = ROTATE_LAST) -> list:
                 or ("carousel" if r.get("post_format") == "carousel" else "text") for r in rows]
     except Exception:
         return []
+
+
+def _last_cards(company_id: str) -> dict:
+    """The kinds of the author's latest comparison and cheat sheet, and the background of their latest picture, so the
+    next teaching card is drawn another way (28 Dec 2026)."""
+    def last(field, query):
+        row = db.post_log.find_one({"company_id": company_id, "status": {"$ne": "failed"}, **query},
+                                   {"_id": 0, field: 1}, sort=[("timestamp", -1)]) or {}
+        return row.get(field) or ""
+    try:
+        return {"compare": last("picture_kind", {"picture_kind": {"$in": ["compare", "turn", "levels", "pair_matrix"]}}),
+                "sheet": last("picture_kind", {"picture_format": "cheat_sheet"}),
+                "band": last("picture_band", {"picture_band": {"$exists": True}})}
+    except Exception:
+        return {}
 
 
 _OPINION_TYPES = ("hot_take", "prediction", "trend_reaction", "trend_commentary", "myth_vs_reality", "teardown",
@@ -1915,7 +1931,8 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                 lambda: li.author_for_profile(company, company.get("user_id", "")))
             if matched:
                 return matched
-        content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos)
+        # Auto never draws an Idea picture, so its two-plan brief isn't asked for (28 Dec 2026)
+        content = C.generate_ai_image_post(post_text, company=subject, has_photos=has_photos, idea_plans=not AUTO_ROUTE_V2)
         if content.get("post_shape") == "journey":   # how they got here: then and now, when the library has both
             try:
                 then_img, year, now_img = author_photos.then_now(company)
@@ -1950,6 +1967,17 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                     and _ai_pictures_this_week(company.get("id", "")) < DAILY_AI_PER_WEEK):
                 return None   # a story: the author's real photo or nothing; a card adds nothing to a moment
             content["format"] = "scene"   # an AI photo of the story's moment, made from the post, or nothing
+        # A teaching draft: a cheat sheet or a side-by-side table (28 Dec 2026). Their real photo, their own named
+        # framework, a chart of their numbers and a myth keep the card made for them.
+        own_card = (content.get("format") == "your_photo" or content.get("fw_name") or content.get("compare_kind") == "myth"
+                    or content.get("diagram_kind") in ("chart", "line", "share", "stat", "change"))
+        if AUTO_ROUTE_V2 and TEACHING_CARDS and not own_card and not company.get("card_prefer"):
+            import daily_formats
+            made = daily_formats.teaching(post_text, company, post_type, (content.get("post_shape") or "").lower(),
+                                          _recent_kinds(company.get("id", "")), _last_cards(company.get("id", "")),
+                                          lambda: li.author_for_profile(company, company.get("user_id", "")))
+            if made:
+                return made
         fmt = content.get("format")
         if AUTO_ROUTE_V2 and fmt in ("concept", "scene", "explainer", "notebook"):
             # No AI picture in Auto (Idea picture, sketch or notebook): the same point drawn exactly on the editorial
@@ -2551,6 +2579,11 @@ unverifiable stat{" AND no invented history" if history_rule else ""}{" AND no s
             "reason": "The automated review was unavailable. Please check the facts and wording."}
 
 
+# Full stops that don't end a sentence. 24 Dec 2026: a CA's live post read "s.393(1), Sl." and, a paragraph below, "6(iii)".
+_ABBREVIATION = re.compile(r"\b(?:Dr|Mr|Mrs|Ms|Prof|Adv|Rs|vs|approx|e\.g|i\.e|M/s)\.$")
+_NUMBERED = re.compile(r"\b(?:Sl|Sr|No|Nos|Sec|Art|Cl|Reg|Sch|Expl|Para|Fig|Ch|Vol|ss?|pp?)\.$", re.I)
+
+
 def _format_linkedin_post(text: str) -> str:
     """Normalize spacing and break up only walls of text (4+ sentences in one paragraph)."""
     # LinkedIn renders markdown literally — strip it to plain text
@@ -2584,8 +2617,9 @@ def _format_linkedin_post(text: str) -> str:
             s = s.strip()
             if not s:
                 continue
-            if sentences and re.fullmatch(r"\d+[.)]", sentences[-1]):
-                sentences[-1] += " " + s    # "2." is a list number, not a sentence
+            if sentences and (re.fullmatch(r"\d+[.)]", sentences[-1]) or _ABBREVIATION.search(sentences[-1])
+                              or (_NUMBERED.search(sentences[-1]) and re.match(r"[\d(]", s))):
+                sentences[-1] += " " + s    # "2." is a list number and "Sl. 6(iii)" one reference, not two sentences
             else:
                 sentences.append(s)
         if len(sentences) <= 3:

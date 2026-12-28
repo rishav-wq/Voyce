@@ -358,10 +358,10 @@ class Card:
         return ""
 
 
-def render(style, fields, company, author=None):
+def render(style, fields, company, author=None, dark=None):
     if style not in STYLES or not isinstance(fields,dict):
         raise CopyError("Choose a comparison style.")
-    card = Card(company, style in ("pair_editorial","pair_matrix","pair_photo"))
+    card = Card(company, style in ("pair_editorial","pair_matrix","pair_photo") if dark is None else dark)
     name, title = E._who(company,author)
     name = name or "Comparison"
     labels = [clean(fields.get(k)) for k in ("left","right")]

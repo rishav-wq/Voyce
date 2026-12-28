@@ -52,6 +52,50 @@ class DailyLayouts(unittest.TestCase):
                      "Title: Orders\nNorth: 1\nNorth: 2", CHECK.rsplit("\n",1)[0]):
             self.assertIsNone(D.structured(text), text)
 
+    def test_queue_menu_ids_are_unique(self):
+        # 28 Dec 2026: two boxes shared the name dp-photos, so the author's own photos were drawn into the hidden one
+        from collections import Counter
+        from pathlib import Path
+        import re
+        for page in ("dashboard.html", "index.html", "onboarding.html"):
+            html = (Path(__file__).resolve().parents[1]/"frontend"/page).read_text(encoding="utf8")
+            ids = Counter(re.findall(r'<[a-z][^>]*\sid="([^"$`{]+)"', html))
+            self.assertEqual([k for k, n in ids.items() if n > 1 and k.startswith("dp-")], [], page)
+
+    TABLE = dict(title="Two ways to brief", left="By call", right="In writing",
+                 rows=[["Speed", "Same day", "Two days"], ["Record", "None", "Kept"], ["Best for", "Small jobs", "Big jobs"]])
+    LIST = dict(kind="check", title="Is the brief ready?", note="Fix each gap before the call.",
+                rows=[["Buyer", "Is there a named person?"], ["Date", "Is the deadline agreed?"],
+                      ["Owner", "Can one person decide?"], ["Money", "Has the sponsor agreed?"]])
+
+    def test_teaching_drafts_get_a_checked_card(self):
+        def go(shape, kind="", recent=(), last=None, reply=None, ok=True):
+            with patch("carousel.generate_json", side_effect=[reply, {"ok": ok, "why": "x"}]) as ask:
+                got = D.teaching("A post about briefs.", PROFILE, kind, shape, list(recent), last or {}, lambda: None)
+            return got, ask.call_count
+        got, calls = go("contrast", reply=dict(self.TABLE))
+        self.assertEqual((got["kind"], got["format"], got["band"], calls), ("pair_matrix", "compare", "dark", 2))
+        got, _ = go("list", reply=dict(self.LIST), last={"band": "dark"})   # never two dark pages running
+        self.assertEqual((got["kind"], got["band"]), ("sheet_check", "paper"))
+        self.assertIsNone(go("list", reply=dict(self.LIST), ok=False)[0])   # not said by the post: the usual picture
+        self.assertIsNone(go("list", reply={})[0])
+        for shape, recent, last in [("contrast", ["compare"], {}), ("contrast", [], {"compare": "pair_matrix"}),
+                                    ("list", ["text", "cheat_sheet"], {}), ("claim", [], {}), ("moment", [], {})]:
+            self.assertEqual(go(shape, recent=recent, last=last), (None, 0), (shape, recent, last))
+
+    def test_checklists_can_be_ticked_and_fit(self):
+        import cheat_sheets as S
+        bad = {**self.LIST, "rows": [["Buyer", "Who is the buyer?"], *self.LIST["rows"][1:]]}
+        with patch("carousel.generate_json", side_effect=[bad, dict(self.LIST)]) as ask:
+            fields, _, _ = S.make("A post about briefs.", "sheet_auto", PROFILE)
+        self.assertEqual((ask.call_count, S.not_tickable(fields)), (2, []))
+        long = {**self.LIST, "rows": [["Buyer", "Is there one named person " * 9 + "?"], *self.LIST["rows"][1:]]}
+        with patch("carousel.generate_json", side_effect=[long, dict(self.LIST)]):   # shortened once, not an error
+            self.assertEqual(S.make("A post about briefs.", "sheet_check", PROFILE)[0]["rows"], self.LIST["rows"])
+        with patch("carousel.generate_json", return_value=dict(self.LIST)) as ask:   # not the kind they just had
+            S.extract("A post about briefs.", "sheet_auto", avoid="score")
+        self.assertNotIn("score: ", ask.call_args.kwargs["system"])
+
     def test_menu_and_backend_agree(self):
         from pathlib import Path
         import re

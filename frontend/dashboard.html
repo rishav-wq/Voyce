@@ -3451,7 +3451,7 @@
       const chartExample = table.placeholder;
       const paired = () => ["pair_data","pair_slope"].includes(select.value);
       const copy = document.getElementById("dp-copy");
-      const photos = document.getElementById("dp-photos");
+      const photos = document.getElementById("dp-pair");
       const ai = document.getElementById("dp-ai");
       const emphasis = document.getElementById("dp-emphasis");
       const apply = document.getElementById("dp-apply");
@@ -3608,7 +3608,7 @@
             <label for="dp-emphasis">Emphasise a phrase (optional)</label>
             <input id="dp-emphasis" maxlength="80" placeholder="Up to four words from the picture">
           </div>
-          <div id="dp-photos" hidden>
+          <div id="dp-pair" hidden>
             <label for="dp-before">Before</label>
             <input id="dp-before" type="file" accept="image/jpeg,image/png,image/webp">
             <label for="dp-after">After</label>

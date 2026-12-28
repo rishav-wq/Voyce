@@ -1555,7 +1555,8 @@ def compare_card(t: dict, title: str, left_head: str, right_head: str, left: lis
         if _contrast(label,fill) < 4.5:
             label = max(((255,255,255),(0,0,0)), key=lambda c:_contrast(c,fill))
         _write(d,head,fh,x+pad,y+(header-height(head,fh))//2-4*S,tw,label,gap)
-        bg = _accent_tint(t) if k else _soft(t)
+        # Plain for the first, white for the second: a dark accent's tint made both columns grey.
+        bg = (C._mix(t["bg"],(255,255,255),.85) if k else C._mix(t["bg"],t["ink"],.04)) if _light(t) else (_accent_tint(t) if k else _soft(t))
         d.rectangle((x,y+header,x+cw,bottom),bg)
         ink = max((t["ink"],(255,255,255),(20,20,20)), key=lambda c:_contrast(c,bg)) if _contrast(t["ink"],bg)<4.5 else t["ink"]
         ry = y+header
@@ -2425,7 +2426,7 @@ def _serif(px: float, bold: bool = False):
         return _body(px, bold=bold)
 
 
-def _hand_words(img, words: list, font, x: int, y: int, ink, rnd, marks, marker) -> list:
+def _hand_words(img, words: list, font, x: int, y: int, ink, rnd, marks) -> list:
     """Each word drawn on its own, a hair rotated, raised and resized, so the line reads as written by hand rather
     than typeset. The boxes drawn, for underlining."""
     sp = C._tw(ImageDraw.Draw(img), " ", font)
@@ -2447,14 +2448,6 @@ def _hand_words(img, words: list, font, x: int, y: int, ink, rnd, marks, marker)
         tiles.append((tile, (x - pad, y - pad + dy)))
         boxes.append((w, x, y + dy, x + bb[2] - bb[0], y + dy + bb[3]))
         x += bb[2] - bb[0] + sp
-    hot = [box for box,marked in zip(boxes,marks) if marked]
-    if hot:
-        # Lay the translucent-looking marker under the pen, never over the letters.
-        x0, x1 = hot[0][1]-9*S, hot[-1][3]+12*S
-        base = max(box[4] for box in hot) - int(font.size*.10)
-        h = int(font.size*.35)
-        ImageDraw.Draw(img).polygon([(x0,base-h+4*S),(x1,base-h-5*S),
-                                     (x1-6*S,base+3*S),(x0-5*S,base+8*S)],fill=marker)
     for tile,pos in tiles:
         img.paste(ink, (pos[0],pos[1],pos[0]+tile.width,pos[1]+tile.height), tile)
     return boxes
@@ -2512,22 +2505,20 @@ def note_card(accent, line: str, emphasis: str = "", sig: str = "", surface: str
     else:
         raise OverflowError("Note too dense")
     y = (H-height)//2 - (40*S if sig else 0)
-    marker = C._mix(t["bg"],t["accent"],.25)
     if t["surface"] == "paper":
         # Faint stationery rules stay behind the handwriting.
         rule = C._mix(t["bg"],pen,.12)
         for ry in range((y+_lh(d,f)) % (step//2),H,step//2):
             d.line((0,ry,W,ry),fill=rule,width=2*S)
         d.line((mx-48*S,0,mx-48*S,H),fill=C._mix(t["bg"],(195,80,52),.38),width=3*S)
-        marker = (255,224,125)
     for i,ln in enumerate(lines):
         if i == turn:
             y += pause
         x = mx + int(rnd.uniform(-6, 10) * S)
         boxes = _hand_words(img, [w for w,_ in ln], f, x, y, pen, rnd,
-                            [hot for _,hot in ln], marker)
+                            [hot for _,hot in ln])
         hot = [box for box,(_,marked) in zip(boxes,ln) if marked]
-        if hot and surface != "paper":
+        if hot:   # an underline in the author's colour; Rishav: never a highlighter behind the words
             ux0, ux1 = hot[0][1] - 6 * S, hot[-1][3] + 8 * S
             uy = max(b[4] for b in hot) + 10 * S
             _wobble(d, (ux0, uy), (ux1, uy + int(rnd.uniform(-4, 4) * S)), t["accent"], max(3, 7 * S), rnd, 2.0)

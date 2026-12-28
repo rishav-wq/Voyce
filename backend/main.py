@@ -2658,8 +2658,7 @@ async def generate_image_manual(request: GenerateRequest, x_token: str = Header(
                 author = li.author_for_profile(profile, user["id"])
                 if is_sheet:
                     import cheat_sheets
-                    fields = cheat_sheets.extract(text, style)
-                    img, alt = cheat_sheets.render(fields, owner, author)
+                    fields, img, alt = cheat_sheets.make(text, style, owner, author)
                     style = "sheet_" + fields["kind"]
                 else:
                     fields = (request.comparison if style in ("pair_photo", "pair_data", "pair_slope")
