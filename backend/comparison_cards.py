@@ -391,7 +391,8 @@ def render(style, fields, company, author=None):
     if style == "pair_slope":   # this scale does not start at zero, so the card says so
         values = [v for _, a, b in rows for v in (a, b)]
         caption = f"Scale {min(values)} to {max(values)}"
-    foot = card.foot(clean(fields.get("source")) or caption, title)
+    footer = " · ".join(filter(None, (caption, clean(fields.get("source")))))
+    foot = card.foot(footer, title)
     if not foot:
         card.settle(130)
     if style == "pair_edit":

@@ -647,9 +647,52 @@ def _cover(s, t, key, name, title, avatar, total, end=False):
     return img
 
 
+def _count_pair(slide):
+    """Only illustrate explicit counts. Leave dates, comparisons and qualified claims alone."""
+    value = slide.get("text") or ""
+    if len(value) > 80 or slide.get("mark") or len(slide.get("sub") or "") > 90:
+        return None
+    match = re.fullmatch(
+        r"(?:[A-Za-z]+(?: [A-Za-z]+){0,5} (?:account(?:s)? for|represent(?:s)?) )?"
+        r"([1-9][0-9]?) (?:out )?of (?:the )?([1-9][0-9]?) "
+        r"(returns|orders|customers|requests|replies|buyers|deals|leads|teams|tickets|cases|sales|reviews)[.]?",
+        value, re.I)
+    if match and not re.search(r"\b(?:no|not|never|cannot|neither|if|may|might|could|would|should|will)\b", value, re.I):
+        part,total = map(int,match.group(1,2))
+        if part < total:
+            return part,total
+    return None
+
+
+def _count_grid(d, pair, x, y, width, scale, bg, ink, hot):
+    """One mark per item, read left to right. Hollow marks remain distinct without colour."""
+    part,total = pair
+    rows = 3 if total > 32 else 2 if total > 16 else 1
+    columns = (total + rows - 1) // rows
+    step = min(58*scale, width//columns)
+    radius = step*3//8
+    y += (174*scale - rows*step)//2
+    muted = C._mix(bg, ink, .48)
+    for i in range(total):
+        row,col = divmod(i,columns)
+        cx,cy = x+col*step+step//2,y+row*step+step//2
+        d.ellipse((cx-radius,cy-radius,cx+radius,cy+radius),
+                  fill=hot if i<part else None, outline=hot if i<part else muted, width=3*scale)
+
+
 def _line(s, t, key, num, total):
     img, d = _page(t)
     _mark(d, t, num, total, key)
+    pair = _count_pair(s)
+    if pair:
+        f, lines, h = _fit(d, s["text"], (102, 94, 86, 78), lambda p: _disp(p, key), CW, 480*S, 5, 1.1)
+        if h <= 480*S:
+            _draw_lines(d, _balance(d, s["text"], f, lines, CW), f, M, 200*S, t["ink"], 1.1)
+            _count_grid(d, pair, M, 714*S, CW, S, t["bg"], t["ink"], t["accent_text"])
+            if s.get("sub"):
+                fs, ls, _ = _fit(d, s["sub"], (56, 50, 44), lambda p: _body(p, key), CW, 250*S, 4, 1.2)
+                _draw_lines(d, ls, fs, M, 938*S, t["body"], 1.2)
+            return img
     f, lines, h = _fit(d, s["text"], (92, 84, 76, 68), lambda p: _disp(p, key), CW, 620 * S, 6, 1.1)
     lines = _balance(d, s["text"], f, lines, CW)
     y = _draw_lines(d, lines, f, M, 300 * S, t["ink"], 1.1)

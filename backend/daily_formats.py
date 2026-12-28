@@ -10,8 +10,12 @@ import narrative_scenes
 import report_charts
 
 PAIRS = ("pair_editorial", "pair_edit", "pair_matrix", "pair_bridge")
+DATA_PAIRS = ("pair_data", "pair_slope")
 MYTHS = ("myth_news", "myth_conversation", "myth_markup")
-STYLES = frozenset(cheat_sheets.STYLES) | set(PAIRS + MYTHS + ("chart",))
+COPY_CARDS = ("quote_card", "note_card", "page_card", "list_card", "steps_card")
+AI_CHOICES = ("concept", "explainer", "notebook")
+MANUAL = DATA_PAIRS + COPY_CARDS + AI_CHOICES + ("pair_photo",)
+STYLES = frozenset(cheat_sheets.STYLES) | set(PAIRS + MANUAL + MYTHS + ("chart",))
 
 
 def _structured(text):
@@ -100,9 +104,86 @@ def suggestion(text, company):
     mode = pick["variant"]
     if mode == "myth":
         mode = "myth_news"
-    if mode in STYLES and mode != "chart":
+    if mode in STYLES and mode != "chart" and mode not in MANUAL:
         return dict(mode=mode, reason=pick["reason"])
     return {}
+
+
+def card_copy(raw, mode, emphasis=""):
+    """Author-edited copy for one picture. Never rewrite the saved caption."""
+    import designs
+    lines = [" ".join(line.split()) for line in raw.splitlines() if line.strip()]
+    if not lines or mode not in COPY_CARDS:
+        raise ValueError("Add the words for this picture.")
+    fields = dict(format=mode, forced=True)
+    if mode in ("list_card", "steps_card"):
+        if not 3 <= len(lines) <= 7 or len(lines[0]) > 75 or max(map(len, lines[1:])) > 75:
+            raise ValueError("Use a heading and 2–6 items on separate lines, up to 75 characters each.")
+        items = designs.points_from(lines[1:])
+        if len(items) != len(lines)-1:
+            raise ValueError("Include text for each item.")
+        if mode == "steps_card":
+            fields.update(format="diagram", diagram_kind="steps", dg_title=lines[0], dg_items=items)
+        else:
+            fields.update(card_headline=lines[0], card_points=items)
+    elif mode == "page_card":
+        if len(lines) < 2 or len(" ".join(lines[:-1])) > 360 or len(lines[-1]) > 140:
+            raise ValueError("Add a passage up to 360 characters and a closing line up to 140 characters.")
+        fields.update(page_setup=" ".join(lines[:-1]), card_headline=lines[-1])
+    else:
+        line = " ".join(lines)
+        if len(line) > 140:
+            raise ValueError("Use a complete thought up to 140 characters.")
+        emphasis = " ".join(emphasis.split())
+        if emphasis and (len(emphasis.split()) > 4 or not any(mark for _, mark in designs._tokens(line, emphasis))):
+            raise ValueError("Choose up to four consecutive words from the picture text to emphasise.")
+        fields.update(card_headline=line, card_emphasis=emphasis)
+    fields["alt_text"] = "\n".join(lines)
+    return mode, fields
+
+
+def requested_image(text, company, author, mode, fields=None):
+    import carousel as C
+    if mode in AI_CHOICES:
+        if mode == "concept":
+            import sketch_banner
+            if sketch_banner.template_of(company):
+                own = sketch_banner.make(text, company, tries=2, keep_best=True)
+                if not own:
+                    raise ValueError("Your custom design could not be drawn. Your draft is unchanged.")
+                return dict(png=own["png"], format=mode, kind="sketch_banner", alt=own.get("alt") or text)
+        fields = C.generate_ai_image_post(text, company, force_format=mode)
+        # Review the image against the saved caption, not a model rewrite.
+        fields = dict(fields, forced=True, post_text=text)
+        if fields.get("format") != mode:
+            raise ValueError("This post needs more detail for that picture. Your draft is unchanged.")
+    if not fields:
+        raise ValueError("Add the words for this picture.")
+    meta = {}
+    png = C.render_ai_image_png(fields, company, author=author, meta=meta)
+    expected = "diagram" if mode == "steps_card" else mode
+    if not png or meta.get("format") != expected:
+        if mode in AI_CHOICES:
+            raise ValueError("The AI picture did not pass review. No AI picture was charged. Your draft is unchanged.")
+        raise ValueError("Shorten the copy to fit this layout. Your draft is unchanged.")
+    return dict(png=png, format=expected, kind=meta.get("kind") or expected, design=meta.get("design", ""),
+                alt=meta.get("alt") or fields.get("alt_text") or fields.get("card_headline") or text)
+
+
+def paired_table(raw, mode):
+    """Manual only. Keep the original units and precision, never ask a model for numbers."""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    if mode not in DATA_PAIRS or len(lines) != 5 or not lines[0].lower().startswith("title:"):
+        raise ValueError("Use a Title line, a header like Stage | April | May and three rows.")
+    title = lines[0].split(":", 1)[1].strip()
+    header = [part.strip() for part in lines[1].split("|")]
+    if not title or len(header) != 3 or not all(header):
+        raise ValueError("Include a title with units, a category and two period names.")
+    data = "\n".join(lines[2:])
+    rows = comparison_cards.numbers(data)
+    if len({comparison_cards.clean(row[0]).casefold() for row in rows}) != 3:
+        raise ValueError("Give the three rows distinct labels.")
+    return mode, dict(title=title, left=header[1], right=header[2], data=data)
 
 
 def render(text, company, author, mode, exact=None, source=""):
@@ -111,6 +192,8 @@ def render(text, company, author, mode, exact=None, source=""):
         raise ValueError("Choose a layout and save the caption first.")
     fields = exact[1] if exact and exact[0] == mode else None
     design = ""
+    if mode in COPY_CARDS + AI_CHOICES:
+        return requested_image(text, company, author, mode, fields)
     if mode == "chart":
         if not fields:
             raise ValueError("Use a title and labelled lines, or paste a supported table. Use the same unit for every value.")
@@ -134,8 +217,18 @@ def render(text, company, author, mode, exact=None, source=""):
         fields = fields or cheat_sheets.extract(text, mode)
         img, alt = cheat_sheets.render(fields, company, author)
         fmt, kind = "cheat_sheet", "sheet_" + fields["kind"]
-    elif mode in PAIRS:
-        fields = fields or comparison_cards.from_post(text, mode)
+    elif mode == "pair_photo":
+        if not fields:
+            raise ValueError("Choose two photos.")
+        img, alt = comparison_cards.render(mode, fields, company, author)
+        fmt, kind = "compare", mode
+    elif mode in PAIRS + DATA_PAIRS:
+        if mode in DATA_PAIRS:
+            if not fields:
+                raise ValueError("Enter a table with two periods and three rows.")
+            fields = dict(fields, source=source)
+        else:
+            fields = fields or comparison_cards.from_post(text, mode)
         img, alt = comparison_cards.render(mode, fields, company, author)
         fmt, kind = "compare", mode
     else:

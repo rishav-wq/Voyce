@@ -240,6 +240,12 @@ class Page:
     def line(self,s):
         sub=s.get("sub")
         quote=s["text"].endswith(("”","’",chr(34))) and s["text"].startswith(('“','"','‘'))
+        pair = L._count_pair(s)
+        if pair:
+            self.text(s["text"], (80,183,920,485), 116, focus=True)
+            L._count_grid(self.d, pair, 80, 737, 920, 1, self.bg, self.ink, self.hot)
+            self.text(sub, (80,900,920,255), 59, "regular")
+            return
         if quote:
             self.d.rounded_rectangle((80,250,1000,824),25,fill=self.ink)
             self.text(s["text"],(126,280,828,510),92,color=self.bg)

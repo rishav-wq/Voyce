@@ -91,10 +91,33 @@ def _block_h(d, text: str, f, max_w: int, gap: int, emph: str = "") -> int:
     return n * _step(d, f) + gap * max(0, n - 1) + (_lh(d, f) - _step(d, f)) if n else 0
 
 
-def _write(d, text: str, f, x: int, y: int, max_w: int, ink, gap: int, emph: str = "", accent=None) -> int:
+def _balance_ending(d, lines, f, width):
+    """Keep the final word with its neighbour, preserving tokens, emphasis and line count."""
+    if len(lines) < 2 or len(lines[-1]) != 1:
+        return lines
+    # Borrow through a two-word line if the previous line has space to spare.
+    trial = [row[:] for row in lines]
+    for i in range(len(trial)-1, 0, -1):
+        if len(trial[i-1]) < 2:
+            break
+        pair = trial[i-1][-1:] + trial[i]
+        if _line_w(d, pair, f) > width:
+            break
+        trial[i-1].pop()
+        trial[i] = pair
+        if len(trial[i-1]) >= 2:
+            return trial
+    return lines
+
+
+def _write(d, text: str, f, x: int, y: int, max_w: int, ink, gap: int, emph: str = "", accent=None,
+           *, balance=False) -> int:
     """Wrapped text, the emphasis phrase in the accent colour (never a highlighter box). The new y."""
     sp = C._tw(d, " ", f)
-    for line in _wrap(d, text, f, max_w, emph):
+    lines = _wrap(d, text, f, max_w, emph)
+    if balance:
+        lines = _balance_ending(d, lines, f, max_w)
+    for line in lines:
         px = x
         for t, hot in line:
             d.text((px, y), t, font=f, fill=(accent or ink) if hot else ink)
@@ -1331,7 +1354,7 @@ def quote_card(t: dict, line: str, emph: str, sub: str, tag: str, name: str, tit
             y = _write(d, " ".join(w for w,_ in ln), f, M, y, mw, t["ink"], 18*S)
         y = _write(d, tail, italic, M, y, mw, accent, 18*S)
     else:
-        y = _write(d, line, f, M, y, mw, t["ink"], 18*S, emph, accent)
+        y = _write(d, line, f, M, y, mw, t["ink"], 18*S, emph, accent, balance=True)
     if sub:
         _write(d, sub, fs, M, y + 40 * S - 18 * S, mw, t["body"], 10 * S)
     d.rectangle([M, foot, W - M, foot + 2 * S], fill=t["rule"])
@@ -2576,7 +2599,7 @@ def page_card(accent, setup: str, claim: str, byline: str = "") -> Image.Image:
             y = _write(d," ".join(w for w,_ in ln),fr,mx,y,mw,ink,gap)
         y += int(z * S * 1.1) - gap
     d.rectangle((mx-42*S,y+10*S,mx-32*S,y+hc),fill=t["accent"])
-    _write(d, claim, fb, mx, y, mw, ink, gap)
+    _write(d, claim, fb, mx, y, mw, ink, gap, balance=True)
     if byline:
         fs = _serif(30)
         txt = byline.upper()

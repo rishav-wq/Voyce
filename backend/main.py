@@ -2399,6 +2399,10 @@ def set_caption_learning(request: CaptionLearning, x_token: str = Header(None)):
 
 
 class DailyVisual(BaseModel):
+    card_copy: str = Field(default="", max_length=900)
+    photo_pair: list[str] = Field(default_factory=list, max_length=2)
+    confirm_ai: bool = Field(default=False, strict=True)
+    emphasis: str = Field(default="", max_length=80)
     chart_data: str = Field(default="", max_length=5000)
     chart_source: str = Field(default="", max_length=120)
     mode: str = Field(max_length=40)
@@ -2439,9 +2443,34 @@ def draw_daily_visual(pending_id: str, request: DailyVisual, x_token: str = Head
     _rate_limit(f"draftpic:{user['id']}", 20, 3600)
 
     def draw(text, company):
-        data = request.chart_data.strip() if request.mode == "chart" else ""
-        exact = daily_formats.structured(data or text)
         mode = request.mode
+        if mode in daily_formats.AI_CHOICES:
+            if not request.confirm_ai:
+                raise HTTPException(status_code=400, detail="Confirm the AI picture choice first.")
+            info = auth_module.get_gen_info(user["id"])
+            if info.get("ai_limit", 0) != -1 and info.get("ai_used", 0) >= info.get("ai_limit", 0):
+                raise HTTPException(status_code=402, detail=_ai_pictures_used_message(info))
+            exact = None
+        elif mode in daily_formats.COPY_CARDS:
+            try:
+                exact = daily_formats.card_copy(request.card_copy, mode, request.emphasis)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        elif mode == "pair_photo":
+            title = request.card_copy.strip()
+            if not title or len(title) > 75 or len(request.photo_pair) != 2:
+                raise HTTPException(status_code=400, detail="Enter a title up to 75 characters and choose two photos.")
+            if any(len(data) > 6_666_668 for data in request.photo_pair):
+                raise HTTPException(status_code=400, detail="Use two photos up to 5 MB each.")
+            exact = mode, dict(title=title, left="Before", right="After", images=request.photo_pair)
+        elif mode in daily_formats.DATA_PAIRS:
+            try:
+                exact = daily_formats.paired_table(request.chart_data.strip() or text, mode)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            data = request.chart_data.strip() if mode == "chart" else ""
+            exact = daily_formats.structured(data or text)
         if mode == "sheet_auto" and exact and exact[0].startswith("sheet_"):
             mode = exact[0]
         if mode != "chart" and (not exact or exact[0] != mode):
@@ -2452,7 +2481,10 @@ def draw_daily_visual(pending_id: str, request: DailyVisual, x_token: str = Head
         except (ValueError, OverflowError) as exc:
             raise HTTPException(status_code=400, detail=str(exc) or "Try shorter labels.") from exc
 
-    return draft_pictures.apply(pending, request.mode, custom=draw)
+    result = draft_pictures.apply(pending, request.mode, custom=draw)
+    if request.mode in daily_formats.AI_CHOICES:
+        auth_module.increment_ai_pics(user["id"])
+    return result
 
 
 class FormatResults(BaseModel):

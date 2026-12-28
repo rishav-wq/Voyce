@@ -3433,19 +3433,91 @@
         sheet_rewrite:"Two original lines with their replacements.", pair_editorial:"Two contrasting ideas or questions.",
         pair_edit:"Include both the original wording and its revision.", pair_bridge:"Show a missed handoff and the action that closes it.",
         pair_matrix:"Two options compared on three shared criteria.",
+        note_card:"A personal observation or practical takeaway, up to 140 characters.",
+        quote_card:"Choose a complete line that makes sense on its own, up to 140 characters.",
+        page_card:"Start with a short passage. Put the closing thought on a separate line.",
+        list_card:"Put a heading first, then 2–6 items on separate lines.",
+        steps_card:"Put a heading first, then 2–6 steps on separate lines in order.",
+        pair_photo:"Use two different photos in time order, up to 5 MB each. Give the comparison a short title.",
+        concept:"Illustrate the specific point of your post using your profile’s picture style.",
+        explainer:"Show a concrete example, contrast or process with short labels.",
+        notebook:"Turn a practical framework into an illustrated notebook page.",
+        pair_data:"Compare three categories across two periods with paired bars.",
+        pair_slope:"Show changes between two periods. Use paired bars if the values overlap.",
         chart:"Use the saved caption or paste separate data below. For a diagram, add a heading and labelled lines such as Before, Action and After."
       };
       const inputs = document.getElementById("dp-data");
+      const table = document.getElementById("dp-chart");
+      const chartExample = table.placeholder;
+      const paired = () => ["pair_data","pair_slope"].includes(select.value);
+      const copy = document.getElementById("dp-copy");
+      const photos = document.getElementById("dp-photos");
+      const ai = document.getElementById("dp-ai");
+      const emphasis = document.getElementById("dp-emphasis");
+      const apply = document.getElementById("dp-apply");
+      const edits = new Map();
+      const captionLines = (p.post_text || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      let lastMode = "";
       const help = () => {
-        inputs.hidden = select.value !== "chart";
+        if (lastMode && !copy.parentElement.hidden) edits.set(lastMode, copy.value);
+        const mode = select.value;
+        lastMode = mode;
+        const isPhoto = mode === "pair_photo";
+        photos.hidden = !isPhoto;
+        emphasis.parentElement.hidden = !["note_card","quote_card"].includes(mode);
+        emphasis.value = "";
+        ai.hidden = !["concept", "explainer", "notebook"].includes(mode);
+        apply.textContent = ai.hidden ? "Use this layout" : "Generate and apply · 1 AI picture";
+        copy.parentElement.hidden = !isPhoto && !["quote_card","note_card","page_card","list_card","steps_card"].includes(mode);
+        if (!copy.parentElement.hidden) {
+          const short = isPhoto || ["note_card","quote_card"].includes(mode);
+          document.getElementById("dp-copy-label").textContent = isPhoto ? "Comparison title" : "Words on this picture";
+          copy.rows = short ? 3 : 6;
+          copy.value = edits.get(mode) ?? (short ? captionLines[0] || "" : captionLines.join("\n"));
+        }
+        inputs.hidden = select.value !== "chart" && !paired();
+        table.placeholder = paired() ? "Title: Days to close\nStage | April | May\nSign | 9 | 5\nReview | 6 | 4\nDemo | 3 | 2" : chartExample;
+        table.rows = paired() ? 5 : 4;
+        document.getElementById("dp-table-help").textContent = paired()
+          ? "Use the table in your caption or paste one here. Include a title with units, two periods and three rows of non-negative numbers. No AI generation is needed."
+          : "Use 2–6 values in the same unit or a supported table with | between columns. Chart values are separate from the caption.";
         hint.textContent = tips[select.value] || "Include a belief and the evidence that corrects it."; };
       let touched = false;
-      select.onchange = () => { touched = true; help(); };
+      select.onchange = () => {
+        touched = true;
+        fit.textContent = "Choose a layout that fits the saved caption.";
+        document.getElementById("dp-progress").textContent = "";
+        help();
+      };
       help();
-      document.getElementById("dp-apply").onclick = () => {
+      apply.onclick = async () => {
         touched = true;
         const req = { mode: select.value, caption: p.post_text || "" };
-        if (select.value === "chart") {
+        const error = message => {
+          const status = document.getElementById("dp-progress");
+          status.setAttribute("data-error", "");
+          status.textContent = message;
+        };
+        if (!ai.hidden) req.confirm_ai = true;
+        if (!copy.parentElement.hidden) {
+          req.card_copy = copy.value.trim();
+          if (!emphasis.parentElement.hidden) req.emphasis = emphasis.value.trim();
+          if (!req.card_copy || req.card_copy.length > 900) return error("Enter the text for this picture, up to 900 characters.");
+        }
+        if (!photos.hidden) {
+          const files = Array.from(photos.querySelectorAll("input"), el => el.files[0]);
+          if (files.some(f => !f || f.size > 5000000)) return error("Choose two photos up to 5 MB each.");
+          select.disabled = apply.disabled = true;
+          try {
+            req.photo_pair = await Promise.all(files.map(_fileB64));
+          } catch (_) {
+            return error("Could not read these photos. Try another pair.");
+          } finally {
+            select.disabled = apply.disabled = false;
+          }
+          if (!select.isConnected) return;
+        }
+        if (!inputs.hidden) {
           req.chart_data = document.getElementById("dp-chart").value;
           req.chart_source = document.getElementById("dp-source").value;
         }
@@ -3474,7 +3546,7 @@
       const hasPic = p.format === "tweet_card" || p.format === "carousel";
       const m = _previewModal(); const body = document.getElementById("preview-modal-body"); m.style.display = "flex";
       body.innerHTML = `<div class="nt-head"><h3>${hasPic ? "Change the picture" : "Add a picture"}</h3>
-          <p>${p.format === "carousel" ? "It becomes one picture, and the lines about swiping come out." : "The words stay as they are. Only the picture changes."}</p></div>
+          <p>${p.format === "carousel" ? "Changing the picture replaces the carousel. We remove standalone prompts like ‘Swipe through’. Check the caption for other slide references." : "The words stay as they are. Only the picture changes."}</p></div>
         <div class="pm-sec">A new picture from this post</div>
         <p class="pm-hint">Voyce draws one that fits what the post says. It can use 1 AI picture from your plan.</p>
         <button type="button" class="act-btn primary" onclick="setDraftPicture('${pid}', {mode: 'make'})">Draw a picture</button>
@@ -3503,21 +3575,52 @@
               <option value="pair_edit">Draft and revision</option>
               <option value="pair_bridge">Missing handoff</option>
               <option value="pair_matrix">Decision matrix</option>
+              <option value="pair_data">Two periods, as bars</option>
+              <option value="pair_slope">Two periods, as lines</option>
             </optgroup>
             <optgroup label="Myth vs Truth">
               <option value="myth_news">Fact check</option>
               <option value="myth_conversation">Conversation</option>
               <option value="myth_markup">Editorial markup</option>
             </optgroup>
+            <optgroup label="Use my words">
+              <option value="quote_card">Quote card</option>
+              <option value="note_card">Handwritten note</option>
+              <option value="page_card">Book page</option>
+              <option value="list_card">List card</option>
+              <option value="steps_card">Steps diagram</option>
+            </optgroup>
+            <option value="pair_photo">Before and after photos</option>
             <option value="chart">Chart or labelled diagram</option>
+            <optgroup label="AI pictures · 1 picture each">
+              <option value="concept">Idea picture or custom design</option>
+              <option value="explainer">Explainer sketch</option>
+              <option value="notebook">Notebook</option>
+            </optgroup>
           </select>
           <p class="pm-hint" id="dp-help"></p>
+          <div hidden>
+            <label id="dp-copy-label" for="dp-copy">Words on this picture</label>
+            <textarea id="dp-copy" rows="4"></textarea>
+            <p class="pm-hint">Edits here only change the picture.</p>
+          </div>
+          <div hidden>
+            <label for="dp-emphasis">Emphasise a phrase (optional)</label>
+            <input id="dp-emphasis" maxlength="80" placeholder="Up to four words from the picture">
+          </div>
+          <div id="dp-photos" hidden>
+            <label for="dp-before">Before</label>
+            <input id="dp-before" type="file" accept="image/jpeg,image/png,image/webp">
+            <label for="dp-after">After</label>
+            <input id="dp-after" type="file" accept="image/jpeg,image/png,image/webp">
+          </div>
+          <p id="dp-ai" class="pm-hint" hidden>Generating sends the saved post and relevant profile context to AI providers for planning, drawing and review. A successful replacement uses one AI picture.</p>
           <div id="dp-data" hidden>
             <label for="dp-chart">Separate data (optional)</label>
             <textarea id="dp-chart" maxlength="5000" rows="4" placeholder="Title: Orders by region&#10;North: 24&#10;South: 31"></textarea>
             <label for="dp-source">Source (optional)</label>
             <input id="dp-source" maxlength="120" placeholder="April orders report">
-            <p class="pm-hint">Use 2–6 values in the same unit or a supported table with | between columns. The caption stays unchanged.</p>
+            <p class="pm-hint" id="dp-table-help"></p>
           </div>
           <button type="button" class="act-btn" id="dp-apply">Use this layout</button>
           <div id="dp-progress" role="status" aria-live="polite"></div>

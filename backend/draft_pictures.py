@@ -18,13 +18,20 @@ import ratelimit
 
 router = APIRouter()
 MODES = hook_card.STYLES + ("make", "photo", "upload", "none")
-# A carousel caption's lines about the slides ("Swipe through…", "Save this carousel") once it's one picture
-_SLIDES_LINE = re.compile(r"\bswip(e|ing)\b|\bcarousel\b|\b(each|every|these|the) slides?\b|\bslides? (below|ahead)\b", re.I)
+# Remove only complete navigation prompts. A reference to slides can carry the post's main point.
+_SLIDES_LINE = re.compile(
+    r"(?:swipe(?: through| left)?(?: (?:to (?:read|see|learn) more|for more|the slides))?"
+    r"|(?:save|read|see|check out) (?:this|the|these) (?:carousel|slides)(?: for later)?)"
+    r"[.!… →➡️👉👇]*", re.I,
+)
 
 
 def drop_slide_lines(text: str) -> str:
-    kept = [line for line in (text or "").splitlines() if not _SLIDES_LINE.search(line)]
-    out = re.sub(r"\n{3,}", "\n\n", "\n".join(kept)).strip()
+    lines = (text or "").splitlines(keepends=True)
+    kept = [line for line in lines if not _SLIDES_LINE.fullmatch(line.strip())]
+    if len(kept) == len(lines):
+        return text
+    out = re.sub(r"(\r?\n){3,}", r"\1\1", "".join(kept)).strip()
     return out or text
 
 
@@ -102,8 +109,15 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "", *, cu
     if pend.get("format") == "carousel":
         new_text = drop_slide_lines(text)
         if new_text != text:
-            upd.update(post_text=new_text, publish_text=new_text)
-            text = new_text
+            upd["post_text"] = text = new_text
+        # Keep any separately edited publication copy intact.
+        published = pend.get("publish_text")
+        if published:
+            cleaned = drop_slide_lines(published)
+            if cleaned != published:
+                upd["publish_text"] = cleaned
+        elif "post_text" in upd:
+            upd["publish_text"] = text
     if mode == "none":
         upd.update(format="text", asset_b64="", extra_b64=[], slide_previews=[], alt_text="", picture_format="")
     else:
@@ -125,6 +139,8 @@ def apply(pend: dict, mode: str, photo_id: str = "", upload_b64: str = "", *, cu
     match = {"id": pend["id"], "user_id": pend["user_id"], "status": "pending",
              "company_id": pend["company_id"], "post_text": pend.get("post_text"),
              "picture_revision": pend.get("picture_revision")}
+    if pend.get("format") == "carousel":
+        match["publish_text"] = pend.get("publish_text")
     if not db.pending_posts.update_one(match, {"$set": upd}).matched_count:
         raise HTTPException(status_code=409, detail="The draft changed. Refresh your queue and try again.")
     # Its log entry says which picture goes with it (4 Dec 2026: Maddiee swapped a work picture for his own photo and

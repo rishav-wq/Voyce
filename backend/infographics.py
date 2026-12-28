@@ -239,6 +239,10 @@ def takeaway(layout,head,rows):
     return f"Highest: {peak} · {c}, {r}"
 
 
+class _LabelCollision(ValueError):
+    pass
+
+
 class Graphic(Card):
     def center(self,s,x,y,w,h,size=37,ink=None):
         self.text(str(s),x,y,w,h,size,28,"bold",ink or self.ink,"center")
@@ -321,11 +325,11 @@ class Graphic(Card):
     def swimlane(self,roles,rows):
         w = 948//len(roles)
         step = 770//len(rows)
-        height = min(154,step-40)
+        height = min(164,step-32)
         for i,role in enumerate(roles):
             x = 72+i*w
             self.d.rounded_rectangle((x,348,x+w-12,1210),26,self.tint)
-            self.center(role,x+10,351,w-32,72,39,self.hot)
+            self.center(role,x+10,351,w-32,72,45,self.hot)
             self.d.line((x+24,424,x+w-36,424),fill=C._mix(self.tint,self.hot,.4),width=2)
         for i,(role,action) in enumerate(rows):
             x = 72+roles.index(role)*w
@@ -349,9 +353,9 @@ class Graphic(Card):
                     self.d.polygon([(end-direction*20,cy-14),(end,cy),(end-direction*20,cy+14)],self.hot)
             fill = GOLD if i==len(rows)-1 else C._mix(WHITE,self.bg,.06)
             self.d.rounded_rectangle((x+12,y,x+w-24,y+height),17,fill)
-            self.d.rounded_rectangle((x+22,y-15,x+84,y+26),15,INK,outline=fill,width=2)
-            self.center(f"{i+1:02}",x+22,y-14,62,39,28,fill)
-            self.center(action,x+20,y+30,w-52,height-46,37,INK)
+            self.d.rounded_rectangle((x+22,y-15,x+92,y+25),15,INK,outline=fill,width=2)
+            self.center(f"{i+1:02}",x+22,y-14,70,39,32,fill)
+            self.center(action,x+20,y+26,w-52,height-34,44,INK)
 
     def heatmap(self,head,rows):
         cells = [(v,row[0],col) for row in rows for col,v in zip(head[1:],row[1:])]
@@ -471,13 +475,25 @@ class Graphic(Card):
         self.text(str(total),72,origin-128,228,94,86,32,"display",self.hot)
 
     def scatter(self,head,rows):
+        # A larger label can block a later point. Retry the entire plot at the
+        # previous size so a previously valid dense series still fits.
+        original = self.image.copy()
+        start = len(self.alt)
+        try:
+            self._scatter(head,rows,44,40)
+        except _LabelCollision:
+            self.image.paste(original)
+            del self.alt[start:]
+            self._scatter(head,rows,36,33)
+
+    def _scatter(self,head,rows,peak_size,normal_size):
         xmax,ymax = [axis_limit(max(r[k] for r in rows) or Decimal(1)) for k in (1,2)]
         self.label_axes(head[2],head[1])
         for i in range(5):
             x,y = 242+i*161,1040-i*135
             self.d.line((242,y,886,y),fill=self.tint,width=3)
-            self.center(format(ymax*i/4,"f") if ymax*i%4 else int(ymax*i/4),72,y-26,150,52,32)
-            self.center(format(xmax*i/4,"f") if xmax*i%4 else int(xmax*i/4),x-77,1060,154,53,32)
+            self.center(format(ymax*i/4,"f") if ymax*i%4 else int(ymax*i/4),72,y-26,150,52,38)
+            self.center(format(xmax*i/4,"f") if xmax*i%4 else int(xmax*i/4),x-77,1060,154,53,38)
         points = [(242+round(x*644/xmax),1040-round(y*540/ymax)) for _,x,y in rows]
         peak = max(r[2] for r in rows)
         # Keep the halo only where it fits without hiding a neighbouring observation.
@@ -506,7 +522,7 @@ class Graphic(Card):
             highlight = y==peak
             candidates = [f"{name}  ·  {y}",name] if highlight else [name]
             for label in candidates:
-                size = 36 if highlight else 33
+                size = peak_size if highlight else normal_size
                 font = E.sans(size/E.S,"bold",self.font)
                 width = round(self.d.textlength(label,font=font))+8
                 if width>300 and label!=name:
@@ -527,7 +543,7 @@ class Graphic(Card):
                     continue
                 break
             else:
-                raise ValueError("The point labels overlap. Use fewer observations.")
+                raise _LabelCollision("The point labels overlap. Use fewer observations.")
 
     def label_axes(self,vertical,horizontal):
         self.center(vertical,72,350,936,75,40)

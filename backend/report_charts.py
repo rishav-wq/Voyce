@@ -159,6 +159,16 @@ def render(raw, layout, source="", company=None, wide=False):
         cx,cy,r=(1150,413,185) if wide else ((540,908,215) if both else (540,510,280))
         legend_y=705 if wide else (1195 if both else 921)
         n=len(metrics)
+        # Reserve room for single words at the sides before drawing the grid.
+        # Keep the full label and 30 px minimum, with the same radius floor as the report.
+        if not both and not wide:
+            for i,(key,_,_) in enumerate(metrics):
+                horizontal=abs(math.sin(2*math.pi*i/n))
+                if horizontal<0.01:
+                    continue
+                needed=max(d.textlength(word,font=font(30,0))/s for word in key.split())
+                available=(cx-pad-23-needed)/horizontal
+                r=min(r,max(215,math.floor(available)))
         def point(i,factor):
             theta=2*math.pi*i/n
             return cx+r*factor*math.sin(theta),cy-r*factor*math.cos(theta)

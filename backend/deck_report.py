@@ -192,6 +192,17 @@ def _line(s, t, num, total, **_):
     """One line on the page; the words of `mark` in the accent colour (never a marker box behind them)."""
     img, d = _page(t)
     _masthead(d, t, _.get("name", ""))
+    pair = L._count_pair(s)
+    if pair:
+        f, ls, height = _fit_bal(d, s["text"], (106, 98, 90, 82), lambda p: _serif(p, "medium"), CW, 475*S, 5, 1.1)
+        if height <= 475*S:
+            L._draw_lines(d, ls, f, M, 200*S, t["ink"], 1.1)
+            L._count_grid(d, pair, M, 710*S, CW, S, t["bg"], t["ink"], t["accent"])
+            if s.get("sub"):
+                fs, lss, _h = L._fit(d, s["sub"], (54, 48, 42), lambda p: _sans(p), CW, 230*S, 4, 1.2)
+                L._draw_lines(d, lss, fs, M, 930*S, t["body"], 1.2)
+            _foot(d, t, num, total)
+            return img
     y = 330 * S
     d.rectangle([M, y, M + 64 * S, y + 8 * S], fill=t["accent"])
     f, ls, _h = _fit_bal(d, s["text"], (92, 84, 76, 68), lambda p: _serif(p, "medium"), CW, 560 * S, 6, 1.1)
