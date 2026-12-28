@@ -1750,11 +1750,75 @@ def _unsupported_assignment(label, source):
     return bool(assignment and not _source_phrase(assignment.group(1), source))
 
 
+def _preserve_uncertain_owner(text, source):
+    """Restore an explicit source clause when rewriting turns uncertainty into inability."""
+    clause = re.compile(r"\b(?:nobody|no one) (?:knew|knows) who (could|can) ([a-z]+)\b", re.I)
+    for match in clause.finditer(source):
+        absolute = re.compile(r"\b(?:nobody|no one) " + match[1] + " " + match[2] + r"\b", re.I)
+        if absolute.search(source):
+            continue
+        def restore(found):
+            value = match[0]
+            return (value[:1].upper() if found[0][0].isupper() else value[:1].lower()) + value[1:]
+        text = absolute.sub(restore, text)
+    return text
+
+
+def _compact_concept_headline(plan, source, caption):
+    """Use a complete, source-backed alternative for this scene. Never trim a sentence to fit."""
+    short = plan.get("short_headline")
+    original = plan.get("card_headline")
+    if not isinstance(short, dict) or not isinstance(original, str):
+        return plan
+    line, evidence, anchor = (short.get(k) for k in ("line", "evidence", "anchor"))
+    if not all(isinstance(field, str) and field.strip() for field in (line, evidence, anchor)):
+        return plan
+    line = " ".join(line.split())
+    if not (4 <= len(line.split()) <= 10 and len(line) <= 72):
+        return plan
+    if not line.endswith((".", "?", "!")) or line.endswith("...") or _preserve_uncertain_owner(line, source) != line:
+        return plan
+    if (not _source_phrase(evidence, source) or not _source_phrase(anchor, evidence)
+            or not _source_phrase(anchor, line) or not _figures_stated(line, evidence)):
+        return plan
+    # Reject new certainty, missing qualifications, and reversals of a negative claim.
+    def words(text):
+        return set(re.findall(r"[\w']+", text.casefold().replace("’", "'")))
+
+    def negative(tokens):
+        return bool(tokens & {"no", "not", "never", "nobody", "nothing", "none", "cannot", "without"}
+                    or any(w.endswith("n't") for w in tokens))
+
+    before, after = words(evidence), words(line)
+    hedges = {"may", "might", "could", "sometimes", "often", "usually", "only", "unless", "if"}
+    absolutes = {"all", "always", "every", "everyone", "never", "must", "guaranteed"}
+    if (negative(before) != negative(after) or (before & hedges) - after
+            or (after & absolutes) - before):
+        return plan
+    first = next((s for s in caption.splitlines() if s.strip()), "")
+    if _source_phrase(line.rstrip(".!?"), first):
+        return plan
+    # Combining two fragments can name the subject with fewer words but slightly more letters.
+    combines = re.search(r"[.!?]\s+", original) and not re.search(r"[.!?]\s+", line)
+    if len(original.split()) <= 10 and not combines and not _source_phrase(original.strip().rstrip(".!?"), first):
+        return plan
+    if len(line) > len(original) + (6 if combines else 0) or len(line.split()) >= len(original.split()):
+        return plan
+    emphasis = short.get("emphasis")
+    if (not isinstance(emphasis, str) or not line.endswith(emphasis)
+            or not line.removesuffix(emphasis).endswith(" ")):
+        emphasis = ""
+    return dict(plan, card_headline=line, card_emphasis=emphasis, source_anchor=anchor)
+
+
 def _choose_concept_plan(result, source, company):
     """Prefer the writer's first idea on ties. Swap complete plans, never the caption."""
+    caption = str(result.get("post_text") or "")
+    result = _compact_concept_headline(result, source, caption)
     alternative = result.get("alternative")
     if not isinstance(alternative, dict):
         return result
+    alternative = _compact_concept_headline(alternative, source, caption)
 
     def fits(plan):
         for key in ("image_concept", "card_headline", "alt_text"):
@@ -3356,13 +3420,21 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
         prompt += """
 For format concept only, propose two different ways to show the same claim in this JSON response.
 Use the normal top-level fields for the best option. Add a second object "alternative" with only
-card_headline, card_emphasis, concept_shot, image_concept, image_words, reader_artifact, source_anchor and alt_text.
+card_headline, card_emphasis, concept_shot, image_concept, image_words, reader_artifact, source_anchor, short_headline and alt_text.
 One option shows a real action. The other uses one striking physical detail to reveal the consequence.
 Change the subject or moment, not just the camera angle. Both must support the same caption.
 Use no more than two short labels. Never invent a person's name, department or role assignment.
 Use direct language. Do not copy two whole sentences from the caption into the headline.
 Give each option a "source_anchor" field containing
 a concrete noun or phrase quoted exactly from the source and used verbatim in that headline.
+For EACH concept also return a short_headline object with line, emphasis, anchor and evidence.
+Line is one complete sentence of 4-10 words with final punctuation. Say exactly which problem or
+decision the image explains, in language the reader would use. Leave the resolution for the picture
+if it already shows the fix. No slogans, time references without context or invented stakes.
+Evidence is the exact sentence or contiguous passage from the input supporting that line.
+Anchor is a concrete phrase copied from both the evidence and the line. Preserve uncertainty,
+qualifiers, negatives and quantities. Emphasis is an exact closing phrase including punctuation,
+or empty. Avoid repeating the first caption line. Omit short_headline if shortening changes meaning.
 Choose the most specific, credible option first. Never include explanations or reasoning."""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
     if (force_format or result.get("format")) == "concept":
@@ -3571,6 +3643,8 @@ Return ONLY JSON: {{"post_text": "..."}}""",
     if force_format not in _IMAGE_FORMATS:
         out = _vary(out, company)
     if out["format"] == "concept":
+        out["post_text"] = _preserve_uncertain_owner(out["post_text"], raw_text)
+        out["card_headline"] = _preserve_uncertain_owner(out["card_headline"], raw_text)
         out["concept_shot"] = _concept_shot(g("concept_shot"), company)
         if out["concept_shot"] in _LOCATION_SHOTS:
             _ground_shot_labels(out, raw_text)

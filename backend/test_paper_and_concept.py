@@ -50,6 +50,55 @@ class PaperAndConcept(unittest.TestCase):
         for item in content["dg_left"] + content["dg_right"] + [content["dg_left_head"]]:
             self.assertIn(item, drawn)
 
+    def test_uncertainty_is_distinct_from_inability(self):
+        source = "On Friday, nobody knew who could sign."
+        self.assertEqual(C._preserve_uncertain_owner("Nobody could sign.",source),
+                         "Nobody knew who could sign.")
+        for text in ("Nobody could attend.", "Nobody knew who could sign."):
+            self.assertEqual(C._preserve_uncertain_owner(text,source),text)
+        both = source+" Nobody could sign."
+        self.assertEqual(C._preserve_uncertain_owner(both,both),both)
+
+    def test_concrete_sentence_can_replace_two_short_fragments(self):
+        source = "The approval matrix named groups. Nobody knew who could sign."
+        short = dict(line="The approval matrix named groups, not who could sign.",
+                     evidence=source,anchor="approval matrix")
+        plan = dict(card_headline="Every row named a group. Nobody knew who could sign.", short_headline=short)
+        self.assertEqual(C._choose_concept_plan(plan,source,{})["card_headline"],short["line"])
+
+    def test_short_headline_keeps_the_selected_scene(self):
+        source = "When a pricing exception landed on Friday, nobody knew who could sign."
+        short = dict(line="Nobody knew who could approve the pricing exception.",
+                     anchor="pricing exception", evidence=source, emphasis="the pricing exception.")
+        plan = dict(card_headline="On Friday we got a pricing exception and nobody knew who could sign.",
+                    card_emphasis="Friday", short_headline=short, image_concept="One unsigned request",
+                    post_text="The client had a matrix.", alt_text="An empty signature line.")
+        chosen = C._choose_concept_plan(plan,source,{})
+        self.assertEqual(chosen["card_headline"],short["line"])
+        self.assertEqual(chosen["card_emphasis"],short["emphasis"])
+        for key in ("post_text","image_concept","alt_text"):
+            self.assertEqual(chosen[key],plan[key])
+        invalid = dict(plan,short_headline=dict(short,emphasis="Friday"))
+        self.assertEqual(C._choose_concept_plan(invalid,source,{})["card_emphasis"],"")
+        for change in (dict(evidence="Nobody signed on Monday."), dict(anchor="the"),
+                       dict(line="Every pricing exception could get approved."),
+                       dict(line="Nobody could sign 20 pricing exception forms."),
+                       dict(line="Nobody could approve the pricing exception...")):
+            case = dict(plan, short_headline=dict(short,**change))
+            self.assertIs(C._choose_concept_plan(case,source,{}),case)
+        duplicate = dict(plan, post_text=short["line"]+"\nHere is what happened.")
+        self.assertIs(C._choose_concept_plan(duplicate,source,{}),duplicate)
+
+    def test_short_headline_preserves_conditions_and_concise_originals(self):
+        source = "The review may delay launch."
+        short = dict(line="The review delays launch.", anchor="review", evidence=source)
+        plan = dict(card_headline="Our team may have to delay the launch until the review ends.",
+                    short_headline=short)
+        self.assertIs(C._choose_concept_plan(plan,source,{}),plan)
+        brief = dict(plan,card_headline="Our review may delay the launch.",
+                     short_headline=dict(short,line=source))
+        self.assertIs(C._choose_concept_plan(brief,source,{}),brief)
+
     def test_concept_switch_keeps_all_visual_fields_together(self):
         source = "The approval matrix did not name an approver for the pricing exception."
         alternate = dict(card_headline="Who approves the pricing exception?",
