@@ -87,8 +87,9 @@ def _layout(heading: str, paragraphs: list[str], button: tuple[str, str] | None 
         parts.append(f'<img src="{html.escape(logo)}" alt="{html.escape(partner["brand"])}" height="22" '
                      'style="display:block;height:22px;width:auto;margin:0 0 20px;border:0;">')
     parts.append(f'<p style="font-size:17px;font-weight:600;color:#16181d;margin:0 0 14px;">{html.escape(heading)}</p>')
-    for p in paragraphs:
-        parts.append(f'<p style="font-size:15px;line-height:1.55;color:#333;margin:0 0 14px;">{p}</p>')
+    for p in paragraphs:   # a table (the week's results) stands on its own: it can't sit inside a paragraph
+        parts.append(p if p.startswith("<table") else
+                     f'<p style="font-size:15px;line-height:1.55;color:#333;margin:0 0 14px;">{p}</p>')
     if image:
         src, link, alt = image
         parts.append(f'<p style="margin:0 0 14px;"><a href="{html.escape(link)}"><img src="{html.escape(src)}" '
@@ -915,10 +916,15 @@ def partner_waitlist(partner: dict, entry: dict) -> bool:
 
 def ops_alert(key: str, subject: str, text: str) -> bool:
     """Something the team must act on (a search key used up, a service down): one email per key to ADMIN_EMAILS."""
+    paras = [html.escape(p) for p in text.split(chr(10) + chr(10)) if p.strip()]
+    return ops_mail(key, subject, text, _layout(subject, paras))
+
+
+def ops_mail(key: str, subject: str, text: str, html_body: str) -> bool:
+    """An email to the team, already laid out: once per key to each of ADMIN_EMAILS."""
     sent = False
     for admin in [e.strip() for e in os.getenv("ADMIN_EMAILS", "").split(",") if e.strip()]:
-        paras = [html.escape(p) for p in text.split(chr(10) + chr(10)) if p.strip()]
-        sent |= send("", f"ops:{key}:{admin}", "ops_alert", subject, text, _layout(subject, paras), to=admin)
+        sent |= send("", f"ops:{key}:{admin}", "ops_alert", subject, text, html_body, to=admin)
     return sent
 
 

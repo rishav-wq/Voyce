@@ -20,6 +20,7 @@ How:
 import base64
 import io
 import logging
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -31,6 +32,7 @@ DAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 MAX_PHOTOS = 8
 PHOTO_MAX_BYTES = 2 * 1024 * 1024  # one photo per request, already shrunk on the phone
 LONG_SIDE = 1600
+WEEKLY_RESULTS = os.getenv("WEEKLY_RESULTS", "1") != "0"   # last week's reactions on top of the ask (post_results.py)
 FRESH_DAYS = 10                    # a moment feeds the posts of the week after it was given
 
 
@@ -95,39 +97,75 @@ def by_token(token: str) -> dict | None:
 
 # ── The ask ──────────────────────────────────────────────────────────────────────────────────────────────────────
 def _first_name(company: dict) -> str:
-    return (company.get("name") or "").split()[0] if company.get("name") else ""
+    """The name to greet them by: call_name when set ("Baba Sam" goes by Sam), else the profile's first word."""
+    return (company.get("call_name") or "").strip() or ((company.get("name") or "").split() or [""])[0]
+
+
+def moment_day(company: dict) -> str:
+    """The day the moment's post goes out: their first posting day of the week (Neha Gupta posts from Tuesday, and
+    was told "Monday's post" until 28 Dec 2026)."""
+    import autonomous
+    return DAY_NAMES[min(autonomous.post_days(company))]
+
+
+def weekly_email(company: dict, url: str, week: dict | None) -> tuple:
+    """(subject, text, html): how last week's posts did, then the one question. Without results (nothing went out, or
+    LinkedIn couldn't be read) it is the question alone. The ask by itself was answered once in 19 sends to paying
+    customers (28 Dec 2026), and nobody had ever been shown a result."""
+    import notify
+    import post_results
+    hi = f"Hi {_first_name(company)}," if _first_name(company) else "Hi,"
+    day = moment_day(company)
+    ok = " Nothing goes out until you approve it." if company.get("approval_mode") else ""
+    skip = f"No moment this week? Skip it, and {day}'s post will be about your field instead."
+    if not (week and week.get("posts")):
+        subject = f"What happened this week? (2 minutes, for {day}'s post)"
+        paras = [hi, f"{day}'s post works best when it's about something that really happened to you. So once a week, "
+                     "Voyce asks for one moment.",
+                 "<b>1. One moment from this week.</b> What happened, who was there, and what it taught you. Two or three "
+                 "sentences are enough.",
+                 "<b>2. Three to eight photos of it, if you have them.</b> A session, an event, the team, a client visit: "
+                 "real photos with people in them work best.",
+                 f"Voyce writes {day}'s LinkedIn post from it.{ok}", skip]
+        text = (f"{hi}\n\n{day}'s post works best when it's about something that really happened to you. So once a week, "
+                "Voyce asks for one moment.\n\n1. One moment from this week: what happened, who was there, and what it "
+                "taught you. Two or three sentences are enough.\n2. Three to eight photos of it, if you have them.\n\n"
+                f"Add it here: {url}\n\nVoyce writes {day}'s LinkedIn post from it.{ok} {skip}")
+        return subject, text, notify._layout("What happened this week?", paras, ("Add this week's moment", url))
+    L = post_results.lines(week)
+    n = len(week["posts"])
+    subject = ("Your week on LinkedIn: " + f"{post_results.count(n, 'post')}, {post_results.count(week['reactions'], 'reaction')}"
+               if week["reactions"] >= 5 else f"Your week on LinkedIn, {post_results.span(week)}")
+    numbers = " ".join(x for x in (L["head"], L["before"]) if x)
+    ask_text = (f"What happened this week? {day}'s post works best when it's about something real. Tell Voyce one moment "
+                "in two or three sentences, with photos if you have them: a session, an event, your team, a client visit.")
+    paras = [hi, numbers, post_results.table_html(week)] + ([L["note"]] if L["note"] else []) + [L["do"]] + [
+        ask_text.replace("What happened this week?", "<b>What happened this week?</b>", 1)]
+    text = "\n\n".join(x for x in (hi, numbers, post_results.table_text(week), L["note"], L["do"], ask_text,
+                                   f"Add it here: {url}", skip + ok) if x)
+    return subject, text, notify._layout("Your week on LinkedIn", paras, ("Add this week's moment", url), after=[skip + ok])
 
 
 def ask(company: dict, force: bool = False) -> bool:
-    """Send this week's ask (once per profile per week). force: send now, whatever the day (for a test)."""
+    """Send this week's email: last week's results and the ask (once per profile per week). force: send now,
+    whatever the day (for a test)."""
     import notify
+    import post_results
     local = _local_now(company)
     if not force and not (local.weekday() == ask_weekday(company) and local.hour == ASK_HOUR):
         return False
     doc = get_or_create(company, week_for(local))
-    if doc.get("status") != "asked":
+    key = f"capture:{company['id']}:{doc['week']}"
+    if doc.get("status") != "asked" or notify._already_sent(key):
         return False
-    url = f"{notify.APP_URL}/capture/{doc['token']}"
-    hi = f"Hi {_first_name(company)}," if _first_name(company) else "Hi,"
-    subject = "What happened this week? (2 minutes, for Monday's post)"
-    paras = [hi,
-             "Monday's post works best when it's about something that really happened to you. So once a week, "
-             "Voyce asks for one moment.",
-             "<b>1. One moment from this week.</b> What happened, who was there, and what it taught you. Two or three "
-             "sentences are enough.",
-             "<b>2. Three to eight photos of it, if you have them.</b> A session, an event, the team, a client visit: "
-             "real photos with people in them work best.",
-             "Voyce writes Monday's LinkedIn post from it, and the Instagram photo post too if you use Instagram. "
-             "Nothing goes out until you approve it.",
-             "No moment this week? Skip it, and Monday's post will be about your field instead."]
-    text = (f"{hi}\n\nMonday's post works best when it's about something that really happened to you. So once a week, "
-            "Voyce asks for one moment.\n\n1. One moment from this week: what happened, who was there, and what it "
-            "taught you. Two or three sentences are enough.\n2. Three to eight photos of it, if you have them.\n\n"
-            f"Add it here: {url}\n\nVoyce writes Monday's LinkedIn post from it. Nothing goes out until you approve "
-            "it. No moment this week? Skip it, and Monday's post will be about your field instead.")
-    html_body = notify._layout("What happened this week?", paras, ("Add this week's moment", url))
-    return notify.send(company.get("user_id", ""), f"capture:{company['id']}:{doc['week']}", "capture",
-                       subject, text, html_body)
+    week = None
+    if WEEKLY_RESULTS and company.get("weekly_results") is not False:
+        try:
+            week = post_results.week_for(company, local.date())
+        except Exception:
+            logger.exception(f"[capture] no results for {company.get('id')}")
+    subject, text, html_body = weekly_email(company, f"{notify.APP_URL}/capture/{doc['token']}", week)
+    return notify.send(company.get("user_id", ""), key, "capture", subject, text, html_body)
 
 
 def ask_sweep() -> int:

@@ -168,7 +168,8 @@ def send(company: dict, force_today: date | None = None) -> bool:
     _col().insert_one({"company_id": company["id"], "user_id": company.get("user_id", ""), "token": token, **r,
                        "sent_at": datetime.now(timezone.utc).isoformat()})
     L = _lines(r)
-    first = (company.get("name") or "").split()[0] if company.get("name") else ""
+    import capture
+    first = capture._first_name(company)
     url = f"{notify.APP_URL}/review/{token}"
     paras = [f"Hi {first}," if first else "Hi,",
              f"Here's your month on LinkedIn, {L['period']}.",

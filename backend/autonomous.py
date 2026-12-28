@@ -2977,6 +2977,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         "post_text":    "",
         "error":        "",
     }
+    log_row = None   # set once the entry is written before a post goes out (approval off)
     if today_topic:
         log_entry["topic"] = today_topic   # so the next run takes the next topic
     if job:
@@ -3161,9 +3162,15 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                                                                   "emailed": bool(notify_user), "held": bool(held_reason)})
         else:
             import tags as _tags
-            result = _publish_payload(conn, payload, mentions=_tags.for_company(company))
+            mentions = _tags.for_company(company)
+            # On record before LinkedIn is called, and again as soon as it answers (28 Dec 2026): the record used to come
+            # last, after the Instagram version. On 23 Dec the server restarted in between, the catch-up found no record
+            # of Maddiee's 11:01 post and published a second one at 12:26. "Unknown" counts as covered, so it can't now.
+            log_row = _append_log({**log_entry, "status": "delivery_unknown", "error": li.DELIVERY_MESSAGE})
+            result = _publish_payload(conn, payload, mentions=mentions)
             log_entry["post_urn"] = result.get("id", "")
             log_entry["status"] = "posted"
+            _append_log(log_entry, log_row)
             import instagram_version   # approval off: its Instagram version is made, and posted when that's on too
             instagram_version.for_draft(company, payload["post_text"], deck=ig_deck, published=True)
             analytics.capture(user_id, "post_published", {"via": "autopilot", "post_type": post_type,
@@ -3188,7 +3195,7 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         elif notify_user:
             notify.post_failed(company, str(e), local_today.isoformat())
 
-    _append_log(log_entry)
+    _append_log(log_entry, log_row)
     return log_entry
 
 
@@ -3791,8 +3798,11 @@ def pending_view(pending_id: str, user_id: str) -> dict | None:
             "kept": bool(pend.get("kept")), "restorable": restorable}
 
 
-def _append_log(entry: dict):
-    db.post_log.insert_one({**entry})
+def _append_log(entry: dict, row=None):
+    """Write a log entry, or finish the one already written (row, what this returned the first time)."""
+    if row is not None and db.post_log.replace_one({"_id": row}, {**entry}).matched_count:
+        return row
+    return db.post_log.insert_one({**entry}).inserted_id
 
 
 def get_post_log(company_ids: list[str] | None = None) -> list:

@@ -914,6 +914,14 @@ def startup():
         id="capture_ask",
         replace_existing=True,
     )
+    # Customers who stop answering (customer_watch.py): one email to the team, 09:10 IST, only when one is due
+    import customer_watch
+    scheduler.add_job(
+        customer_watch.daily,
+        trigger=CronTrigger(hour=9, minute=10, timezone="Asia/Kolkata"),
+        id="customer_watch",
+        replace_existing=True,
+    )
     # The monthly review (monthly_review.py): every 4 weeks of a pilot's plan, 10:00 their time, on a day with no draft
     import monthly_review as _review
     scheduler.add_job(
