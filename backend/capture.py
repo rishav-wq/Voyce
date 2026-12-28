@@ -18,6 +18,7 @@ How:
   that Friday's proof post and its client card are built on (save_client).
 """
 import base64
+import html
 import io
 import logging
 import os
@@ -118,6 +119,10 @@ def weekly_email(company: dict, url: str, week: dict | None) -> tuple:
     day = moment_day(company)
     ok = " Nothing goes out until you approve it." if company.get("approval_mode") else ""
     skip = f"No moment this week? Skip it, and {day}'s post will be about your field instead."
+    import notes
+    if company.get("author_notes") and not any(notes.tellable(n) for n in notes.rested(company)):   # told ones rest
+        skip = ("Voyce has now used every story you've given it, so posts will come from the news in your field until "
+                "you add one.")
     if not (week and week.get("posts")):
         subject = f"What happened this week? (2 minutes, for {day}'s post)"
         paras = [hi, f"{day}'s post works best when it's about something that really happened to you. So once a week, "
@@ -139,8 +144,12 @@ def weekly_email(company: dict, url: str, week: dict | None) -> tuple:
     numbers = " ".join(x for x in (L["head"], L["before"]) if x)
     ask_text = (f"What happened this week? {day}'s post works best when it's about something real. Tell Voyce one moment "
                 "in two or three sentences, with photos if you have them: a session, an event, your team, a client visit.")
+    short = notes.thin(company)   # something they mentioned in a line: an easier question than an open one
+    if short:
+        ask_text += (f" Or tell us more about this one: \"{str(short['text']).strip().rstrip('.')}.\" Who was there, and what did "
+                     "someone say?")
     paras = [hi, numbers, post_results.table_html(week)] + ([L["note"]] if L["note"] else []) + [L["do"]] + [
-        ask_text.replace("What happened this week?", "<b>What happened this week?</b>", 1)]
+        html.escape(ask_text, quote=False).replace("What happened this week?", "<b>What happened this week?</b>", 1)]
     text = "\n\n".join(x for x in (hi, numbers, post_results.table_text(week), L["note"], L["do"], ask_text,
                                    f"Add it here: {url}", skip + ok) if x)
     return subject, text, notify._layout("Your week on LinkedIn", paras, ("Add this week's moment", url), after=[skip + ok])

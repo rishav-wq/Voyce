@@ -927,6 +927,10 @@ def _build_company_brief(company: dict, with_knowledge: bool = True, with_notes:
                          f"they have asked to shift their register toward '{company['tone']}') ---")
         else:
             parts.append("\n--- REAL POSTS BY THIS AUTHOR (match this voice exactly — rhythm, vocabulary, quirks) ---")
+        best = len(company.get("best_posts") or [])
+        if best:
+            parts.append(f"The first {best} did best with their readers of everything they wrote themselves. Write toward "
+                         "what those share: how personal they are, how they open, how long they run, how warm they sound.")
         for i, post in enumerate(top_posts[:6], 1):
             parts.append(f"Example {i}:\n{post[:EXAMPLE_CHARS]}")
         # Without this the daily posts lifted an example's hook and its story as
@@ -1307,10 +1311,17 @@ def type_for_job(company: dict, job: str, day, rotation: dict | None = None) -> 
                 return "personal_story"
         except Exception:
             pass
-        # the first weeks ("Set up": make clear who you help and why): the origin story, by turns with a story
-        if phase_for_run(company, day) == "setup":
-            return "origin_story" if week % 2 == 0 else "personal_story"
+        if notes_mod.fresh_answer(company):
+            return "personal_story"
+        # the first weeks ("Set up": make clear who you help and why): the origin story, by turns with a lesson
+        if phase_for_run(company, day) == "setup" and week % 2 == 0 and "origin_story" in story_types_ready(company):
+            return "origin_story"
     pool = list(JOB_TYPES.get(job, ()))
+    # A Personal Story needs something that just happened (28 Dec 2026): of the 11 written for people who do approve
+    # drafts, 1 went out, and the rest retold their career. The same notes as a Lesson Learned: 8 of 13 went out.
+    if job in ("trust", "proof"):
+        ready = story_types_ready(company)
+        pool = [t for t in pool if t != "personal_story" and (t in ready or t not in STORY_TYPES)] or list(JOB_TYPES["authority"])
     if rotation:
         allowed = set(rotation.values()) | set(PERSONAL_PROMPTS)
         pool = [t for t in pool if t in allowed] or pool
@@ -1353,7 +1364,7 @@ def _proof_note(company: dict, prefer: tuple = ()) -> dict | None:
     if fresh:
         return sorted(fresh, key=lambda n: n.get("created_at") or "")[-1]
     try:
-        n = notes_mod.pick({k: v for k, v in company.items() if k != "_force_note_id"}, kinds=PROOF_NOTE_KINDS)
+        n = notes_mod.pick({k: v for k, v in company.items() if k != "_force_note_id"}, kinds=PROOF_NOTE_KINDS, story=True)
     except Exception:
         return None
     return n if n and n.get("kind") in PROOF_NOTE_KINDS else None
@@ -1373,9 +1384,19 @@ def known_types(profile_type: str | None) -> set:
     return set(COMPANY_ROTATION.values())
 
 
+def story_types_ready(company: dict) -> set:
+    """The story types this profile can fill today: each needs a rested note of its own kind with enough in it to be the
+    post (notes.tellable). A profile that never gave a note has its career facts, for all of them."""
+    if not company.get("author_notes"):
+        return set(STORY_TYPES) if (company.get("profile_facts") or "").strip() else set()
+    kinds = {n.get("kind") for n in notes_mod.rested(company) if notes_mod.tellable(n)}
+    return {t for t in STORY_TYPES if kinds & set(NOTE_KINDS_FOR_TYPE.get(t, ()))}
+
+
 def has_story_material(company: dict) -> bool:
-    """Something true about the author's own past to tell: a note they gave, or their career facts."""
-    return bool(company.get("author_notes") or (company.get("profile_facts") or "").strip())
+    """Something true about the author's own past still to tell: a note that isn't resting (notes.resting), or, for a
+    profile that never gave one, their career facts."""
+    return bool(story_types_ready(company))
 
 
 def _ready_type(rotation: dict, idx: int, company: dict, skip: tuple = ()) -> str:
@@ -1469,7 +1490,9 @@ def flow_type(company: dict, day, rotation: dict, step: int = 0, skip: tuple = (
     valid = set(rotation.values())
     monday = day - timedelta(days=day.weekday())
     pinned = {_slot_type(company, monday + timedelta(days=i), valid) for i in range(7)} - {""}
-    out = pinned | set(skip) | (set() if has_story_material(company) else set(STORY_TYPES))
+    out = pinned | set(skip) | (set(STORY_TYPES) - story_types_ready(company))
+    if not notes_mod.fresh_answer(company):
+        out.add("personal_story")   # see type_for_job: only something they told Voyce lately
     pool = [t for t in rotation.values() if t not in out] or [t for t in rotation.values() if t not in skip] \
         or list(rotation.values())
     return pool[(flow_index(company, day, rotation) + step) % len(pool)]
@@ -1480,7 +1503,7 @@ def _slot_type(company: dict, day, valid: set) -> str:
     to tell (has_story_material), else the day falls back to Voyce's choice."""
     t = week_slot(company, day).get("type") or ""
     plan_pick = t in PLAN_TYPES and company.get("profile_type") == "personal"   # pinned by the author (2 Dec 2026)
-    if (t in valid or plan_pick) and (t not in STORY_TYPES or has_story_material(company)):
+    if (t in valid or plan_pick) and (t not in STORY_TYPES or t in story_types_ready(company)):
         return t
     return ""
 
@@ -2153,6 +2176,7 @@ def recent_shape(texts: list[str]) -> dict:
         "this_week": sum(bool(re.search(r"\bthis week\b|\byour move\b", str(t), re.I)) for t in texts),
         "questions": sum(ends_on_question(t) for t in texts),
         "mirrored": sum(is_mirrored_closer(_closing_statement(t)) for t in texts),
+        "before_next": sum(before_next_ending(t) for t in texts),
         "objections": sum(bool(_STOCK_OBJECTION.search(str(t))) for t in texts),
     }
 
@@ -2183,6 +2207,8 @@ def _variety_block(company: dict, n: int = 4, post_type: str = "") -> str:
         todo.append("End on a statement, not a question (unless the author's own rules require a closing question).")
     if s["mirrored"]:
         todo.append("Don't end on a two-sentence contrast: end on one plain sentence, a concrete detail or a decision.")
+    if s["before_next"]:
+        todo.append('Don\'t end on an instruction ("Before your next...", "Next time you..."): the last drafts did.')
     if s["objections"]:
         todo.append("No staged objection.")
     if not todo:
@@ -2192,13 +2218,14 @@ def _variety_block(company: dict, n: int = 4, post_type: str = "") -> str:
             "Their followers would see a template, so build this one differently:\n" + "\n".join(f"- {t}" for t in todo))
 
 
-def _recent_ideas_block(company: dict, n: int = 3, days: int = 21) -> str:
-    """What the author posted lately, so today's post doesn't say it again (2 Dec 2026: Sujata posted "confidence
-    grows like a garden: soil, sunlight, water" on 1 Dec, and the next draft told it again with a tray of soil).
-    _variety_block covers how drafts are built; this covers what they said."""
+def _recent_ideas_block(company: dict, n: int = 12, days: int = 30) -> str:
+    """What the author posted or was sent lately, so today's post doesn't say it again (2 Dec 2026: Sujata posted
+    "confidence grows like a garden: soil, sunlight, water" on 1 Dec, and the next draft told it again with a tray of
+    soil). _variety_block covers how drafts are built; this covers what they said. It was the last 3 posted ones, which
+    is three days for someone who posts daily: Sam's 24 Dec draft argued his 10 Dec post again (28 Dec 2026)."""
     try:
         since = (datetime.now() - timedelta(days=days)).isoformat()
-        rows = list(db.post_log.find({"company_id": company.get("id", ""), "status": "posted", "timestamp": {"$gte": since},
+        rows = list(db.post_log.find({"company_id": company.get("id", ""), "timestamp": {"$gte": since},
                                       "post_text": {"$nin": ["", None]}}, {"_id": 0, "timestamp": 1, "post_text": 1})
                     .sort("timestamp", -1).limit(n))
     except Exception:
@@ -2207,12 +2234,115 @@ def _recent_ideas_block(company: dict, n: int = 3, days: int = 21) -> str:
     for r in rows:
         gist = " ".join(_statements(r.get("post_text", "")))
         if gist:
-            lines.append(f'- {str(r.get("timestamp", ""))[:10]}: "{gist[:300]}{"..." if len(gist) > 300 else ""}"')
+            lines.append(f'- {str(r.get("timestamp", ""))[:10]}: "{gist[:220]}{"..." if len(gist) > 220 else ""}"')
     if not lines:
         return ""
-    return ("\n\nWHAT THIS AUTHOR POSTED RECENTLY (their readers have seen these). Don't say it again: not the same "
+    return ("\n\nWHAT THIS AUTHOR POSTED OR WAS SENT RECENTLY (they have read every one). Don't say it again: not the same "
             "idea, not the same metaphor or image, not the same example or story. Today's post takes a different angle "
             "and a different picture of it:\n" + "\n".join(lines))
+
+
+# ── A story is told, not taught (28 Dec 2026) ───────────────────────────────────────────────────────────────────
+# 31 story drafts of December: a typical 58-word note came back as 234 words, three quarters of it general advice; 18
+# ended "Before your next..."; 6 had that week's news bolted on. In a blind test a reader called the Voyce draft the
+# AI-sounding one 18 times in 24. Written from the same notes with this brief, 8 in 19, closer to the person's own posts
+# 27 times in 38, and as likely to be answered. So a story post skips the article prompts, the news and the editor
+# (whose rules make every post one voice); the fact check still reads it.
+TOLD_TYPES = ("personal_story", "lesson_learned", "behind_the_scenes", "origin_story", "client_result")
+TOLD_KINDS = ("experience", "achievement", "client", "data")
+STORY_LIGHT = os.getenv("STORY_LIGHT", "1") != "0"
+STORY_BRIEF = """Write {name}'s next LinkedIn post from the note below. It is a real thing from their own life or work, told by them.
+
+THE NOTE IS THE POST.
+- Tell what happened, in the order it happened, with the people, places, numbers and words the note gives. Say what it
+  meant to them only if the note says so.
+- About {n} words. That is the size of the material: stop when it is told. Never fill up with general advice, how the
+  industry works, steps for the reader, or a second example.
+- No news, no study, no company the note doesn't name.
+- Don't turn it into a lesson for the reader. If the note states what it taught them, say that in one plain sentence.
+- First line: the moment itself, or the fact that makes it unusual, said plainly. Not a paradox, not a saying.
+- Last line: a thank-you if the note has someone to thank, or one easy question the reader can answer from their own
+  life about the same kind of moment, or simply the last thing that happened. Never "Before your next...", never
+  "Thoughts?", never a quotable saying.
+- Add nothing: no feeling, person, quote, result, place or time the note doesn't give. If the note doesn't say whether
+  someone is a man or a woman, write "they" or name their role.
+- If the note quotes someone, quote those words exactly, once.
+
+THE MANNER comes from their own posts: how warm they are, how they join sentences, their emojis and exclamation marks if
+they use them, how they lay out lines, their hashtags. Take the manner, never the words or the mistakes.
+{context}{posts}{rules}{avoid}
+
+THE NOTE:
+{note}
+
+Return only the post."""
+_GENDERED = re.compile(r"\b(?:he|she|his|her|hers|him|himself|herself)\b", re.I)
+
+
+def is_told(company: dict, note: dict | None, post_type: str) -> bool:
+    return bool(STORY_LIGHT and note and company.get("profile_type") == "personal" and post_type in TOLD_TYPES
+                and note.get("kind") in TOLD_KINDS and not company.get("_thanks"))
+
+
+def story_prompt(company: dict, note: dict, openings: list | None = None) -> str:
+    """The whole prompt for a story post: the note, how they write, their rules, and nothing else."""
+    own = [p[:1500] for p in voice_examples(company)[:5]]
+    rules = author_rules(company).strip()
+    about = ", ".join(x for x in (str(company.get("designation") or "").strip(), str(company.get("industry") or "").strip()) if x)
+    words = len(str(note.get("text") or "").split())
+    return STORY_BRIEF.format(
+        name=company["name"], n=max(50, min(220, 2 * words)), note=str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS],
+        context=f"\nWho they are, for your understanding only: {about[:300]}\n" if about else "",
+        posts=("\nTHEIR POSTS:\n\n" + "\n\n---\n\n".join(own) + "\n") if own else "",
+        rules=(f"\nTHEIR WRITTEN RULES (these come first, except that a rule asking for a tip, a step or a takeaway is about "
+               f"advice posts, not this one):\n{rules[:8000]}\n") if rules else "",
+        avoid=("\nTheir recent first lines, to open differently from:\n" + "\n".join(f"- {o}" for o in openings[:8]) + "\n")
+        if openings else "")
+
+
+def told_issue(post: str, note_text: str) -> str:
+    """What a story post can't go out with, checked in code: a he or she the note never gave (a customer corrected
+    "He has 15 years" to "She has 15+"), and the ending every author got."""
+    if _GENDERED.search(re.sub(r'"[^"]*"|“[^”]*”', "", post)) and not _GENDERED.search(note_text or ""):
+        return "It says he or she, and the note doesn't. Use their name, role or \"they\"."
+    if before_next_ending(post):
+        return "It ends on \"Before your next...\". End on the last thing that happened, a thank-you or an easy question."
+    return ""
+
+
+def before_next_ending(text: str) -> bool:
+    """The closing instruction nine authors shared: "Before your next...", "Before you...", "Next time you..."."""
+    last = _statements(text)[-2:]
+    return any(re.match(r"(?:so |and )?(?:before (?:your|you|the|any|we|a)\b|(?:the )?next time you\b)", ln.lower()) for ln in last)
+
+
+def _write_told(company: dict, note: dict, report: dict | None) -> str:
+    """A story post: written from the note, checked against it, rewritten once with the reason when it fails."""
+    material = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS]
+    prompt = story_prompt(company, note, _openings_to_avoid(company))
+    author = _author_record(company, note)
+    finish = lambda t: clean_generated_tags(_format_linkedin_post(uncopy(_strip_markdown(t or ""), company)), company, material)
+    best, verdict = "", {}
+    for attempt in range(2):
+        again = (f"\n\nYOUR LAST DRAFT:\n{best}\n\nWHAT WAS WRONG: {verdict.get('reason', '')}\nWrite it again without that. "
+                 "Cut what the note doesn't support; a shorter post is fine.") if attempt else ""
+        post = finish(llm_generate(prompt + again, max_tokens=1024, temperature=0.9))
+        if report is not None:
+            import llm as _llm_mod
+            report["model"] = getattr(_llm_mod, "last_model", "")
+        issue = told_issue(post, material)
+        v = {"score": 3, "passes": False, "reason": issue} if issue else _value_gate(
+            post, company["industry"], "", author_context=author, day_note=material, told=True)
+        if not best or v.get("passes") or v.get("score", 0) >= verdict.get("score", 0):
+            best, verdict = post, v
+        if v.get("passes") or v.get("unavailable"):
+            break
+    if report is not None:
+        report.update({"passed": bool(verdict.get("passes")), "unavailable": bool(verdict.get("unavailable")), "told": True,
+                       "score": verdict.get("score"), "reason": verdict.get("reason", ""), "note_id": note["id"]})
+    if company.get("id"):
+        notes_mod.mark_used(company["id"], note["id"])
+    return drop_author_furniture(best, company)
 
 
 def generate_autonomous_post(company: dict, news_context: str, post_type: str,
@@ -2232,7 +2362,10 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     # "Use it today" (_force_note_id) wins on any type.
     note = None
     if use_note and (company.get("_force_note_id") or post_type not in NEWS_LED_TYPES):
-        note = notes_mod.pick(company, kinds=NOTE_KINDS_FOR_TYPE.get(post_type))
+        note = notes_mod.pick(company, kinds=NOTE_KINDS_FOR_TYPE.get(post_type),
+                              drafts=notes_mod.recent_drafts(company.get("id", "")), story=post_type in TOLD_TYPES)
+    if is_told(company, note, post_type):
+        return _apply_ps(_write_told(company, note, report), ps_offer(company))
     prompt = template.format(
         name=company["name"],
         industry=industry,
@@ -2474,7 +2607,7 @@ def _unsupported_release_time(post: str, evidence: str) -> str:
 
 
 def _value_gate(post: str, industry: str, news_context: str = "",
-                author_context: str | None = None, day_note: str | None = None) -> dict:
+                author_context: str | None = None, day_note: str | None = None, told: bool = False) -> dict:
     """Score a finished post as a busy reader would AND catch unverifiable stats before they
     reach the author's real profile. With author_context (what the writer was told about the
     author), it also fails made-up personal history: a first post for a CFO with no past
@@ -2482,7 +2615,8 @@ def _value_gate(post: str, industry: str, news_context: str = "",
     With day_note (the one note today's post was built on), it also fails a post that stitches
     a second experience, client, project or number set from the author material into it: real
     material, wrong post (Thahseen, 26 Nov 2026: three experiences in one post, "for the
-    audience it would be not understandable"). Unavailable checks hold the draft for review."""
+    audience it would be not understandable"). told: a story post (STORY_BRIEF), which owes the reader a true moment and
+    no advice. Unavailable checks hold the draft for review."""
     from llm import generate_json
     if not post.strip():
         return {"score": 1, "passes": False, "reason": "Write a post using only the supplied facts."}
@@ -2523,6 +2657,12 @@ AUTHOR MATERIAL (the ONLY record of the author's real past: their own posts, sit
    Present-tense opinions, beliefs, advice and hypotheticals ("I think",
    "here's what I'd do", "if you run finance...") are fine, and so is retelling
    anything that IS in the author material."""
+    value_rule = """1. VALUE — this is a short personal story, not advice: a real moment, plainly told, is enough, and so is a
+   thank-you. Don't fail it for being short or for giving no lesson. Fail it for general advice, filler, or a feeling
+   or detail the material doesn't give.""" if told else """1. VALUE — does it teach, reveal, or argue something specific a busy pro is glad they read?
+   Generic filler, vague motivation, or obvious advice = fail. For a short note, reward one usable
+   action. Flag an unsupported diagnosis, a prescription unrelated to the evidence, or an invented
+   setting (such as calling an unspecified change a software release)."""
     prompt = f"""You are a brutal, busy LinkedIn reader in the {industry} space, scrolling fast,
 who also fact-checks reflexively.
 
@@ -2539,10 +2679,7 @@ Fail unsupported deductions even when all raw numbers appear in the source. Inve
 practices and promises are factual claims even in the present tense. A recommendation framed as
 a possible next step is different from a claim about what a company routinely does.
 Judge on {"FOUR" if story_rule else ("THREE" if history_rule else "TWO")} axes:
-1. VALUE — does it teach, reveal, or argue something specific a busy pro is glad they read?
-   Generic filler, vague motivation, or obvious advice = fail. For a short note, reward one usable
-   action. Flag an unsupported diagnosis, a prescription unrelated to the evidence, or an invented
-   setting (such as calling an unspecified change a software release).
+{value_rule}
 2. FACTUAL SAFETY — does it state any specific checkable fact (a named company's financials,
    a precise percentage like "92%", a funding number, a product version, a study) that is NOT
    supported by the relevant source above? If yes, that is an automatic FAIL — those are fabrications
@@ -2887,6 +3024,9 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
                     notify_user: bool = True) -> dict:
     """notify_user=False for a manual "Post now": the result is already on screen."""
     company_id = company["id"]
+    if notify_user:   # the daily run, not a "Write now" someone is waiting for
+        import post_results
+        post_results.refresh_best(company)
     is_personal = company.get("profile_type") == "personal"
     valid_types = known_types("personal" if is_personal else "company")
     runs_today = _runs_today(company)
@@ -3077,6 +3217,9 @@ def _run_for_company(company: dict, allow_free_manual: bool = False,
         else:
             post_text = generate_autonomous_post(subject, news_context, post_type,
                                                  gate_context=gate_context, report=report)
+            if report.get("told"):   # a story has no news in it: don't show articles it wasn't built on
+                sources = []
+                log_entry["sources"] = sources
             # The picture by the post's job (see _daily_picture); the old hook card for hot takes, predictions and stat
             # reactions when there's no picture (or pictures are switched off)
             # A "Text" day in the author's week goes out without one; a "Picture" day always gets one (the hook

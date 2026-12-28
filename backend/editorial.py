@@ -344,15 +344,20 @@ def draw_number(d, x: int, y: int, num: str, f, fill):
     d.text((x, y), num, font=f, fill=fill)
 
 
+def caps(text: str) -> str:
+    """Capitals for a label, but never for a reference: "s.17(5)(c)" printed as "S.17(5)(C)" on a CA's card."""
+    return " ".join(w if re.search(r"\d.*[a-z]|\([a-z]{1,4}\)", w) else w.upper() for w in (text or "").split(" "))
+
+
 def _spaced_w(d, text: str, f, tracking: float) -> int:
-    text = (text or "").upper()
+    text = caps(text)
     adv = int(f.size * tracking)
     return sum(_tw(d, ch, f) + adv for ch in text) - adv if text else 0
 
 
 def _spaced(d, text: str, x: int, y: int, f, ink, tracking: float = 0.22, right: bool = False):
     """Letter-spaced small caps label; returns its width."""
-    text = (text or "").upper()
+    text = caps(text)
     adv = int(f.size * tracking)
     width = sum(_tw(d, ch, f) + adv for ch in text) - adv if text else 0
     px = x - width if right else x
@@ -803,7 +808,7 @@ def _turn_layout(content, company, L, author, avatar):
     wins = content.get("turn_wins", True) is not False
     # What each line is, in the post's own words (28 Dec 2026: "sits on the CTO's list" above "sits on a BU head's
     # scorecard" read as one card contradicting itself). Both or neither, one line each.
-    heads = [" ".join(str(content.get(k) or "").split()).upper() for k in ("dg_left_head", "dg_right_head")]
+    heads = [caps(" ".join(str(content.get(k) or "").split())) for k in ("dg_left_head", "dg_right_head")]
     fh = sans(34, "bold", L["font"])
     heads = heads if all(heads) and heads[0] != heads[1] and all(fh.getlength(h) <= W - 2 * M for h in heads) else []
     label = 62 * S if heads else 0
@@ -892,7 +897,7 @@ def _levels_layout(content, company, L, author, avatar):
     for px in (64, 58, 52, 48, 44):
         fl = sans(px, "bold", L["font"])
         def lines_of(txt):
-            return _wrap(d, [(w, False) for w in txt.upper().split()], lambda h: fl, col_w - 2 * pad)
+            return _wrap(d, [(w, False) for w in caps(txt).split()], lambda h: fl, col_w - 2 * pad)
         ll, rl = lines_of(lh_txt), lines_of(rh_txt)
         if max(len(ll), len(rl)) <= (1 if px >= 58 else 2) and all(
                 _spaced_w(d, " ".join(w for w, _ in ln), fl, 0.06) <= col_w - 2 * pad for ln in ll + rl):
@@ -1171,8 +1176,10 @@ def _who(company: dict, author: dict | None) -> tuple:
     name, _ = C._card_author((company or {}).get("name", ""), author)
     title = (company or {}).get("designation") or (author or {}).get("title") or ""
     title = " ".join(str(title).split()).split(" | ")[0].strip()
-    if len(title) > 56:
-        title = title[:53].rsplit(" ", 1)[0] + "…"
+    if len(title) > 56:   # the first whole part that fits, before a cut: "Partner-led growth for AWS partners, ISVs and…"
+        part = next((p for p in (re.split(r"\s*[,;·•|]\s*|\s+[-–—]\s+", title)[0], re.split(r"\s+(?:and|who|that|helping)\s+", title)[0])
+                     if 8 <= len(p) <= 56), "")
+        title = part or title[:53].rsplit(" ", 1)[0] + "…"
     return name, title
 
 

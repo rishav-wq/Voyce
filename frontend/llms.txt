@@ -16,7 +16,7 @@
 
 ## What Voyce does not do
 
-- It never asks for your LinkedIn password, uses no browser extension, and does not scrape LinkedIn.
+- It never asks for your LinkedIn password and uses no browser extension. Once a week it reads the public reactions on your own posts, through a data provider and not through your account, to show you how they did.
 - It never sends DMs, connection requests, comments or engagement-pod activity.
 - It does not post to LinkedIn company pages yet; it posts to personal profiles.
 - It does not promise reach or engagement. Nothing goes out without your approval.

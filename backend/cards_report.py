@@ -57,10 +57,14 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
     points = [_point(x) for x in items[:6]]
     col = 104 * S
 
+    fitted = {}   # the title at one set of sizes doesn't change with the points: fitting it again took most of the time
+
     def plan(d, tsizes, with_dek, with_band, lpx, dpx):
         """(fits, parts) for one arrangement: the title, the dek and band if kept, and every point at these sizes."""
         y = 172 * S + L._lh(d, R._sans(30, "bold")) + 28 * S
-        f, ls, _h = R._fit_bal(d, title, tsizes, lambda p: R._serif(p), CW, 260 * S, 3, 1.06)
+        if tsizes not in fitted:
+            fitted[tsizes] = R._fit_bal(d, title, tsizes, lambda p: R._serif(p), CW, 260 * S, 3, 1.06)
+        f, ls, _h = fitted[tsizes]
         y += len(ls) * int(L._lh(d, f) * 1.06) + 18 * S
         fd = R._sans(34)
         dl = L.rows(d, dek, fd, CW) if with_dek and dek else []
@@ -79,13 +83,29 @@ def tipsheet(content: dict, company: dict | None, author: dict | None = None, av
     img, d = R._page(t)
     # every point first: drop the band, then the dek, then step the type down to the 34/30 px floor; only past that
     # does the last point wait for the post (never fewer than three)
-    tries = [(ts, dk, bd, lp, dp) for lp, dp in ((54, 42), (48, 39), (42, 36), (40, 34), (38, 32), (36, 30), (34, 30))
-             for ts, dk, bd in (((80, 74, 68), True, True), ((72, 66, 60), True, True), ((72, 66, 60), True, False),
-                                ((66, 60, 56), False, False))]
-    for ts, dk, bd, lp, dp in tries:
-        ok, parts = plan(d, ts, dk, bd, lp, dp)
-        if ok:
-            break
+    ok, parts = False, None
+    for lp, dp in ((54, 42), (48, 39), (42, 36), (40, 34), (38, 32), (36, 30), (34, 30)):
+        barest = plan(d, (66, 60, 56), False, False, lp, dp)
+        parts = barest[1]
+        if not barest[0]:
+            continue   # the points don't fit at this size even alone
+        for ts, dk, bd in (((80, 74, 68), True, True), ((72, 66, 60), True, True), ((72, 66, 60), True, False)):
+            ok, parts = plan(d, ts, dk, bd, lp, dp)
+            if ok:
+                break
+        else:
+            ok, parts = barest
+        break
+    if not ok:   # the lines under the points go before a point does: a six-step post drew five steps (28 Dec 2026)
+        if sum(len(lab.split()) for lab, _ in points) < 3 * len(points):
+            return None   # "Step one, Step two" says nothing without its line
+        points = [(lab, "") for lab, _ in points]
+        for lp in (48, 42, 38, 34):
+            ok, parts = plan(d, (66, 60, 56), False, False, lp, 30)
+            if ok:
+                break
+        if not ok and sum(r[2] for r in parts[7]) > parts[8]:
+            return None   # another format, never a guide with a step missing
     f, ls, fd, dl, band_h, fl, fdt, rows, room = parts
     while len(rows) > 3 and sum(r[2] for r in rows) > room:
         rows.pop()

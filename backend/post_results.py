@@ -10,6 +10,7 @@ other people's posts don't. "Usual" is the middle result of their posts of the 8
 """
 import logging
 import os
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
@@ -81,7 +82,7 @@ def own_posts(rows: list) -> list:
         g = e.get("engagement") or {}
         out.append({"id": pid, "share": str(e.get("shareUrn") or "").rsplit(":", 1)[-1],
                     "at": (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).isoformat(),
-                    "text": str(e.get("content") or "").strip()[:400], "url": str(e.get("linkedinUrl") or ""),
+                    "text": str(e.get("content") or "").strip()[:3000], "url": str(e.get("linkedinUrl") or ""),
                     "reactions": _n(g.get("likes")), "comments": _n(g.get("comments")), "reposts": _n(g.get("shares"))})
     return sorted(out, key=lambda p: p["at"], reverse=True)
 
@@ -119,7 +120,7 @@ def summary(posts: list, today: date, tz=timezone.utc) -> dict:
     best = max(week, key=lambda p: (p["reactions"] + p["comments"], p["at"]), default=None)
     total = lambda ps, k: sum(p[k] for p in ps)
     return {"start": start.isoformat(), "end": (today - timedelta(days=1)).isoformat(),
-            "posts": [{**p, "day": day(p).isoformat()} for p in week],
+            "posts": [{**p, "text": p["text"][:400], "day": day(p).isoformat()} for p in week],
             "reactions": total(week, "reactions"), "comments": total(week, "comments"),
             "before": {"posts": len(before), "reactions": total(before, "reactions"), "comments": total(before, "comments")},
             "usual": median(older) if len(older) >= USUAL_MIN else None,
@@ -143,10 +144,86 @@ def week_for(company: dict, today: date | None = None, posts: list | None = None
         log = list(db.post_log.find({"company_id": company["id"], "status": "posted", "timestamp": {"$gte": since}},
                                     {"_id": 0, "post_urn": 1}))
         w = summary(mark_voyce(posts, log), today, tz)
+        keep_best(company, posts)
         w.update(company_id=company["id"], user_id=company.get("user_id", ""), read_at=datetime.now(timezone.utc).isoformat())
         _col().update_one({"company_id": company["id"], "end": end}, {"$set": w}, upsert=True)
         return w
     return summary(posts, today, tz)
+
+
+# ── Their own best posts, for the writer (28 Dec 2026) ──────────────────────────────────────────────────────────────
+# The examples Voyce learned a voice from were whichever posts were pasted at sign-up: one customer's had 1 to 7
+# reactions, while the posts of theirs that people liked had 66, 33 and 28; another's had 2 to 4 against 71 and 50. So
+# the writer now learns first from the posts that did best, and only ones they wrote themselves.
+BEST_MAX, BEST_DAYS, BEST_WORDS, BEST_MONTHS = 4, 30, 40, 18
+_NOTICE = re.compile(r"we(?:['’]re| are) hiring|now hiring|job (?:opening|alert)|send your (?:cv|resume)|"
+                     r"happy to share that i(?:['’]m| am) starting a new position|obtained a new certification", re.I)
+
+
+def best_posts(posts: list, now: datetime | None = None) -> list:
+    """Up to four of their own posts people liked most: written by them (not through Voyce), long enough to show how
+    they write, no job adverts or LinkedIn's own notices, and above their usual result."""
+    now = now or datetime.now(timezone.utc)
+    score = lambda p: p["reactions"] + 2 * p["comments"]
+    own = [p for p in posts if not p.get("voyce") and now - datetime.fromisoformat(p["at"]) <= timedelta(days=30.4 * BEST_MONTHS)]
+    if len(own) < 3:
+        return []
+    usual = median(score(p) for p in own)
+    good = [p for p in own if len(p["text"].split()) >= BEST_WORDS and not _NOTICE.search(p["text"]) and score(p) > max(usual, 2)]
+    return [{"text": p["text"], "reactions": p["reactions"], "comments": p["comments"], "at": p["at"][:10]}
+            for p in sorted(good, key=score, reverse=True)[:BEST_MAX]]
+
+
+def keep_best(company: dict, posts: list) -> list:
+    """Save them on the profile (and on the dict in hand). Nothing found leaves what was there."""
+    best = best_posts(posts)
+    fields = {"best_posts_at": datetime.now(timezone.utc).isoformat(), **({"best_posts": best} if best else {})}
+    company.update(fields)
+    db.companies.update_one({"id": company["id"]}, {"$set": fields})
+    return best
+
+
+def refresh_best(company: dict) -> None:
+    """Before a daily draft: read them when they were never read, or a month ago. A failed read is tried again at the
+    next draft, and never stops one."""
+    if (company.get("profile_type") or "personal") != "personal" or not company.get("linkedin_url") or company.get("partner_id"):
+        return   # a partner's clients are under the partner's own privacy notice, which doesn't cover this yet
+    try:
+        at = datetime.fromisoformat(str(company.get("best_posts_at")))
+        if datetime.now(timezone.utc) - at < timedelta(days=BEST_DAYS):
+            return
+    except ValueError:
+        pass
+    try:
+        posts = fetch(company["linkedin_url"])
+        if posts is not None:
+            log = list(db.post_log.find({"company_id": company["id"], "status": "posted"}, {"_id": 0, "post_urn": 1}))
+            keep_best(company, mark_voyce(posts, log))
+    except Exception:
+        logger.exception(f"[Results] could not keep the best posts of {company.get('id')}")
+
+
+_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+
+def brief_conflicts(company: dict) -> list:
+    """Where the rules on a profile forbid what the person's own best posts do (28 Dec 2026: one brief banned emojis,
+    exclamation marks and closing questions; that person's own warm posts had 60 to 190 reactions, the first post
+    written to the brief 1). For the team: the person decides, the writer follows the rules meanwhile."""
+    best = [p["text"] for p in company.get("best_posts") or []]
+    rules = str(company.get("knowledge") or "").lower()
+    if len(best) < 2 or not rules:
+        return []
+    most = lambda test: sum(bool(test(t)) for t in best) * 2 > len(best)
+    out = []
+    if re.search(r"\bno emojis?\b|\b(?:never|don't|without) (?:use )?(?:any )?emojis?\b", rules) and most(_EMOJI.search):
+        out.append("emojis")
+    if re.search(r"no exclamation|(?:never|don't) use exclamation", rules) and most(lambda t: "!" in t):
+        out.append("exclamation marks")
+    if re.search(r"(?:never|don't|no) (?:end|close|closing|finish)[^.\n]{0,40}question|never \"?agree\?", rules) \
+            and most(lambda t: "?" in t[-160:]):
+        out.append("a closing question")
+    return out
 
 
 # ── In words ─────────────────────────────────────────────────────────────────────────────────────────────────────

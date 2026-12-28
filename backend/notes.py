@@ -16,7 +16,7 @@ import logging
 import re
 import secrets
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 from pydantic import BaseModel
@@ -174,10 +174,111 @@ def split_and_store(company_id: str, note_id: str, text: str, name: str) -> list
         return []
 
 
-def pick(company: dict, kinds: tuple[str, ...] | None = None) -> dict | None:
+# ── A told story rests (28 Dec 2026, churn audit) ────────────────────────────────────────────────────────────────
+# The day's note was the least used one, so a profile with few notes heard its own stories again within days: one
+# customer's four unanswered drafts all retold something he had already approved 7 to 17 days before, one opinion went
+# out four weeks running, and Thahseen got the same shop story on 26 and 28 Nov from two notes about it. Now a story
+# rests 60 days and a point 30, with every other note that tells the same thing. When nothing is rested the post comes
+# from the news and what they know, never from a story told again.
+STORY_REST_DAYS, POINT_REST_DAYS = 60, 30
+OWN_POST_DAYS = 180
+POINT_KINDS = ("opinion", "process")
+SAME_STORY = 0.6          # shared distinctive words, of the shorter text's
+FRESH_ANSWER_DAYS = 30    # what they told Voyce lately, for a Personal Story
+_COMMON = set("about above across after again against almost along already always another around because become been "
+              "before being below between business client clients company could doesn during every first found going "
+              "great group having helped however into just later learn learned little makes making might months more "
+              "most myself never often other others people place really right should since small some something still "
+              "teams than that their them then there these they thing things think this those three through today "
+              "together under until using wanted week weeks were what when where which while with within without "
+              "working would years your".split())
+
+
+def _words(text) -> set:
+    return {w.rstrip(".,") for w in re.findall(r"[a-z]{5,}|\d[\d,.]*", str(text or "").lower())} - _COMMON
+
+
+def same_story(a, b) -> bool:
+    """Two texts telling the same thing: most of the shorter one's names, numbers and distinctive words are in the other."""
+    a, b = _words(a), _words(b)
+    small = min(len(a), len(b))
+    return small >= 5 and len(a & b) / small >= SAME_STORY
+
+
+def _within(iso, days: int) -> bool:
+    try:
+        d = datetime.fromisoformat(str(iso))
+    except ValueError:
+        return False
+    return datetime.now(timezone.utc) - (d if d.tzinfo else d.replace(tzinfo=timezone.utc)) < timedelta(days=days)
+
+
+def resting(company: dict, drafts: list | tuple = ()) -> set:
+    """The ids of the notes told too recently to tell again: used within their rest, or telling the same thing as one
+    that was, or as one of drafts (recent_drafts: what they were sent lately, however it was made)."""
+    notes = [n for n in company.get("author_notes") or [] if str(n.get("text") or "").strip()]
+    used = [n for n in notes if n.get("used_at") and _within(
+        n["used_at"], POINT_REST_DAYS if n.get("kind") in POINT_KINDS else STORY_REST_DAYS)]
+    ids = {n.get("id") for n in used}
+    # and what they told on LinkedIn themselves in the last half year (post_results.best_posts): their readers saw it
+    drafts = list(drafts) + [p.get("text") or "" for p in company.get("best_posts") or [] if _within(p.get("at"), OWN_POST_DAYS)]
+    for n in notes:
+        if n.get("id") not in ids and (any(same_story(n["text"], u["text"]) for u in used)
+                                       or any(same_story(n["text"], d) for d in drafts)):
+            ids.add(n.get("id"))
+    return ids
+
+
+def recent_drafts(company_id: str, days: int = POINT_REST_DAYS) -> list:
+    """The text of every post this profile was sent lately, posted or not: the author has read them all."""
+    try:
+        since = (datetime.now() - timedelta(days=days)).isoformat()
+        return [r["post_text"] for r in db.post_log.find(
+            {"company_id": company_id, "timestamp": {"$gte": since}, "post_text": {"$nin": ["", None]}},
+            {"_id": 0, "post_text": 1}).sort("timestamp", -1).limit(40)]
+    except Exception:
+        logger.exception("[notes] could not read recent drafts")
+        return []
+
+
+def rested(company: dict, drafts: list | tuple = ()) -> list:
+    """The notes a new post may be built on."""
+    out = resting(company, drafts)
+    return [n for n in company.get("author_notes") or [] if str(n.get("text") or "").strip() and n.get("id") not in out]
+
+
+# What a story post needs to stand on (28 Dec 2026: a 28-word note became a 210-word post, three quarters of it
+# general advice; a client's own words can be short).
+TELL_WORDS = 35
+
+
+def tellable(note: dict) -> bool:
+    text = str(note.get("text") or "")
+    if len(set(re.findall(r"\b(?:19|20)\d\d\b", text))) >= 4:   # a career in dates is a CV, not a moment
+        return False
+    return len(text.split()) >= (8 if note.get("kind") == "client" else TELL_WORDS)
+
+
+def thin(company: dict) -> dict | None:
+    """A real experience or result they mentioned too briefly to tell: the best thing to ask them about."""
+    hits = [n for n in rested(company) if n.get("kind") in ("experience", "achievement") and not tellable(n)
+            and len(str(n.get("text") or "").split()) >= 8]
+    return hits[0] if hits else None
+
+
+def fresh_answer(company: dict) -> dict | None:
+    """A real experience they told Voyce in the last month (the weekly question or a draft's question), not used yet."""
+    hits = [n for n in rested(company) if n.get("source") in ("capture", "weekly", "email", "talk")
+            and n.get("kind") in ("experience", "achievement") and not int(n.get("uses") or 0)
+            and _within(n.get("created_at"), FRESH_ANSWER_DAYS)]
+    return hits[-1] if hits else None
+
+
+def pick(company: dict, kinds: tuple[str, ...] | None = None, drafts: list | tuple = (), story: bool = False) -> dict | None:
     """The note today's post is built around: the least used, then the longest unused. With kinds, only
     notes of those kinds are considered when any exist (a Lesson Learned wants an experience, a Hot Take an
-    opinion), so the writer isn't handed an opinion and told to tell it as a story (26 Nov 2026)."""
+    opinion), so the writer isn't handed an opinion and told to tell it as a story (26 Nov 2026). A note told lately
+    is resting (above); None when all that fit are. story: only a note with enough in it to be the whole post."""
     notes = company.get("author_notes") or []
     if not notes:
         return None
@@ -192,10 +293,14 @@ def pick(company: dict, kinds: tuple[str, ...] | None = None) -> dict | None:
         notes = [n for n in notes if n.get("kind") != "thanks"] or []
         if not notes:
             return None
+    out = resting(company, drafts)
     if kinds:
         fitting = [n for n in notes if n.get("kind") in kinds]
         if fitting:
             notes = fitting
+    notes = [n for n in notes if n.get("id") not in out and (not story or tellable(n))]
+    if not notes:
+        return None
     return sorted(notes, key=lambda n: (int(n.get("uses") or 0), n.get("used_at") or "", n.get("created_at") or ""))[0]
 
 
@@ -234,6 +339,9 @@ def record_block(company: dict, gate: bool = False) -> str:
                 ln = _note_line(n, INDEX_CHARS)
             lines.append(ln); total += len(ln)
         return head + "\n".join(lines)
+    told = resting(company)   # told lately: named at the end as what not to tell again, never handed over whole
+    done = [n for n in newest_first if n.get("id") in told]
+    newest_first = [n for n in newest_first if n.get("id") not in told]
     whole = sorted(newest_first, key=lambda n: bool(n.get("used_at")))[:WHOLE_NOTES]   # stable: unused first, then newest
     whole_ids = {id(n) for n in whole}
     lines = [_note_line(n, WHOLE_NOTE_CHARS) for n in whole]
@@ -248,6 +356,10 @@ def record_block(company: dict, gate: bool = False) -> str:
     out = head + "\n".join(lines)
     if rest:
         out += "\nAlso on file (the start of each; real, so never contradict them; ask nothing of them beyond what is shown):\n" + "\n".join(rest)
+    if done:
+        out = (out if lines else "") + ("\n" if lines else "") + (
+            "ALREADY TOLD in the last weeks (real, but the author and their readers have just seen them: don't tell these "
+            "again, and don't build the post on them):\n" + "\n".join(_note_line(n, INDEX_CHARS) for n in done[:20]))
     return out
 
 
@@ -259,7 +371,13 @@ def prompt_block(note: dict) -> str:
             "This post IS this material: tell this one story or make this one point fully. Use today's news "
             "as the hook or as context only where it genuinely connects; if it doesn't, write from this alone "
             "and leave the news out. Keep every detail exactly as they said it: don't add numbers, names, "
-            "dates or events they didn't give.")
+            "dates or events they didn't give.\n"
+            f"LENGTH: about {_fit_words(note)} words, whatever the general length says. That is what this material "
+            "carries; never fill it out with general advice.")
+
+
+def _fit_words(note: dict) -> int:
+    return max(90, min(240, 3 * len(str(note.get("text") or "").split())))
 
 
 def extract_from_transcript(transcript: str, name: str) -> list[dict]:

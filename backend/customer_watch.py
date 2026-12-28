@@ -196,8 +196,25 @@ def results_rows(today: date) -> list:
         by = [p for p in w["posts"] if p.get("voyce")]
         if w["posts"] and len(by) < len(w["posts"]):
             line += f". {len(by)} of the {len(w['posts'])} went out through Voyce"
-        rows.append({"name": c.get("name", ""), "line": line + "."})
+        line += "." + _to_ask(c)
+        rows.append({"name": c.get("name", ""), "line": line})
     return rows
+
+
+def _to_ask(company: dict) -> str:
+    """What the team should ask this customer for: new stories when theirs have all been told lately (Voyce then writes
+    from the news alone), and a word on a brief that forbids what their own best posts do."""
+    import notes
+    import post_results as R
+    out = ""
+    had, left_over = len(company.get("author_notes") or []), len(notes.rested(company))
+    if left_over < 3:
+        out += (f" Ask them for new stories: {left_over or 'none'} of the {had} they gave {'is' if left_over == 1 else 'are'} "
+                "still untold." if had else " They've given no stories: ask for three.")
+    clash = R.brief_conflicts(company)
+    if clash:
+        out += f" Check the brief: it rules out {' and '.join(clash)}, which their own best posts use."
+    return out
 
 
 def email(blocks: list, results: list) -> tuple:

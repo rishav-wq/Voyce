@@ -36,8 +36,9 @@ SAMENESS_RULES = """TEMPLATE TELLS (readers spot these as AI within a week of fo
 - An invented scenario as the post's backbone: "Imagine a bank...", "Picture a team...", "Say a CFO...". Use
   the real case from the news or the author's own notes, or make the point directly.
 - "This week, ..." as a reflex. A rule asking for a move the reader can make this week asks for something
-  doable now, not for those words: say what to do and when it naturally happens ("before the next renewal",
-  "in your next pilot review"). Never "Here's a move for this week" or "Your move:".
+  doable now, not for those words: say plainly what to do. Never "Here's a move for this week" or "Your move:".
+- The closing instruction "Before your next...", "Before you...", "The next time you...": it ended 58 of 102 drafts
+  across nine different people. Never end on one. End on the last real detail, the author's view, or what they did.
 - A list in every post. When the author's own rules ask for a checklist or list in their posts, keep it every
   time: their rules win over this one. Otherwise use a list only when the content really is a set of parallel
   items, and write connected short paragraphs the rest of the time."""
@@ -64,9 +65,15 @@ def _example_text(post) -> str:
 def voice_examples(company: dict | None) -> list[str]:
     """Only post text belongs in a writing sample. Ignore imported metadata."""
     posts = (company or {}).get("linkedin_top_posts") or []
-    if not isinstance(posts, (list, tuple)):
-        return []
-    return [text for post in posts if (text := _example_text(post))]
+    given = [text for post in posts if (text := _example_text(post))] if isinstance(posts, (list, tuple)) else []
+    # Their own posts that people liked most come first (post_results.best_posts, 28 Dec 2026), then the ones pasted
+    # at set-up. The callers read the first six.
+    best = [text for post in (company or {}).get("best_posts") or [] if (text := _example_text(post))]
+    if not best:
+        return given
+    start = lambda t: re.sub(r"\W+", " ", t.lower()).strip()[:60]
+    have = {start(t) for t in best}
+    return best + [t for t in given if start(t) not in have]
 
 
 def voice_guidance(company: dict | None) -> str:
@@ -809,14 +816,15 @@ def opening_guidance(allowed_hooks=None):
 def ending_guidance(company=None, post_type=""):
     """Choose a useful ending for this post, with explicit briefs taking priority."""
     company = company or {}
-    if company.get("_thanks"):
+    if company.get("_thanks") or company.get("_story"):
         return ""
     if post_type == "open_question" or company.get("goal") == "network":
         return ("For a discussion, end with one specific question about a real decision the reader has faced. "
                 "Ask it briefly without retelling the example or inventing a forced choice. The final sentence must be that question, ending "
                 "in a question mark. Replace any trailing advice with it. No second ask.")
     if company.get("goal") == "leads":
-        return ("Close with one step a potential buyer can take to assess their situation. "
+        return ("Where it fits, include one step a potential buyer can take to assess their situation, inside the post "
+                "rather than as its last line. "
                 "Keep any invitation limited to an offer the author explicitly supplied.")
     return ("Let the last useful detail close the post. For a lesson, give the reader one action or decision. "
             "For an unresolved story, stop at what is known. Omit a question unless the author requests "

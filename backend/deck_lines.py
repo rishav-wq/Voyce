@@ -175,6 +175,26 @@ _ASK = re.compile(r"\b(follow|dm\b|comment|link in|subscribe|sign up|book a|save
                   r"message me|reach out|swipe)\b", re.I)
 
 
+_BOUND = {"less": r"less than|under|below|fewer than|<", "more": r"more than|over|above|at least|>",
+          "about": r"about|around|nearly|almost|~", "up": r"up to"}
+
+
+def _bounded_in(num: str, source: str) -> bool:
+    """A slide's figure, with its limit when it has one ("Less than 10%", "<10%", "$8 billion+"), is in the post with the
+    same limit. Such a slide used to be dropped, because only the bare number was matched (28 Dec 2026)."""
+    if C._number_in(num, source):
+        return True
+    s = " ".join((num or "").split())
+    kind = next((k for k, p in _BOUND.items() if re.match(rf"(?:{p})\s*(?=[\d$€£₹])", s, re.I)), "")
+    core = re.sub(rf"^(?:{_BOUND[kind]})\s*", "", s, flags=re.I) if kind else ""
+    if not kind and s.endswith("+"):
+        kind, core = "more", s[:-1].strip()
+    if not core or not C._number_in(core, source):
+        return False
+    figure = re.escape(re.search(r"\d[\d,.]*", core)[0].rstrip(".,"))
+    return bool(re.search(rf"(?:{_BOUND[kind]})\s*[$€£₹]?\s*{figure}", source, re.I))
+
+
 def _t(v, words: int) -> str:
     """Text cleaned; "" when it runs well past its word limit (a slide that long is the old style)."""
     s = " ".join(_EMOJI.sub("", str(v or "")).replace("—", ",").replace("–", "-").split()).strip()
@@ -220,7 +240,7 @@ def clean(raw: dict, source: str, photos: dict | None = None) -> dict | None:
                 parts.append({"label": lab, "n": n})
             label = _t(s.get("label"), 8)
             if parts and label and 12 <= sum(p["n"] for p in parts) <= MAX_DOTS:
-                num = " ".join(str(s.get("number") or "").split())[:14]
+                num = " ".join(str(s.get("number") or "").split())[:20]
                 num = num if num and C._number_in(num.split()[0], source) else " + ".join(str(p["n"]) for p in parts)
                 out.append({"kind": "dots", "number": num, "label": label, "parts": parts, "source": _t(s.get("source"), 8)})
         elif k == "ledger" and not any(x["kind"] == "ledger" for x in out):
@@ -252,9 +272,9 @@ def clean(raw: dict, source: str, photos: dict | None = None) -> dict | None:
             if text and not _ASK.search(text):
                 out.append({"kind": "end", "text": text})
         elif k == "big":
-            num = " ".join(str(s.get("number") or "").split())[:14]
+            num = " ".join(str(s.get("number") or "").split())[:20]
             label = _t(s.get("label"), 8)
-            if num and label and C._number_in(num, source):
+            if num and label and _bounded_in(num, source):
                 out.append({"kind": "big", "number": num, "label": label, "line": _t(s.get("line"), 20),
                             "source": _t(s.get("source"), 8)})
         elif k == "bars":

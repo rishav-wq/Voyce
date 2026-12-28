@@ -72,6 +72,10 @@ Return {} if either side is missing.""", max_tokens=500, temperature=.15)
         for number in figures.findall(str(raw.get(key,""))):
             if number not in present:
                 raise CopyError("A figure was missing from the post. Add the exact figures first.")
+    same = [r for r in raw.get("rows") or [] if isinstance(r, (list, tuple)) and len(r) == 3
+            and clean(r[1]).casefold() == clean(r[2]).casefold()]
+    if style == "pair_matrix" and same:   # "₹20,000 | ₹20,000" compares nothing (28 Dec 2026)
+        raise CopyError(f"Both sides say the same for \"{clean(same[0][0])}\". Compare something that differs.")
     if style == "pair_edit" and not all(clean(raw.get(k)) in clean(text) for k in ("a", "b")):
         raise CopyError("Include both the original and revised lines in the post.")
     return raw
@@ -178,7 +182,7 @@ class Card:
         for i,(value,label) in enumerate(zip((a,b),labels)):
             if kind == "pair_editorial":
                 y = 164+i*563
-                self.text(label.upper(),72,y,936,70,34,26,color=self.accent)
+                self.text(E.caps(label),72,y,936,70,34,26,color=self.accent)
                 self.text(value,72,y+100,936,342,112,60,"display",GOLD if i and E._ratio(GOLD,self.bg)>4.5 else self.ink)
                 if not i:
                     self.rule(665)
@@ -225,7 +229,7 @@ class Card:
             y = 554+j*226
             if j:
                 self.d.line((72,y-10,1008,y-10),divider,width=2)
-            self.text(clean(row[0]).upper(),72,y,936,58,32,26,color=self.accent)
+            self.text(E.caps(clean(row[0])),72,y,936,58,32,26,color=self.accent)
             self.d.line((540,y+73,540,y+180),divider,width=2)
             for i, value in enumerate(row[1:]):
                 self.text(value,72+i*500,y+59,436,136,51,32,"regular")
