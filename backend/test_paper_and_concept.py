@@ -50,6 +50,43 @@ class PaperAndConcept(unittest.TestCase):
         for item in content["dg_left"] + content["dg_right"] + [content["dg_left_head"]]:
             self.assertIn(item, drawn)
 
+    def test_concept_switch_keeps_all_visual_fields_together(self):
+        source = "The approval matrix did not name an approver for the pricing exception."
+        alternate = dict(card_headline="Who approves the pricing exception?",
+                         source_anchor="pricing exception", image_words=["Approver"],
+                         image_concept="An empty approval line", alt_text="An unsigned form",
+                         concept_shot="detail", reader_artifact="form", post_text="Discard me")
+        first = dict(card_headline="The approval matrix", source_anchor="approval matrix",
+                     image_words=["Title","Date","Team"], image_concept="A stack of forms",
+                     concept_shot="detail", alt_text="Many forms", card_emphasis="matrix",
+                     post_text="Original caption", alternative=alternate)
+        chosen = C._choose_concept_plan(first,source,{})
+        for key in ("card_headline","image_words","image_concept","alt_text","reader_artifact"):
+            self.assertEqual(chosen[key],alternate[key])
+        self.assertEqual(chosen["post_text"],"Original caption")
+        self.assertEqual(chosen["card_emphasis"],"")
+        self.assertEqual(first["alt_text"],"Many forms")
+        for change in [dict(source_anchor="price"),dict(source_anchor="exceptional"),
+                       dict(alt_text=""),dict(image_words=["Approver: Sales leadership"]),dict(image_words=["50%"]),dict(image_words=["a","b","c"]),
+                       dict(card_headline="The pricing exception cost $500"),dict(concept_shot="invalid")]:
+            original = dict(first,alternative=dict(alternate,**change))
+            self.assertIs(C._choose_concept_plan(original,source,{}), original)
+        self.assertIs(C._choose_concept_plan(first,source,{"picture_template":"custom"}),first)
+        tied = dict(first,image_words=["Team"])
+        self.assertIs(C._choose_concept_plan(tied,source,{}),tied)
+
+    def test_unsupported_assignment_is_removed_from_both_scene_and_labels(self):
+        plan = dict(image_concept="Form marked Approver: Sales leadership with a signature line.",
+                    image_words=["Approver: Sales leadership", "Owner: Alex", "Pricing exception"])
+        C._ground_shot_labels(plan, "Alex owns the pricing exception.")
+        self.assertEqual(plan["image_words"], ["Owner: Alex", "Pricing exception"])
+        self.assertNotIn("Sales leadership", plan["image_concept"])
+
+    def test_legacy_concept_plans_still_work(self):
+        for value in (None, [], "invalid", {}, {"image_words":[1]}):
+            first = dict(card_headline="Keep me", alternative=value)
+            self.assertIs(C._choose_concept_plan(first,"Source",{}),first)
+
     def test_photo_direction_preserves_profile_and_legacy_choices(self):
         for invalid in (None, "", "studio", "unknown", []):
             self.assertEqual(C._concept_shot(invalid, {}), "studio")

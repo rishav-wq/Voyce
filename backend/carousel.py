@@ -1393,11 +1393,12 @@ The formats:
 
 CONCEPT (format "concept") — it has to make a stranger stop scrolling and get the point in two
 seconds on a phone, so it is as good as anything the author would make by hand:
-card_headline: two short sentences, the setup then the turn, max 12 words in all, in the author's
-  plain words. The setup names the reader or their situation; the turn is the surprise, the
-  reframe or the cost, and it lands hard (e.g. "Your CXO isn't reading the menu. They're ordering
-  one number."). No question marks, no "Here's why", no colon labels, no hashtags.
-card_emphasis: the turn, exactly as it appears at the end of card_headline (drawn in the accent colour).
+card_headline: one natural sentence or two linked short sentences, up to 15 words. Name the
+  specific decision, action or obstacle in ordinary language. A reader seeing only the headline
+  should understand what happened. Prefer an exact concrete phrase from the source. Never make
+  a day, number, system or abstract idea speak for a person. Avoid slogans, riddles, hashtags,
+  unsupported absolutes or invented dialogue. Preserve the author's degree of certainty.
+card_emphasis: the exact closing phrase from the headline, or empty when no natural break exists.
 concept_shot: choose the shot that makes the actual claim visible without the caption.
 - "detail" if a physical defect or small feature is the evidence. Make it large and unmistakable.
 - "workbench" for a real work document, tool or interface in use. Show it in its natural setting.
@@ -1431,11 +1432,12 @@ How good concept pictures work:
 - Check the labels against image_concept. Each must have a specified home in the scene.
   Keep titles out of the picture when the headline already gives that context. For software,
   put the main action on one line. For decisions, show what visibly changed in a single row.
-- BUILD IT ON THE READER'S OWN ARTIFACT. First name reader_artifact: one specific thing only THE
+- Ground the scene in the reader’s work. First name reader_artifact: one specific thing only THE
   READER handles in their job, in their own terms (an AWS Competency validation checklist, an RBI
   inspection report, a quarterly board pack, a creator's rate card on a campaign brief, a CFO's
-  variance sheet, a placement drive schedule). It is the hero of the picture, recognisable at a
-  glance, carrying the post's tension. The reader should think "that's my desk". Generic office
+  variance sheet, a placement drive schedule). Show the decision or its consequence. A whole
+  document rarely makes the best image. Consider traces of the decision, an object changing
+  hands, or an unusual physical arrangement that explains the problem in one glance. Generic office
   props on their own (box files, folders, magnifying glasses, rubber stamps, sticky notes, receipts,
   menus, coffee cups, tangled cables) are not enough: they may only support the reader's artifact.
 - Keep it simple enough to draw cleanly: one hero object, at most two supporting ones, and only the
@@ -1735,14 +1737,61 @@ def _concept_shot(value, company, medium=None):
     return value
 
 
+def _source_phrase(phrase, text):
+    if not isinstance(phrase, str) or not phrase.strip():
+        return False
+    return bool(re.search(r"(?<!\w)" + re.escape(_label_text(phrase)) + r"(?!\w)", _label_text(text)))
+
+
+def _unsupported_assignment(label, source):
+    # A general reference to a team is not evidence that a particular team owns the decision.
+    assignment = re.match(r"^(?:approver|owner|reviewer|assignee|assigned to|signatory)\s*[:=]\s*(.+)",
+                          _label_text(label))
+    return bool(assignment and not _source_phrase(assignment.group(1), source))
+
+
+def _choose_concept_plan(result, source, company):
+    """Prefer the writer's first idea on ties. Swap complete plans, never the caption."""
+    alternative = result.get("alternative")
+    if not isinstance(alternative, dict):
+        return result
+
+    def fits(plan):
+        for key in ("image_concept", "card_headline", "alt_text"):
+            if not isinstance(plan.get(key), str) or not plan[key].strip():
+                return False
+        shot = plan.get("concept_shot")
+        if shot != "studio" and _concept_shot(shot, company) == "studio":
+            return False
+        line = plan["card_headline"]
+        anchor = plan.get("source_anchor")
+        if not _source_phrase(anchor, source) or not _source_phrase(anchor, line):
+            return False
+        labels = plan.get("image_words")
+        return (len(line.split()) <= 15 and _figures_stated(line, source)
+                and isinstance(labels, list) and len(labels) <= 2
+                and all(isinstance(label, str) and 1 <= len(label.split()) <= 3
+                        and _figures_stated(label, source) and not _unsupported_assignment(label, source)
+                        for label in labels))
+
+    if fits(result) or not fits(alternative):
+        return result
+    chosen = dict(result)
+    for key in ("card_headline", "concept_shot", "image_concept", "image_words", "alt_text", "source_anchor"):
+        chosen[key] = alternative[key]
+    for key in ("card_emphasis", "reader_artifact"):
+        value = alternative.get(key)
+        chosen[key] = value if isinstance(value, str) else ""
+    return chosen
+
+
 def _ground_shot_labels(plan, source):
-    """Keep generated numeric labels only when the full phrase occurs in the source."""
-    basis = " ".join(source.casefold().split())
+    """Drop ungrounded numbers and named assignments from scene labels."""
     words = []
     scene = plan["image_concept"]
     for label in plan["image_words"]:
-        normalized = " ".join(label.casefold().split())
-        if re.search(r"\d", label) and not re.search(r"(?<!\w)" + re.escape(normalized) + r"(?!\w)", basis):
+        if (_unsupported_assignment(label, source)
+                or (re.search(r"\d", label) and not _source_phrase(label, source))):
             # Remove the matching instruction as well as the allowed text.
             pattern = r"""(?<!\w)["'“‘]?""" + r"\s+".join(map(re.escape,label.split())) + r"""["'”’]?(?!\w)"""
             scene = re.sub(pattern, "a blank space without lettering", scene, flags=re.I)
@@ -3303,7 +3352,21 @@ Return ONLY valid JSON (fill only the fields your format uses; leave the rest em
 "mr_myth": "...", "mr_reality": "...", "mr_verdict": "False|Myth|Not any more|Half true", "mr_when": "...",
 "mr_source": "...", "mr_reality_label": "...", "mr_myth_label": "...", "mr_emphasis": "...", "mr_design": "news|conversation|markup",
 "alt_text": "...", "key_line": "...", "post_text": "..."}}"""
+    if force_format in (None, "", "concept"):
+        prompt += """
+For format concept only, propose two different ways to show the same claim in this JSON response.
+Use the normal top-level fields for the best option. Add a second object "alternative" with only
+card_headline, card_emphasis, concept_shot, image_concept, image_words, reader_artifact, source_anchor and alt_text.
+One option shows a real action. The other uses one striking physical detail to reveal the consequence.
+Change the subject or moment, not just the camera angle. Both must support the same caption.
+Use no more than two short labels. Never invent a person's name, department or role assignment.
+Use direct language. Do not copy two whole sentences from the caption into the headline.
+Give each option a "source_anchor" field containing
+a concrete noun or phrase quoted exactly from the source and used verbatim in that headline.
+Choose the most specific, credible option first. Never include explanations or reasoning."""
     result = generate_json(prompt, system=_AI_IMAGE_SYSTEM, max_tokens=2200, temperature=0.85)
+    if (force_format or result.get("format")) == "concept":
+        result = _choose_concept_plan(result, raw_text[:_FROM_TEXT_MAX], company)
 
     # ENFORCE the caption rule: the card carries the claim, the caption makes the case.
     # If the caption opens with the same words as the card, force one rewrite.
