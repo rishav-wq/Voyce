@@ -863,7 +863,12 @@
     .fmt-all:hover { border-color:#24365e; } .fmt-all:focus-visible { outline:3px solid #7aa2ff; outline-offset:2px; }
     #format-gallery .fmt[hidden] { display:none; }
     #format-gallery .fmt-variant[hidden] { display:none; }
-    @media (min-width: 1101px) { #format-gallery:not([data-all="1"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 940px; } }
+    /* the eight formats fill the page's width: two rows of four, or one row of eight on a wide screen. A profile's own
+       design is two tiles wide, so it counts as one more */
+    @media (min-width: 1101px) { #format-gallery:not([data-all="1"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (min-width: 1680px) { #format-gallery:not([data-all="1"]) { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+    @media (min-width: 1101px) { #format-gallery:not([data-all="1"]):has(.fmt-own-tile) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    @media (min-width: 1680px) { #format-gallery:not([data-all="1"]):has(.fmt-own-tile) { grid-template-columns: repeat(9, minmax(0, 1fr)); } }
     #format-gallery .fmt-hd { flex-wrap:wrap; }
     #format-gallery .fmt-variant { width:calc(100% - 20px); margin:8px 10px 2px; min-height:40px; border-radius:8px; }
     @media(max-width:600px) {
