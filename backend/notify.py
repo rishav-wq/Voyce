@@ -541,21 +541,46 @@ def _autopay(uid: str) -> dict | None:
         return None
 
 
+def pro_started(user_id: str, until: str) -> bool:
+    """Right after a payment (28 Dec 2026: paying started nothing and said nothing). When drafts are already on, the date
+    of the next one; otherwise the one step left. Once per paid period."""
+    from autonomous import next_draft
+    u = db.users.find_one({"id": user_id}, {"_id": 0, "name": 1}) or {}
+    cos = list(db.companies.find({"user_id": user_id}, {"_id": 0}))
+    on = next((c for c in cos if c.get("active")), None)
+    nxt = next_draft(on) if on else None
+    end = datetime.fromisoformat(until)
+    paid = f"Your payment went through, and Pro is on until {end.day} {end.strftime('%B %Y')}."
+    if nxt:
+        subject = f"You're on Pro. Next draft: {nxt['label']}"
+        paras = [_hi(u), paid, f"Your next draft comes on <b>{nxt['label']} at {nxt['time']}</b>, to this address. Read it, change "
+                 "anything, and tap Approve. Nothing is posted without your tap." if on.get("approval_mode") else
+                 f"Your next post goes out on <b>{nxt['label']} at {nxt['time']}</b>."]
+        button = ("Open Voyce", f"{APP_URL}/setup")
+    else:
+        subject = "You're on Pro. One step left: choose your days"
+        paras = [_hi(u), paid, "<b>One step left.</b> Choose the days and the time your drafts should come. Three mornings a week "
+                 "is what we suggest to start. It takes a minute."]
+        button = ("Choose my days", f"{APP_URL}/setup?start=1")
+    paras.append("If anything looks wrong, reply to this email. It comes straight to me. Rishav, Voyce")
+    plain = "\n\n".join(html.unescape(re.sub(r"<[^>]+>", "", p)) for p in paras) + f"\n\n{button[0]}: {button[1]}"
+    return send(user_id, f"pro_started:{user_id}:{until[:10]}", "pro_started", subject, plain, _layout("You're on Pro", paras, button=button))
+
+
 def autopilot_paused(company: dict, reason: str = "") -> bool:
     """Autopilot is still switched on but can't run — usually the Pro pass ended."""
     uid = company.get("user_id", "")
     p = _partner_of(uid)
     if reason == "unanswered":   # five drafts with no tap (main._scheduled_run, 28 Nov 2026)
         name = company.get("name") or "your profile"
-        url = (app_url(p) if p else APP_URL) + "/setup#profiles"
+        url = (app_url(p) if p else APP_URL) + ("/setup#profiles" if p else "/setup")   # the card there asks why and starts them again
         intro = (f"The last five drafts for {name} went out without an approve or a skip, so Voyce has paused them "
                  "rather than keep writing posts nobody reads. Nothing is lost: your profile, voice and week are saved.")
-        nxt = ("When you're ready, turn daily posting back on in Settings and the next draft comes at your usual time. "
-               "If the drafts weren't right, reply to this email and say what put you off. That is the most useful "
-               "thing you can send.")
+        nxt = ("If they weren't right, tell Voyce why in one tap and the next ones change. When you're ready, start them "
+               "again there too, on the days you want. Or just reply to this email.")
         return send(uid, f"paused:unanswered:{uid}:{company.get('id', '')}:{datetime.now().date().isoformat()}",
                     "autopilot_paused", f"Voyce paused the daily posts for {name}", f"{intro}\n\n{nxt}\n\n{url}",
-                    _layout("Daily posts paused", [intro, nxt], button=("Turn them back on", url), partner=p))
+                    _layout("Daily posts paused", [intro, nxt], button=("Turn them back on" if p else "Say why, or start again", url), partner=p))
     try:
         u = db.users.find_one({"id": uid}, {"plan_expires_at": 1, "plan": 1}) or {}
     except Exception:
@@ -753,6 +778,18 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
                  "Voyce starts from you: the posts you've given it, your topics and your rules. Then it writes about "
                  "something that actually happened in your field, so the post has something new to say."],
                 ("Write a post", f"{APP_URL}/tool"))
+    try:
+        drafts_on = db.companies.count_documents({"user_id": user.get("id", ""), "active": True}) > 0
+    except Exception:
+        drafts_on = True
+    if wrote and not drafts_on and step == 3 and int(user.get("gens_used") or 0) < 5:
+        return ("Get your next drafts by email, free", "Your next drafts can come to you",
+                [f"{hi} so far you've used Voyce by hand. It can also write for you on the days you choose and email you each "
+                 "draft to approve. Your free tries cover the first ones.",
+                 "Choose your days and time, and the first one comes on the next of those days. Nothing is posted without "
+                 "your tap, and you can switch it off any time.",
+                 "If Voyce isn't right for you, a one-line reply telling me why would help me a lot."],
+                ("Choose my days", f"{APP_URL}/setup?start=1"))
     if not wrote:
         return ("Your free posts are still here", "Your free posts are still here",
                 [f"{hi} you signed up to Voyce a few days ago but haven't written a post yet.",

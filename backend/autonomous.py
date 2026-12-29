@@ -2296,8 +2296,14 @@ def story_prompt(company: dict, note: dict, openings: list | None = None) -> str
         posts=("\nTHEIR POSTS:\n\n" + "\n\n---\n\n".join(own) + "\n") if own else "",
         rules=(f"\nTHEIR WRITTEN RULES (these come first, except that a rule asking for a tip, a step or a takeaway is about "
                f"advice posts, not this one):\n{rules[:8000]}\n") if rules else "",
-        avoid=("\nTheir recent first lines, to open differently from:\n" + "\n".join(f"- {o}" for o in openings[:8]) + "\n")
-        if openings else "")
+        avoid=(("\nTheir recent first lines, to open differently from:\n" + "\n".join(f"- {o}" for o in openings[:8]) + "\n")
+               if openings else "") + _turned_down(company))
+
+
+def _turned_down(company: dict) -> str:
+    import draft_feedback
+    said = draft_feedback.writer_block(company) if company.get("id") else ""
+    return said.lstrip("\n") and "\n" + said.lstrip("\n") + "\n"
 
 
 def told_issue(post: str, note_text: str) -> str:
@@ -2407,6 +2413,8 @@ def generate_autonomous_post(company: dict, news_context: str, post_type: str,
     variety = _variety_block(company, post_type=post_type)
     prompt += variety
     prompt += _recent_ideas_block(company)
+    import draft_feedback
+    prompt += draft_feedback.writer_block(company)
     # The author's own note only: focus built from news pushed every news post to the same "verify the comparison"
     # ending (15 Dec 2026 audit, W4).
     material = str(note.get("text") or "")[:notes_mod.DAY_NOTE_CHARS] if note else ""
@@ -3436,6 +3444,19 @@ def is_expired(pend: dict) -> bool:
 # 2 Dec 2026 (CUSP: "how many posts can I create and keep... posted with gaps or after a few days"): any of the
 # next four weeks' posting days, and posts written on Write can be kept the same way (keep_written_post).
 HOLD_WINDOW_DAYS = 28
+
+
+def next_draft(company: dict) -> dict | None:
+    """When their next draft comes, as {"date", "label": "Wednesday 30 December", "time": "9:00"}, or None with daily
+    drafts off."""
+    if not company.get("active"):
+        return None
+    today = _local_today(company)
+    d = next((today + timedelta(days=i) for i in range(1, 15) if posts_on(company, today + timedelta(days=i))), None)
+    if not d:
+        return None
+    t = str(company.get("post_time") or "09:00")
+    return {"date": d.isoformat(), "label": f"{d.strftime('%A')} {d.day} {d.strftime('%B')}", "time": t.lstrip("0") if not t.startswith("00") else t}
 
 
 def hold_days(company: dict, days: int = HOLD_WINDOW_DAYS) -> list[dict]:

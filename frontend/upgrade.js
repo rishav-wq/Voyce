@@ -190,6 +190,8 @@
                           : "🎉 Welcome to Voyce Pro! Autopay is on, and you can turn it off any time in Settings.", "success");
             window.closeUpgradeModal();
             _refreshPlan();
+            // The one thing left after paying is choosing the days (28 Dec 2026)
+            setTimeout(function () { window.location.href = "/setup?start=1"; }, 1600);
           } catch (_) {
             _toast("Payment received but verification failed — contact support and we'll fix it.", "error");
           }

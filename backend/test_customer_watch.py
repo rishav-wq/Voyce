@@ -98,7 +98,7 @@ class DueTests(unittest.TestCase):
         block = {"head": "h", "name": "n", "facts": [], "drafts": [], "message": "m"}
         for went, marks in ((False, 0), (True, 1)):
             with patch.object(W.db, "companies", MagicMock(find=lambda *a: [it["company"]])), patch.object(W, "due", return_value=it), \
-                    patch.object(W, "block", return_value=block), patch.object(W, "results_rows", return_value=[]), \
+                    patch.object(W, "block", return_value=block), patch.object(W, "results_rows", return_value=[]), patch.object(W, "skipped", return_value=[]), \
                     patch("notify.ops_mail", return_value=went), patch("notify._mark_sent") as mark:
                 self.assertEqual(W.daily(NOW), went)
                 self.assertEqual(mark.call_count, marks)

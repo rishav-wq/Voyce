@@ -127,15 +127,15 @@ def summary(posts: list, today: date, tz=timezone.utc) -> dict:
             "best": best["id"] if best and best["reactions"] + best["comments"] else ""}
 
 
-def week_for(company: dict, today: date | None = None, posts: list | None = None) -> dict | None:
+def week_for(company: dict, today: date | None = None, posts: list | None = None, fresh: bool = False) -> dict | None:
     """This week's results for one profile: the stored ones when they were already read today, else read now and kept.
-    None when there is no LinkedIn address or it couldn't be read."""
+    None when there is no LinkedIn address or it couldn't be read. fresh: read now whatever is stored."""
     tz = _tz(company)
     today = today or datetime.now(tz).date()
     end = (today - timedelta(days=1)).isoformat()
     if posts is None:
         kept = _col().find_one({"company_id": company["id"], "end": end}, {"_id": 0})
-        if kept:
+        if kept and not fresh:
             return kept
         posts = fetch(company.get("linkedin_url", ""))
         if posts is None:
@@ -145,10 +145,75 @@ def week_for(company: dict, today: date | None = None, posts: list | None = None
                                     {"_id": 0, "post_urn": 1}))
         w = summary(mark_voyce(posts, log), today, tz)
         keep_best(company, posts)
-        w.update(company_id=company["id"], user_id=company.get("user_id", ""), read_at=datetime.now(timezone.utc).isoformat())
+        w.update(company_id=company["id"], user_id=company.get("user_id", ""), read_at=datetime.now(timezone.utc).isoformat(),
+                 recent=_recent(posts))
         _col().update_one({"company_id": company["id"], "end": end}, {"$set": w}, upsert=True)
         return w
     return summary(posts, today, tz)
+
+
+# ── For the app (28 Dec 2026): Results, the "Posted" page and the end of a plan ─────────────────────────────────
+# The Sunday email showed reactions while the app's own Results page said LinkedIn doesn't share them.
+RECENT_DAYS, RECENT_MAX, STALE_DAYS = 92, 40, 7
+
+
+def _recent(posts: list) -> list:
+    since = (datetime.now(timezone.utc) - timedelta(days=RECENT_DAYS)).isoformat()
+    return [{**p, "text": p["text"][:160]} for p in posts if p["at"] >= since][:RECENT_MAX]
+
+
+def latest(company_id: str) -> dict | None:
+    """The newest reading that has the posts in it."""
+    return _col().find_one({"company_id": company_id, "recent": {"$exists": True}}, {"_id": 0}, sort=[("read_at", -1)])
+
+
+def view(company: dict, days: int = 30, doc: dict | None = None, now: datetime | None = None) -> dict:
+    """What the Results page shows. state: ok, unread (an address, never read yet), no_url, or partner (their clients'
+    results aren't read)."""
+    if company.get("partner_id"):
+        return {"state": "partner"}
+    if not (company.get("linkedin_url") or "").strip():
+        return {"state": "no_url"}
+    doc = doc or latest(company["id"])
+    if not doc:
+        return {"state": "unread"}
+    now = now or datetime.now(timezone.utc)
+    since = (now - timedelta(days=days)).isoformat()
+    posts = [p for p in doc.get("recent") or [] if p["at"] >= since]
+    all_r = [p["reactions"] for p in doc.get("recent") or []]
+    best = max(posts, key=lambda p: (p["reactions"] + p["comments"], p["at"]), default=None)
+    read = datetime.fromisoformat(doc["read_at"])
+    return {"state": "ok", "days": days, "read_at": doc["read_at"], "stale": now - read > timedelta(days=STALE_DAYS),
+            "posts": [{**p, "line": first_line(p["text"], 90)} for p in posts],
+            "reactions": sum(p["reactions"] for p in posts), "comments": sum(p["comments"] for p in posts),
+            "voyce": sum(bool(p.get("voyce")) for p in posts),
+            "usual": median(all_r) if len(all_r) >= USUAL_MIN else None,
+            "best": best["id"] if best and best["reactions"] + best["comments"] else ""}
+
+
+def last_post_line(company: dict) -> str:
+    """One line on how their latest post did, for the page after an approval, or ""."""
+    v = view(company, days=21)
+    if v["state"] != "ok" or not v["posts"]:
+        return ""
+    p = v["posts"][0]
+    if not p["reactions"] + p["comments"]:
+        return ""
+    d = datetime.fromisoformat(v["read_at"]).astimezone(_tz(company))
+    return (f"Your last post, \"{first_line(p['text'], 60).rstrip('.')}\", had {count(p['reactions'], 'reaction')} and "
+            f"{count(p['comments'], 'comment')} on {d.strftime('%A')}.")
+
+
+def for_period(company: dict, start: str, end: str) -> dict:
+    """What a finished plan brought: posts sent through Voyce in it, and their reactions when they were read."""
+    out = {"posts": db.post_log.count_documents({"company_id": company["id"], "status": "posted", "timestamp": {"$gte": start, "$lte": end}})}
+    doc = latest(company["id"]) if company.get("linkedin_url") and not company.get("partner_id") else None
+    mine = [p for p in (doc or {}).get("recent") or [] if start[:10] <= p["at"][:10] <= end[:10]]
+    if mine:
+        best = max(mine, key=lambda p: (p["reactions"] + p["comments"], p["at"]))
+        out.update(reactions=sum(p["reactions"] for p in mine), comments=sum(p["comments"] for p in mine), on_linkedin=len(mine),
+                   best={"line": first_line(best["text"], 80), "url": best["url"], "reactions": best["reactions"]} if best["reactions"] else None)
+    return out
 
 
 # ── Their own best posts, for the writer (28 Dec 2026) ──────────────────────────────────────────────────────────────

@@ -221,6 +221,9 @@ def get_gen_info(user_id: str) -> dict:
         allowance = user.get("pass_gens_allowance")   # 0 is a real value, not "unset"
         limit = int(allowance) if allowance is not None else INDIA_PASS_GENERATIONS
     info = {"used": used, "limit": limit, "plan": plan}
+    if plan == "free" and expires_at:   # they had Pro and it ended: the app says so, not "Free plan" (28 Dec 2026)
+        info["ended_at"] = expires_at
+        info["started_at"] = user.get("pass_started_at") or ""
     if plan == "pro" and expires_at:
         info["expires_at"] = expires_at
     if plan == "pro":

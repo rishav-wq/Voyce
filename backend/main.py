@@ -4005,7 +4005,7 @@ def approve_page(token: str, request: Request):
         back = (_btn("Bring it back", primary=True, form_action=f"/approve/{token}/restore") + " "
                 if status in ("superseded", "expired") and pend.get("format") != "diy_video" else "")
         return _approve_shell(title, f'<p style="color:#444;line-height:1.6;">{html_escape(msg)}</p>'
-                              + (_another_box(pend, token) if status == "discarded" else "")
+                              + (_why_box(pend, token) + _another_box(pend, token) if status == "discarded" else "")
                               + f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{back}{live}{_btn("Open Voyce", "/setup")}</p>')
     if pend.get("format") == "diy_video":
         return _approve_shell("Your video day", '<p style="color:#444;line-height:1.6;">This one is a video you make '
@@ -4705,9 +4705,33 @@ def approve_from_link(token: str, request: Request, text: str = Form(""), publis
     note = (f'<p style="color:#b45309;line-height:1.6;">It went out as text: the {html_escape(result.get("posted_as", ""))} '
             'version failed.</p>' if result.get("posted_as") else "")
     free = _free_tries_note(pend.get("user_id", ""))
-    return _approve_shell("Posted ✓", f'<p style="color:#444;line-height:1.6;">It\'s live on LinkedIn.</p>{note}{free}'
+    return _approve_shell("Posted ✓", f'<p style="color:#444;line-height:1.6;">It\'s live on LinkedIn. When the first comments '
+                          f'come, reply to them.</p>{note}{_what_next(pend)}{free}'
                           f'<p style="margin:22px 0 0;display:flex;gap:10px;flex-wrap:wrap;">{live}{_btn("Open Voyce", "/setup")}</p>'
                           + _question_box(pend, token))
+
+
+def _what_next(pend: dict) -> str:
+    """After an approval: when the next draft comes, and how the last post did (28 Dec 2026: this page is where customers
+    are, and it ended at "it's live")."""
+    from autonomous import next_draft
+    import post_results
+    company = db.companies.find_one({"id": pend.get("company_id", "")}, {"_id": 0}) or {}
+    rows = []
+    try:
+        nxt = next_draft(company)
+        rows.append(("Next draft", f"{nxt['label']}, {nxt['time']}, by email" if nxt else
+                     'Daily drafts are off. <a href="/setup?start=1" style="color:#24365e;font-weight:600;">Choose your days</a>'))
+        last = post_results.last_post_line(company)
+        if last:
+            rows.append(("How it's going", html_escape(last) + ' <a href="/setup#results" style="color:#24365e;font-weight:600;">All results</a>'))
+    except Exception:
+        logging.exception("[Approve] what-next lines failed")
+    if not rows:
+        return ""
+    return ('<div style="margin:16px 0 0;border:1px solid #e4e7ec;border-radius:12px;background:#fbfcfe;padding:4px 16px;">' + "".join(
+        f'<div style="padding:12px 0;{"border-top:1px solid #e9ecf1;" if i else ""}"><div style="font-size:12.5px;font-weight:600;color:#6b7180;">{k}</div>'
+        f'<div style="margin-top:2px;font-size:15px;line-height:1.5;color:#1d2027;">{v}</div></div>' for i, (k, v) in enumerate(rows)) + "</div>")
 
 
 @app.post("/approve/{token}/skip")
@@ -4719,6 +4743,29 @@ def skip_from_link(token: str, request: Request):
         discard_pending_post(pend["id"], pend["user_id"])
         analytics.capture(pend["user_id"], "post_skipped", {"via": "email"})
     return approve_page(token, request)
+
+
+@app.post("/approve/{token}/why")
+def why_from_link(token: str, request: Request, reason: str = Form(""), detail: str = Form("")):
+    """What was wrong with a skipped draft, from the page the email opens."""
+    _rate_limit(f"approvelink:{_client_ip(request)}", 20)
+    import draft_feedback
+    pend = _pending_by_token(token)
+    if pend and not partners.current() and draft_feedback.save(pend["id"], pend["user_id"], reason, detail):
+        analytics.capture(pend["user_id"], "skip_reason", {"reason": reason, "via": "email", "words": bool(detail.strip())})
+    return approve_page(token, request)
+
+
+def _why_box(pend: dict, token: str) -> str:
+    import draft_feedback as F
+    if partners.current():
+        return ""
+    reason = pend.get("skip_reason")
+    if reason not in F.REASONS:
+        return F.chips_html(f"/approve/{token}/why")
+    back = _btn("Bring it back", form_action=f"/approve/{token}/restore") if reason == "busy" and pend.get("format") != "diy_video" else ""
+    return ('<div style="margin:18px 0 0;padding:14px 16px;border-radius:12px;background:#e6f4ea;color:#05603a;font-size:15px;line-height:1.5;">'
+            f'{html_escape(F.THANKS[reason])}</div>' + (f'<p style="margin:12px 0 0;">{back}</p>' if back else ""))
 
 
 def _another_box(pend: dict, token: str) -> str:
@@ -4857,6 +4904,114 @@ def discard_pending(pending_id: str, x_token: str = Header(None)):
     user = _require_user(x_token)
     from autonomous import discard_pending_post
     return discard_pending_post(pending_id, user["id"])
+
+
+class SkipWhy(BaseModel):
+    reason: str
+    detail: str = ""
+
+
+@app.post("/pending/{pending_id}/why")
+def skip_why(pending_id: str, body: SkipWhy, x_token: str = Header(None)):
+    """What was wrong with a draft skipped in the app."""
+    user = _require_user(x_token)
+    _rate_limit(f"skipwhy:{user['id']}", 30)
+    import draft_feedback
+    if not draft_feedback.save(pending_id, user["id"], body.reason, body.detail):
+        raise HTTPException(status_code=404, detail="Not found")
+    analytics.capture(user["id"], "skip_reason", {"reason": body.reason, "via": "app", "words": bool(body.detail.strip())})
+    return {"message": draft_feedback.THANKS[body.reason]}
+
+
+@app.post("/companies/{company_id}/pause-why")
+def pause_why(company_id: str, body: SkipWhy, x_token: str = Header(None)):
+    """Why the drafts went unanswered, asked on the card after Voyce pauses a profile."""
+    user = _require_user(x_token)
+    _rate_limit(f"skipwhy:{user['id']}", 30)
+    import draft_feedback
+    if not draft_feedback.save_pause(company_id, user["id"], body.reason, body.detail):
+        raise HTTPException(status_code=404, detail="Not found")
+    analytics.capture(user["id"], "pause_reason", {"reason": body.reason, "words": bool(body.detail.strip())})
+    return {"message": draft_feedback.THANKS[body.reason] if body.reason != "busy" else "No problem. Start again whenever you're ready."}
+
+
+class StartDrafts(BaseModel):
+    days: list[int]
+    post_time: str
+    timezone: str = ""
+
+    @field_validator("post_time")
+    @classmethod
+    def _time(cls, v: str) -> str:
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v or ""):
+            raise ValueError("post_time must be HH:MM in 24-hour time, e.g. 09:00")
+        return v
+
+
+@app.post("/companies/{company_id}/start")
+def start_drafts(company_id: str, body: StartDrafts, x_token: str = Header(None)):
+    """One screen, one tap: the days, the time, and drafts on, each one waiting for approval (28 Dec 2026: after a
+    payment, a sign-up or a pause people landed on "Daily posting is off" with a button that opened Settings)."""
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    from autonomous import clean_post_days, next_draft
+    try:
+        days = clean_post_days(body.days)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    result = toggle(company_id, ToggleRequest(active=True, approval_mode=True), x_token)   # its plan rules hold
+    upd = {"$set": {"post_time": body.post_time, **({"timezone": body.timezone} if valid_tz(body.timezone) else {})}}
+    if days:
+        upd["$set"]["post_days"] = days
+    else:
+        upd["$unset"] = {"post_days": ""}
+    db.companies.update_one({"id": company_id}, upd)
+    company = get_company(company_id)
+    _setup_company_cron(company)
+    return {**result, "next": next_draft(company)}
+
+
+@app.get("/companies/{company_id}/results")
+def company_results(company_id: str, x_token: str = Header(None)):
+    """The public reactions on their own posts, as last read, and what a finished plan brought."""
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"]:
+        raise HTTPException(status_code=404, detail="Not found")
+    import post_results
+    out = post_results.view(company)
+    info = auth_module.get_gen_info(user["id"])
+    if info.get("ended_at"):
+        start = info.get("started_at") or (datetime.fromisoformat(info["ended_at"]) - timedelta(days=31)).isoformat()
+        out["period"] = {**post_results.for_period(company, start, info["ended_at"]), "start": start, "end": info["ended_at"]}
+    return out
+
+
+class LinkedInAddress(BaseModel):
+    url: str = ""
+
+
+@app.post("/companies/{company_id}/results/read")
+def read_results(company_id: str, body: LinkedInAddress | None = None, x_token: str = Header(None)):
+    """Read their results now: once a day per profile, and after they add their LinkedIn address."""
+    user = _require_user(x_token)
+    company = get_company(company_id)
+    if not company or company.get("user_id") != user["id"] or company.get("partner_id"):
+        raise HTTPException(status_code=404, detail="Not found")
+    url = (body.url if body else "").strip()
+    if url:
+        m = re.search(r"linkedin\.com/in/([^/?#\s]+)", url, re.I)
+        if not m:
+            raise HTTPException(status_code=400, detail="Paste the address of your own LinkedIn profile, like linkedin.com/in/your-name.")
+        company["linkedin_url"] = f"https://www.linkedin.com/in/{m[1]}/"
+        db.companies.update_one({"id": company_id}, {"$set": {"linkedin_url": company["linkedin_url"]}})
+    _rate_limit(f"readresults:{company_id}", 2, 86400)
+    import post_results
+    from autonomous import _local_today
+    post_results.week_for(company, _local_today(company), fresh=True)
+    return company_results(company_id, x_token)
 
 
 @app.post("/companies/{company_id}/preview")

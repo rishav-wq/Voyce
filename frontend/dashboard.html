@@ -1048,10 +1048,10 @@
     .daily-visual .pm-hint { margin:8px 0; line-height:1.45; }
   </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
-  <link rel="stylesheet" href="/static/gold-dash.css?v=2" />
+  <link rel="stylesheet" href="/static/gold-dash.css?v=3" />
   <script src="/analytics.js" async></script>
 </head>
-<body>
+<body data-view="today">
 <script>
   // A new account goes to onboarding before this page paints, not after it loads (28 Nov 2026).
   try { var _u0 = JSON.parse(localStorage.getItem("cm_user") || "null");
@@ -1264,7 +1264,7 @@
     <!-- Analytics -->
     <div class="activity-section" id="analytics-section" style="display:none;">
       <div class="section-head">
-        <h2>Post Analytics</h2>
+        <h2>How your posts did</h2>
         <!-- 2 Dec 2026: hidden. The refresh needs a LinkedIn permission Voyce doesn't have (r_member_social),
              so it never returned a number: 0 of 59 published posts had engagement. -->
         <a class="nav-link" id="analytics-refresh-btn" onclick="refreshAnalytics()" style="display:none;">Refresh from LinkedIn</a>
@@ -1598,7 +1598,7 @@
     // elements, same ids — so every render function keeps working untouched.
     const VIEW_LAYOUT = {
       // stats-row carries "next up: type · time", so it belongs with today's work.
-      today:     ["skip-offer", "pending-section", "starter-section", "question-section", "queue-empty", "upcoming-section"],
+      today:     ["skip-offer", "queue-empty", "pending-section", "starter-section", "question-section", "upcoming-section"],
       plan:      ["plan-section"],   // the roadmap has its own tab (Rishav, 2 Dec 2026)
       profiles:  ["profiles-head", "profiles-sub", "profiles-grid"],   // the line under the heading too (it showed on every view)
       analytics: ["analytics-section", "log-section"],
@@ -1653,10 +1653,12 @@
       document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
       const target = document.getElementById(`view-${name}`);
       if (target) target.classList.add("on");
+      document.body.dataset.view = name;
       document.querySelectorAll(".side-nav .side-item").forEach((b) => b.classList.remove("active"));
       // Profiles, Results and Account are all Settings in the sidebar.
       document.getElementById(name === "today" ? "nav-today" : name === "plan" ? "nav-plan" : "nav-profiles")?.classList.add("active");
       if (name === "account") loadTags();
+      if (name === "analytics" && window.vfResults) vfResults();
       // Sections hidden by their own loaders (empty analytics, no calendar yet) stay
       // hidden — showView only controls which view is on screen.
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1853,6 +1855,8 @@
       _logCache = null;  // refetch the post log so calendar history stays current
       renderProfiles(profiles);
       updateStats(profiles);
+      if (window.vfFromLink) vfFromLink();
+      if (document.getElementById("view-analytics")?.classList.contains("on") && window.vfResults) vfResults();
       // Now that profile count is known, reconcile the analytics empty state
       // (it may have loaded before profiles and hidden/shown itself incorrectly).
       if (_analyticsPosts !== null && !_analyticsPosts.length) renderAnalyticsChart(_analyticsPosts);
@@ -4268,8 +4272,10 @@
     }
     function _todayIdleText() {
       if (!window._profilesLoaded) return "Nothing waiting on you.";
+      const _pi = window._planInfo || {};   // no promise of a next post when none is coming
+      if (_pi.plan === "free" && _pi.limit !== -1 && (_pi.used || 0) >= (_pi.limit || 0)) return "Nothing waiting.";
       const active = (currentProfiles || []).filter(p => p.active);
-      if (!active.length) return "Nothing waiting. Daily posting is off, so Voyce only writes when you ask: turn it on in Settings, or write one now in Write.";
+      if (!active.length) return "Nothing waiting, and no drafts are coming yet.";
       const next = [...active].sort((a, b) => (a.post_time || "").localeCompare(b.post_time || ""))[0];
       return `Nothing waiting. Voyce writes the next post at ${_timeLabel(next)} and ${next.approval_mode ? "emails it to you to approve" : "posts it"}.`;
     }
@@ -4549,7 +4555,7 @@
       toast("Skipped. It won't go out.", "");
       loadLog();
       loadPending();
-      if (p.company_id && p.format !== "diy_video") _showSkipOffer(p.company_id, p.company_name || "");
+      if (p.company_id && p.format !== "diy_video") { _showSkipOffer(p.company_id, p.company_name || ""); if (window.vfSkipWhy) vfSkipWhy(document.querySelector("#skip-offer .skip-offer-card"), id); }
     }
 
     // After a skip: a different post for today, only when asked (24 Nov 2026, Thahseen: a skipped draft left the day
@@ -4708,6 +4714,7 @@
       const empty = document.getElementById("queue-empty");
       if (!section || !list || !empty) return;
       profiles = profiles || [];
+      if (window.vfQueueState && window._planInfo && vfQueueState(profiles, section, empty)) return;   // paused, finished, not started
       const active = profiles.filter(p => p.active);
       if (!active.length) {
         section.style.display = "none";
@@ -5635,7 +5642,7 @@
               toast(annual ? "🎉 Welcome to Voyce Pro for a year. We'll remind you before it ends."
                            : "🎉 Welcome to Voyce Pro! Autopay is on, and you can turn it off any time in Settings.", "success");
               closeUpgradeModal();
-              loadPlanBanner();
+              loadPlanBanner().then(() => { if (window.vfAfterPayment) vfAfterPayment(); });
             } catch (_) {
               toast("Payment received but verification failed — contact support and we'll fix it.", "error");
             }
@@ -6052,8 +6059,13 @@
 
         banner.style.display = "flex";
 
+        const _firstInfo = !window._planInfo;
         window._planInfo = info;
         _renderSideMeter(info);
+        if (_firstInfo && window._profilesLoaded) {   // the plan came after the profiles: say what's really coming
+          renderUpcoming(currentProfiles);
+          if (window._pendingCount === 0) { const s = document.getElementById("today-sub"); if (s) s.textContent = _todayIdleText(); }
+        }
         const sideUpsell = document.getElementById("side-upsell");
         if (info.plan === "partner") {   // a partner's seat: drafts a month, nothing to buy
           const refill = info.refills_at ? new Date(info.refills_at).toLocaleDateString([], { day: "numeric", month: "short" }) : "";
@@ -6172,6 +6184,7 @@
       <div class="panel-body" id="lp-body"></div>
     </div>
   </div>
+  <script src="/static/followthrough.js?v=1"></script>
   <script src="/static/tour.js?v=5"></script>
   <script
     async

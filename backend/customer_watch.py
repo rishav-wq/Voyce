@@ -217,12 +217,14 @@ def _to_ask(company: dict) -> str:
     return out
 
 
-def email(blocks: list, results: list) -> tuple:
+def email(blocks: list, results: list, said: list | tuple = ()) -> tuple:
     """(subject, text, html) of the team's email."""
     from notify import _layout
     if blocks:
         names = [b["name"] for b in blocks]
         subject = blocks[0]["head"] if len(blocks) == 1 else f"{len(blocks)} customers need a message: {', '.join(names)}"
+    elif said:
+        subject = f"{said[0]['name']} said why a draft was wrong" if len({s["name"] for s in said}) == 1 else f"{len(said)} drafts skipped, with reasons"
     else:
         subject = "Last week's LinkedIn results, by customer"
     text, paras = [], []
@@ -235,12 +237,35 @@ def email(blocks: list, results: list) -> tuple:
         text.append("Message to send on WhatsApp:\n" + b["message"])
         paras.append("Message to send on WhatsApp:<br><span style=\"display:block;background:#f6f7f9;padding:12px 14px;"
                      f"border-radius:8px;margin-top:6px;\">{html.escape(b['message'])}</span>")
+    if said:
+        text.append("What customers said about their drafts:\n" + "\n".join(f"{s['name']} {s['line']}" for s in said))
+        paras.append("<b style=\"font-size:16px;\">What customers said about their drafts</b><br>" + "<br>".join(
+            f"<b>{html.escape(s['name'])}</b> {html.escape(s['line'])}" for s in said))
     if results:
         text.append("Last week on LinkedIn:\n" + "\n".join(f"{r['name']}: {r['line']}" for r in results))
         paras.append("<b style=\"font-size:16px;\">Last week on LinkedIn</b><br>" + "<br>".join(
             f"<b>{html.escape(r['name'])}</b>: {html.escape(r['line'])}" for r in results))
-    heading = "Customers to message today" if blocks else "Last week on LinkedIn"
+    heading = "Customers to message today" if blocks else "What customers said" if said else "Last week on LinkedIn"
     return subject, "\n\n".join(text), _layout(heading, paras)
+
+
+def skipped(company: dict) -> list:
+    """Reasons given for skipped drafts since the last email, as lines with the keys that stop them being said twice."""
+    import draft_feedback as F
+    import post_results as R
+    from notify import _already_sent
+    out = []
+    for r in F.recent(company["id"], days=7):
+        key = f"skip:{r['id']}:{r['skip_reason']}"
+        if not _already_sent(key):
+            out.append({"key": key, "name": company.get("name") or "A customer", "line":
+                        f"skipped {say(_day(r['created_at']))}'s draft, \"{R.first_line(r.get('post_text') or '', 60)}\": "
+                        f"{F.REASONS[r['skip_reason']].lower()}." + (f" \"{r['skip_detail']}\"" if r.get("skip_detail") else "")})
+    why = company.get("pause_why") or {}
+    if why.get("reason") in F.REASONS and not _already_sent(f"pausewhy:{company['id']}:{why.get('at')}"):
+        out.append({"key": f"pausewhy:{company['id']}:{why.get('at')}", "name": company.get("name") or "A customer", "line":
+                    f"said why the drafts went unanswered: {F.REASONS[why['reason']].lower()}." + (f" \"{why['detail']}\"" if why.get("detail") else "")})
+    return out
 
 
 def daily(now: datetime | None = None) -> bool:
@@ -248,16 +273,21 @@ def daily(now: datetime | None = None) -> bool:
     import notify
     now = now or datetime.now()
     today = datetime.now(IST).date()
-    items = []
-    for c in db.companies.find({"$or": [{"active": True}, {"paused_reason": "unanswered"}]}, {"_id": 0}):
+    items, said = [], []
+    for c in db.companies.find({"$or": [{"active": True}, {"paused_reason": "unanswered"}, {"pause_why": {"$exists": True}}]}, {"_id": 0}):
         try:
+            if not c.get("partner_id") and _plan(c) != "admin":
+                try:
+                    said += skipped(c)
+                except Exception:   # a quiet customer still gets checked
+                    logger.exception(f"[Watch] skip reasons failed for {c.get('id')}")
             it = due(c, now)
             if it:
                 items.append(it)
         except Exception:
             logger.exception(f"[Watch] check failed for {c.get('id')}")
     results = results_rows(today) if today.weekday() == 0 else []
-    if not items and not results:
+    if not items and not results and not said:
         return False
     blocks = []
     for it in items:
@@ -267,11 +297,13 @@ def daily(now: datetime | None = None) -> bool:
             logger.exception(f"[Watch] could not describe {it['company'].get('id')}")
             blocks.append({"head": f"{it['company'].get('name')}: not answering their drafts", "name": it["company"].get("name") or "",
                            "facts": [], "drafts": [], "message": message_for(it, "there")})
-    subject, text, body = email(blocks, results)
+    subject, text, body = email(blocks, results, said)
     sent = notify.ops_mail(f"customers:{today.isoformat()}", subject, text, body)
     if sent:   # only a sent email counts as said
         for it in items:
             for k in it["keys"]:
                 notify._mark_sent(k, it["company"].get("user_id", ""), "quiet_customer")
+        for s in said:
+            notify._mark_sent(s["key"], "", "skip_reason")
     logger.info(f"[Watch] {len(items)} quiet customer(s), {len(results)} result row(s), sent={sent}")
     return sent

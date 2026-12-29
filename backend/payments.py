@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import logging
 import os
 from datetime import datetime, timedelta
 
@@ -236,6 +237,12 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
     import analytics
     import meta_ads
     analytics.capture(user_id, "payment_succeeded", {"region": region, "source": source, "renewal": still_active})
+    if source != "autopay" and not still_active:   # a start or a comeback, not a renewal
+        try:
+            import notify
+            notify.pro_started(user_id, expires_at)
+        except Exception:
+            logging.getLogger(__name__).exception("[payments] welcome-to-Pro email failed")
     if source != "autopay":   # a monthly renewal isn't a new purchase for the ads to learn from
         meta_ads.purchase(user_id, order_id, payment_id, (record or {}).get("amount", price_for(region)),
                           (record or {}).get("currency", PRO_PRICE_CURRENCY))
