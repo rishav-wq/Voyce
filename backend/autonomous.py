@@ -1786,6 +1786,13 @@ def _weak_picture(meta: dict, content: dict) -> bool:
     return kind in _LINE_CARDS and (content.get("post_shape") or "").lower() != "claim"
 
 
+def _turns_this_month(company_id: str) -> int:
+    """The two-line card is striking once and a template the third time: at most one a month (28 Dec 2026 audit)."""
+    since = (datetime.now() - timedelta(days=30)).isoformat()
+    return db.post_log.count_documents({"company_id": company_id, "timestamp": {"$gte": since},
+                                        "status": {"$ne": "failed"}, "picture_kind": "turn"})
+
+
 def _notes_this_month(company_id: str) -> int:
     since = (datetime.now() - timedelta(days=30)).isoformat()
     return db.post_log.count_documents({"company_id": company_id, "timestamp": {"$gte": since},
@@ -1990,6 +1997,11 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                     and _ai_pictures_this_week(company.get("id", "")) < DAILY_AI_PER_WEEK):
                 return None   # a story: the author's real photo or nothing; a card adds nothing to a moment
             content["format"] = "scene"   # an AI photo of the story's moment, made from the post, or nothing
+        if AUTO_ROUTE_V2:   # the hand-lettered ladder is retired (28 Dec 2026 audit: 3 of 10, its labels unreadable on a phone)
+            content["dg_levels"] = []
+            if content.get("diagram_kind") == "ladder":
+                steps = content.get("dg_items") or []
+                content.update({"diagram_kind": "steps"} if len(steps) >= 3 else {"format": "note_card", "diagram_kind": ""})
         # A teaching draft: a cheat sheet or a side-by-side table (28 Dec 2026). Their real photo, their own named
         # framework, a chart of their numbers and a myth keep the card made for them.
         own_card = (content.get("format") == "your_photo" or content.get("fw_name") or content.get("compare_kind") == "myth"
@@ -2077,6 +2089,9 @@ def _daily_picture(post_text: str, company: dict, post_type: str = "") -> dict |
                                                     author=author, meta=meta)
                         if not png or meta.get("format") != "tweet_card":
                             return None
+                elif got == "turn" and _turns_this_month(company.get("id", "")):
+                    logger.info(f"[Autonomous] {company.get('id')}: a two-line card already this month; text")
+                    return None
                 elif got in recent:
                     png, meta = _other_drawing(content, company, author, recent)
                     if not png:

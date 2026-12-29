@@ -51,7 +51,10 @@ ROOM = {
     "flow": ((78, 48), 120), "anatomy": ((26, 84), 0),
 }
 OPEN_QUESTION = re.compile(r"(?i)^(?:how|which|who|whose|whom|what|when|where|why)\b")
-STYLES = {"sheet_auto"} | {"sheet_" + key for key in FORMATS}
+STYLES = {"sheet_auto", "sheet_worked"} | {"sheet_" + key for key in FORMATS}
+# Not picked by Voyce any more (28 Dec 2026 format audit, graded 4 of 10 or never chosen by anyone); a draft made with one
+# still opens and redraws.
+RETIRED = ("score", "pocket", "radial", "lookup", "diagnose")
 FIGURE = re.compile(r"[-+]?\d+(?:[.,]\d+)*%?")
 DURATION = re.compile(r"\b([1-9]\d{0,2})\s*[-–]?\s*(?:mins?|minutes?)\b", re.I)
 SLOT = re.compile(r"\[([^\[\]]{1,30})\]")
@@ -133,7 +136,7 @@ def redundant_label(label, detail):
 def extract(text, requested, avoid=""):
     """avoid: a kind the author has just had, left out when Voyce picks."""
     _require(requested in STYLES, "Choose a cheat sheet layout.")
-    keys = [k for k in FORMATS if k != avoid] if requested == "sheet_auto" else [requested[6:]]
+    keys = [k for k in FORMATS if k != avoid and k not in RETIRED] if requested == "sheet_auto" else [requested[6:]]
     def room(k):
         cells, note = ROOM.get(k, ((), 0))
         said = ["cells up to " + ", ".join(map(str, cells)) + " characters"] if cells else []
@@ -190,7 +193,16 @@ instruction with its meaning, names, figures, conditions and negatives. Change n
 
 
 def make(text, requested, company, author=None, avoid="", dark=None):
-    """(fields, image, alt text): the sheet for a post, its long parts shortened once when they don't fit."""
+    """(fields, image, alt text): the sheet for a post, its long parts shortened once when they don't fit. When Voyce
+    picks, the guide with a true example under each point comes first (worked_guide), and the others when the post
+    doesn't hold three examples."""
+    if requested == "sheet_worked" or (requested == "sheet_auto" and avoid != "worked"):
+        import worked_guide
+        try:
+            return worked_guide.make(text, company, author, dark, worked_guide.notes_behind(company, text))
+        except CopyError:
+            if requested == "sheet_worked":
+                raise
     fields = extract(text, requested, avoid)
     quoted = fields["kind"] in ("annotate", "fill", "anatomy", "rewrite")
     fixed = bool(not_tickable(fields))
@@ -205,7 +217,7 @@ def make(text, requested, company, author=None, avoid="", dark=None):
         return (fields, *render(fields, company, author, dark))
 
 
-DARK = ("check", "lookup", "radial", "score")   # the page each kind has unless the caller says
+DARK = ("check", "lookup", "radial", "score", "worked")   # the page each kind has unless the caller says
 
 
 class Sheet(Card):

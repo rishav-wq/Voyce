@@ -1916,7 +1916,7 @@ function _paintLooks() {
     row.setAttribute("role", "group");
     row.setAttribute("aria-label", "Carousel layout");
     row.append(_el("span", "", "Layout"));
-    for (const key of ["lines", "report", "memo", "route", "pulse"]) {
+    for (const key of ["lines", "report", ...(["memo", "route", "pulse"].includes(layout) ? [layout] : [])]) {   // three looks retired 29 Dec 2026; a deck already in one keeps it
       const b = _el("button", key === layout ? "on" : "", { lines: "Bold", report: "Report", memo: "Letter", route: "Path", pulse: "Colour" }[key]);
       b.type = "button";
       b.setAttribute("aria-pressed", String(key === layout));
@@ -2735,8 +2735,7 @@ let _fmtPostExample = null;
       show.onclick = () => {
         if (!valid(snapshot)) return;
         if (tile.hidden) {
-          const target = Object.keys(formatGroups).find(key => formatGroups[key].includes(pick.tile));
-          filterFormats(target || "all");
+          if (!MAIN_FORMATS.includes(pick.tile)) showFormats(true);
         }
         if (pick.tile === "data_chart") {
           if (sceneRoles[pick.variant] && !document.getElementById("chart-data").value.trim()
@@ -2919,7 +2918,7 @@ function _syncOwnDesign() {
     if (rlabel) rlabel.title = _ownDesignHome.rtitle;
     _FORMAT_NAMES.concept = "Idea picture";
   }
-  filterFormats(document.getElementById("format-gallery")?.dataset.group);
+  showFormats(document.getElementById("format-gallery")?.dataset.all === "1");
 }
 
 const _TEACH_Q = "What advice do you find yourself repeating to clients?";
@@ -3118,13 +3117,14 @@ function pairInputs(style) {
 
 function showCardSample(select) {
   const tile = select.closest(".fmt");
-  const name = select.value === "sheet_auto" ? "sheet_check" : select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
+  const name = select.value === "sheet_auto" ? "sheet_worked" : select.value === "hook_smart" ? "hook" : select.value === "myth_news" ? "myth" : select.value;
   const thumb = tile.querySelector(".fmt-thumb img");
   thumb.src = "/static/write-examples/" + name + ".jpg?v=4";
   thumb.alt = select.selectedOptions[0].textContent + " sample";
   const cost = tile.querySelector(".fmt-cost");
   cost.textContent = select.value === "myth_art" ? "1 generation + up to 1 AI picture" : "Uses 1 generation";
   const guidance = {
+    sheet_worked: "Three checks, each with an example from your post, and the next action.",
     sheet_check: "Four checks and a closing action.",
     sheet_diagnose: "Two symptoms and what to inspect.",
     sheet_annotate: "Include a short passage with three parts.",
@@ -3472,41 +3472,23 @@ async function makeDataChart(btn) {
     if (btn) { btn.disabled = false; btn.textContent = btn.dataset.label || "Make the chart"; }
   }
 }
-// One set of tiles retains each selection when switching categories.
-const formatGroups = {
-  start: ["post","your_photo","carousel","explainer","diagram","list"],
-  guide: ["carousel","diagram","list","sheet","data_chart"],
-  compare: ["pair","myth","diagram","data_chart"],
-  words: ["post","hook","quote","page","note","notebook"],
-  art: ["your_photo","explainer","concept","notebook"]
-};
-function filterFormats(group, remember = false) {
-  const grid = document.getElementById("format-gallery");
+// Eight formats on show, the rest behind one button (29 Dec 2026): sixteen tiles, six tabs and fifty styles were here, and
+// customers had made 12 pictures with them in all. The weakest are gone from the menu; old drafts made with one still open.
+const MAIN_FORMATS = ["post", "your_photo", "carousel", "sheet", "pair", "data_chart", "myth", "concept"];
+function showFormats(all) {
+  const grid = document.getElementById("format-gallery"), btn = document.getElementById("fmt-all");
   if (!grid) return;
-  if (group !== "all" && !Object.hasOwn(formatGroups, group)) group = "start";
-  const tiles = grid.querySelectorAll(".fmt");
-  grid.dataset.group = group;
-  for (const tile of tiles) {
-    tile.hidden = group !== "all" && !formatGroups[group].includes(tile.dataset.fmt)
-      && !(group === "start" && tile.classList.contains("fmt-own-tile"));
-  }
-  document.querySelectorAll(".format-filters button").forEach(btn => {
-    btn.setAttribute("aria-pressed", String(btn.dataset.group === group));
-    if (btn.dataset.group === "all") btn.textContent = "All formats (" + tiles.length + ")";
-  });
-  if (remember) {
-    try { localStorage.setItem("cm_format_group", group); } catch (_) {}
-  }
+  grid.dataset.all = all ? "1" : "";
+  for (const tile of grid.querySelectorAll(".fmt")) tile.hidden = !all && !MAIN_FORMATS.includes(tile.dataset.fmt) && !tile.classList.contains("fmt-own-tile");
+  if (btn) { btn.setAttribute("aria-expanded", String(!!all)); btn.textContent = all ? "Fewer formats" : "More formats"; }
 }
 document.addEventListener("DOMContentLoaded", () => {
-  let group;
-  try {
-    group = localStorage.getItem("cm_format_group") || (localStorage.getItem("cm_more_styles") === "1" ? "all" : "start");
-  } catch (_) {}
-  document.querySelectorAll(".format-filters button").forEach(btn => {
-    btn.addEventListener("click", () => filterFormats(btn.dataset.group, true));
-  });
-  filterFormats(group);
+  const grid = document.getElementById("format-gallery");
+  if (!grid) return;
+  const first = MAIN_FORMATS.map(k => grid.querySelector(`.fmt[data-fmt="${k}"]`)).filter(Boolean);
+  grid.prepend(...first);
+  document.getElementById("fmt-all")?.addEventListener("click", () => showFormats(grid.dataset.all !== "1"));
+  showFormats(false);
 });
 (() => {   // the tiles and the ready bar follow the post: shown, cleared, edited, or opened from a draft
   // The slide-out and its scrim move to the page's top level, so the scrim covers the menu too

@@ -251,7 +251,7 @@ def render(text, company, author, mode, exact=None, source=""):
 # Teaching posts (28 Dec 2026): the exact-match layouts above fit none of 232 real drafts, so how-to and comparison
 # drafts went out as text or a two-line card. A post type or shape that teaches gets a cheat sheet or a side-by-side
 # table, written from the draft and checked against it line by line before anyone sees it.
-TEACHING = ("how_to", "how_to_playbook", "method", "listicle")
+TEACHING = ("how_to", "how_to_playbook", "method", "listicle", "expert_insight_p", "teardown")
 LISTS = ("list", "self_check", "mechanism")
 SIDES = ("contrast", "options", "tradeoff")
 
@@ -301,7 +301,13 @@ def teaching(text, company, post_type, shape, recent, last, author_for):
             fields, img, alt = cheat_sheets.make(text, mode, company, author, last.get("sheet", "")[6:], dark)
             lines = [fields["title"]] + [" | ".join(row) for row in fields["rows"]] + [fields["note"]]
             fmt, kind = "cheat_sheet", "sheet_" + fields["kind"]
-        if not supported(text, [s for s in lines if s]):
+        behind = ""
+        if mode != "pair_matrix" and fields["kind"] == "worked":   # an example may come from the author's own note
+            import worked_guide
+            behind, lines = worked_guide.notes_behind(company, text), worked_guide.said(fields)
+        elif mode != "pair_matrix" and post_type in ("expert_insight_p", "teardown"):
+            return None   # an argument, not a method: only the guide with its examples earns a card
+        if not supported(text + ("\n\nThe author's own notes:\n" + behind if behind else ""), [s for s in lines if s]):
             return None
         buf = io.BytesIO()
         img.save(buf, "PNG")

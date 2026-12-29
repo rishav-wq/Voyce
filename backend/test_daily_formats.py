@@ -70,7 +70,9 @@ class DailyLayouts(unittest.TestCase):
 
     def test_teaching_drafts_get_a_checked_card(self):
         def go(shape, kind="", recent=(), last=None, reply=None, ok=True):
-            with patch("carousel.generate_json", side_effect=[reply, {"ok": ok, "why": "x"}]) as ask:
+            # a list asks for the checklist with examples first (worked_guide); this post has none, so the simpler sheet
+            first = [{}] if shape == "list" else []
+            with patch("carousel.generate_json", side_effect=[*first, reply, {"ok": ok, "why": "x"}]) as ask:
                 got = D.teaching("A post about briefs.", PROFILE, kind, shape, list(recent), last or {}, lambda: None)
             return got, ask.call_count
         got, calls = go("contrast", reply=dict(self.TABLE))
@@ -87,7 +89,7 @@ class DailyLayouts(unittest.TestCase):
         import cheat_sheets as S
         bad = {**self.LIST, "rows": [["Buyer", "Who is the buyer?"], *self.LIST["rows"][1:]]}
         with patch("carousel.generate_json", side_effect=[bad, dict(self.LIST)]) as ask:
-            fields, _, _ = S.make("A post about briefs.", "sheet_auto", PROFILE)
+            fields, _, _ = S.make("A post about briefs.", "sheet_auto", PROFILE, avoid="worked")
         self.assertEqual((ask.call_count, S.not_tickable(fields)), (2, []))
         long = {**self.LIST, "rows": [["Buyer", "Is there one named person " * 9 + "?"], *self.LIST["rows"][1:]]}
         with patch("carousel.generate_json", side_effect=[long, dict(self.LIST)]):   # shortened once, not an error
@@ -101,7 +103,11 @@ class DailyLayouts(unittest.TestCase):
         import re
         html = (Path(__file__).resolve().parents[1]/"frontend"/"dashboard.html").read_text(encoding="utf8")
         select = html.split('id="dp-layout"',1)[1].split("</select>",1)[0]
-        self.assertEqual(set(re.findall('option value="([^"]+)"', select)), D.STYLES)
+        menu = set(re.findall('option value="([^"]+)"', select))
+        self.assertLessEqual(menu, D.STYLES)   # everything offered can be drawn
+        retired = {"quote_card", "note_card", "notebook", "sheet_score", "sheet_flow", "sheet_diagnose", "sheet_lookup", "sheet_pocket",
+                   "sheet_radial", "sheet_anatomy", "pair_editorial", "pair_bridge", "myth_conversation", "myth_markup"}
+        self.assertEqual(D.STYLES - menu, retired)   # off the menu since 29 Dec 2026; an old draft made with one still redraws
         self.assertNotIn("myth_art", D.STYLES)
         self.assertEqual(D.suggestion(CHECK, PROFILE)["mode"], "sheet_check")
 

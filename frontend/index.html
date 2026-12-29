@@ -859,17 +859,14 @@
     .formats[data-mode="make"] .fmt[data-fmt="post"] { border: 2px solid #18a07a; }
     .formats[data-mode="make"] .fmt[data-fmt="post"] .fmt-ok { display: inline-block; }
     .fmt.made { border: 2px solid #18a07a; }
-    .format-filters { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0; }
-    .format-filters button { font:inherit; font-size:13px; font-weight:600; line-height:1.3; border-radius:20px; border:1px solid #d7dfeb; color:#364765; background:#fff; padding:9px 14px; cursor:pointer; }
-    .format-filters button:hover { border-color:#24365e; }
-    .format-filters button[aria-pressed="true"] { color:white; background:#24365e; border-color:#24365e; }
-    .format-filters button:focus-visible { outline:3px solid #6495ed; outline-offset:2px; }
+    .fmt-all { font:inherit; font-size:14.5px; font-weight:600; min-height:44px; padding:9px 18px; margin:14px 0 4px; border:1.5px solid #d3d8e0; border-radius:10px; background:#fff; color:#24365e; cursor:pointer; }
+    .fmt-all:hover { border-color:#24365e; } .fmt-all:focus-visible { outline:3px solid #7aa2ff; outline-offset:2px; }
     #format-gallery .fmt[hidden] { display:none; }
+    #format-gallery .fmt-variant[hidden] { display:none; }
+    @media (min-width: 1101px) { #format-gallery:not([data-all="1"]) { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 940px; } }
     #format-gallery .fmt-hd { flex-wrap:wrap; }
-    #format-gallery .fmt-variant { max-width:100%; }
+    #format-gallery .fmt-variant { width:calc(100% - 20px); margin:8px 10px 2px; min-height:40px; border-radius:8px; }
     @media(max-width:600px) {
-      .format-filters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
-      .format-filters button { font-size:12px; padding:6px 3px; min-height:42px; border-radius:10px; }
     }
     .fmt-more { display: flex; justify-content: space-between; align-items: center; gap: 10px 18px; flex-wrap: wrap; margin-top: 10px; font-size: 13px; color: #6d7482; }
     .formats:not([data-mode="make"]) #visual-advice, #visual-result:empty { display: none; }
@@ -1349,14 +1346,6 @@
         </details>
         <div id="visual-result" role="status" aria-live="polite"></div>
       </aside>
-      <div class="format-filters" role="group" aria-label="Filter formats">
-        <button type="button" data-group="start" aria-pressed="true">Essentials</button>
-        <button type="button" data-group="guide" aria-pressed="false">Guides &amp; data</button>
-        <button type="button" data-group="compare" aria-pressed="false">Comparisons</button>
-        <button type="button" data-group="words" aria-pressed="false">Author &amp; notes</button>
-        <button type="button" data-group="art" aria-pressed="false">Photos &amp; art</button>
-        <button type="button" data-group="all" aria-pressed="false">All formats</button>
-      </div>
       <div class="fmt-grid" id="format-gallery">
         <div class="fmt" data-fmt="post">
           <div class="fmt-hd"><b>Post text</b><span class="fmt-ok">✓ Ready</span></div>
@@ -1389,44 +1378,36 @@
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="sheet">
-          <div class="fmt-hd"><b>Cheat sheet</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/sheet_check.jpg?v=4" alt="Checklist sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
-          <select class="fmt-variant" aria-label="Cheat sheet style" onchange="showCardSample(this)">
+          <div class="fmt-hd"><b>Guide</b></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/sheet_worked.jpg?v=1" alt="Guide with examples sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <select class="fmt-variant" aria-label="Guide style" onchange="showCardSample(this)">
             <option value="sheet_auto">Choose from post</option>
-            <option value="sheet_check">Checklist</option>
-            <option value="sheet_diagnose">What went wrong</option>
-            <option value="sheet_annotate">Example with notes</option>
-            <option value="sheet_timer">Steps with minutes</option>
-            <option value="sheet_lookup">If you see this, check that</option>
-            <option value="sheet_fill">Fill-in template</option>
-            <option value="sheet_anatomy">Parts of an example</option>
-            <option value="sheet_radial">One idea, four questions</option>
-            <option value="sheet_roadmap">Roadmap</option>
+            <option value="sheet_worked">Checklist with examples</option>
+            <option value="sheet_check">Checklist, four checks</option>
+            <option value="sheet_roadmap">Steps in order</option>
             <option value="sheet_rewrite">Do this instead</option>
-            <option value="sheet_pocket">Pocket guide</option>
-            <option value="sheet_score">Self-check</option>
-            <option value="sheet_flow">Yes or no steps</option>
+            <option value="sheet_annotate">Example with notes</option>
+            <option value="sheet_fill">Fill-in template</option>
+            <option value="sheet_timer">Steps with minutes</option>
           </select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="pair">
           <div class="fmt-hd"><b>Comparison</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/pair_editorial.jpg?v=4" alt="Editorial comparison sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
+          <div class="fmt-thumb"><img src="/static/write-examples/pair_matrix.jpg?v=5" alt="Option A or B sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
           <select class="fmt-variant" aria-label="Comparison style" onchange="showCardSample(this)">
-            <option value="pair_editorial">Two views</option>
+            <option value="pair_matrix">Option A or B</option>
             <option value="pair_photo">Before and after photos</option>
             <option value="pair_edit">Draft and revision</option>
-            <option value="pair_bridge">Missing link and next step</option>
-            <option value="pair_matrix">Option A or B</option>
             <option value="pair_data">Two periods, as bars</option>
             <option value="pair_slope">Two periods, as lines</option>
           </select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="myth">
-          <div class="fmt-hd"><b>Myth vs Truth</b></div>
+          <div class="fmt-hd"><b>Fact check</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/myth.jpg?v=4" alt="Myth vs Truth sample" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat(this.closest('.fmt').querySelector('select').value, this)">Make it</button></div>
-          <select class="fmt-variant" aria-label="Myth vs Truth style" onchange="showCardSample(this)"><option value="myth">Auto</option><option value="myth_news">Fact check</option><option value="myth_conversation">Conversation</option><option value="myth_markup">Red pen</option><option value="myth_art">Illustrated · AI</option></select>
+          <select class="fmt-variant" hidden aria-hidden="true"><option value="myth_news">Fact check</option></select>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
         <div class="fmt" data-fmt="hook">
@@ -1440,11 +1421,6 @@
           <div class="fmt-thumb"><img src="/static/write-examples/data-chart.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="openDataChart(this)">Make it</button></div>
           <div class="fmt-cost">Uses 1 generation</div>
         </div>
-        <div class="fmt" data-fmt="quote">
-          <div class="fmt-hd"><b>Quote card</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/quote-card.jpg?v=4" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('quote', this)">Make it</button></div>
-          <div class="fmt-cost">Uses 1 generation</div>
-        </div>
         <div class="fmt" data-fmt="page">
           <div class="fmt-hd"><b>Book page</b></div>
           <div class="fmt-thumb"><img src="/static/write-examples/page-card.jpg?v=2" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('page', this)">Make it</button></div>
@@ -1455,17 +1431,8 @@
           <div class="fmt-thumb"><img src="/static/write-examples/idea-picture.jpg?v=2" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('concept', this)">Make it</button></div>
           <div class="fmt-cost ai">Uses 1 generation + 1 AI picture</div>
         </div>
-        <div class="fmt" data-fmt="notebook">
-          <div class="fmt-hd"><b>Notebook</b><span class="fmt-ai">AI</span></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/notebook.jpg" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('notebook', this)">Make it</button></div>
-          <div class="fmt-cost ai">Uses 1 generation + 1 AI picture</div>
-        </div>
-        <div class="fmt" data-fmt="note">
-          <div class="fmt-hd"><b>Handwritten note</b></div>
-          <div class="fmt-thumb"><img src="/static/write-examples/note-card.jpg?v=4" alt="" loading="lazy"><button type="button" class="fmt-make" onclick="makeFormat('note', this)">Make it</button></div>
-          <div class="fmt-cost">Uses 1 generation</div>
-        </div>
       </div>
+      <button type="button" class="fmt-all" id="fmt-all" aria-expanded="false" aria-controls="format-gallery">More formats</button>
       <!-- Chart from your numbers (30 Nov 2026): their own figures, pasted or as a screenshot, drawn exactly -->
       <div class="data-chart" id="data-chart" hidden>
         <div class="data-chart-hd"><b>Charts, diagrams &amp; lessons</b><span>Choose a format or let Auto match your rows. Check the details before posting.</span></div>
@@ -1497,9 +1464,7 @@
           <label title="Start with Cycle | Action. Add four distinct stages in clockwise order, each with one short action."><input type="radio" name="chart-layout" value="cycle"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M8 12A12 9 0 0 1 29 6L31 9M25 9H31V3M32 12A12 9 0 0 1 11 18L9 15M15 15H9V21"/></svg>Cycle</span></label>
           <label title="Enter three rows labelled Rule, Example and Check. Keep each explanation short."><input type="radio" name="chart-layout" value="lesson"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 3H37V21H3ZM9 9H31M9 15H20M25 15L28 18L33 12"/></svg>Lesson</span></label>
           <label title="Use a header ending in Low | Median | High. Add 2–5 rows in the same unit. Supply the median for each row."><input type="radio" name="chart-layout" value="interval"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M3 6H28M3 2V10M28 2V10M10 18H37M10 14V22M37 14V22M14 2V10M29 14V22"/></svg>Low to high</span></label>
-          <label title="Use Before, Action, After or Problem, Action, Result on three lines. Include only an outcome you know."><input type="radio" name="chart-layout" value="storyboard"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 4H12V20H1ZM15 4H25V20H15ZM28 4H39V20H28Z"/></svg>Before, action, after</span></label>
           <label title="Ask a yes/no question in the title. Give one action each for Yes and No."><input type="radio" name="chart-layout" value="decision"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M20 1L26 7L20 13L14 7ZM14 7H5V20M1 16L5 20L9 16M26 7H35V20M31 16L35 20L39 16"/></svg>Yes or no</span></label>
-          <label title="Use Visible for what readers see and Hidden for a documented detail beneath it."><input type="radio" name="chart-layout" value="iceberg"><span><svg aria-hidden="true" viewBox="0 0 40 24"><path d="M1 10H39M8 10L18 2L30 10L23 22L13 19ZM18 2L16 10L23 22"/></svg>Seen and unseen</span></label>
           </div></details>
         </fieldset>
         <div id="chart-hint" class="data-chart-note" aria-live="polite">Paste numbers or a table, or add a screenshot. Voyce picks the chart that fits. Put a headline on the first line after Title: if you have one.</div>
@@ -1535,7 +1500,6 @@
       <div class="fmt-more">
         <span>More:
           <a href="#" onclick="makeFormat('photo_text', this);return false;">Photo + headline</a> ·
-          <a href="#" onclick="makeFormat('source', this);return false;">Source card</a> <span class="fmt-note">(needs a link)</span> ·
           <a href="#" onclick="attachTriggerUpload();return false;">Upload your own picture</a></span>
         <!-- Colours for the cards; a profile with a brand kit gets its own look when none is picked -->
         <span class="img-design-line" id="img-colour-line">
@@ -1779,7 +1743,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=75"></script>
+  <script src="/static/app.js?v=76"></script>
   <script src="/static/upgrade.js?v=5"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

@@ -1273,6 +1273,8 @@ The formats:
       both levels meet, 2-5 words, "a": what the earlier level does, "b": what the later level does, 3-7 words
       each, the same verb structure}) + lv_verdict (optional, the principle, max 10 words). The earlier level is a
       stage the reader has been through, never mocked.
+    myth ONLY when the belief can be checked against a rule, a figure, a date or a documented result the post gives, never
+      for an opinion, a definition or a preference ("Confidence is loudness" is an opinion: use turn or nothing).
     myth (drawn as a fact check: the claim, a verdict tag, then the fact): mr_myth (the belief as readers would
       say it, max 12 words) + mr_reality (what is true, as the post shows it, max 15 words, a sentence that stands on
       its own) + mr_verdict ("False" when a rule, report or data the post cites contradicts it; "Myth" when the

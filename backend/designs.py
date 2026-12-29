@@ -1712,7 +1712,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
     if tag:
         y = _eyebrow(d, tag, M, y, accent) + 18*S
     foot = H - M - 146*S
-    source = source.strip()
+    source = re.sub(r"(?i)^\s*source\s*:\s*", "", source).strip()
     if source and source.casefold() != title.strip().casefold():
         caption = "Source: " + source
         font = _body(32)
@@ -1753,7 +1753,7 @@ def chart_card(t: dict, title: str, bars: list, pick: int, source: str, name: st
             break
     else:
         raise ValueError("Chart labels or values would be clipped")
-    bh = min(64 * S, (row - line - 20 * S) // 2)
+    bh = min((104 if n <= 3 else 64) * S, (row - line - 20 * S) // 2)   # two or three bars fill the page, not its top half
     for i, (label, shown, val) in enumerate(bars):
         ry = y + i * row
         hot = i == pick
