@@ -541,16 +541,23 @@ def _autopay(uid: str) -> dict | None:
         return None
 
 
-def pro_started(user_id: str, until: str) -> bool:
+def _long_date(iso: str) -> str:
+    d = datetime.fromisoformat(iso)
+    return f"{d.day} {d.strftime('%B %Y')}"
+
+
+def pro_started(user_id: str, until: str, months: int = 1) -> bool:
     """Right after a payment (28 Dec 2026: paying started nothing and said nothing). When drafts are already on, the date
-    of the next one; otherwise the one step left. Once per paid period."""
+    of the next one; otherwise the one step left. Three or six months paid ahead also get the set-up call and the
+    30-day refund in writing (29 Dec 2026). Once per paid period."""
     from autonomous import next_draft
     u = db.users.find_one({"id": user_id}, {"_id": 0, "name": 1}) or {}
     cos = list(db.companies.find({"user_id": user_id}, {"_id": 0}))
     on = next((c for c in cos if c.get("active")), None)
     nxt = next_draft(on) if on else None
-    end = datetime.fromisoformat(until)
-    paid = f"Your payment went through, and Pro is on until {end.day} {end.strftime('%B %Y')}."
+    paid = f"Your payment went through, and Pro is on until {_long_date(until)}."
+    if months > 1:
+        paid += " It was one payment, so nothing is charged again. I'll remind you before it ends."
     if nxt:
         subject = f"You're on Pro. Next draft: {nxt['label']}"
         paras = [_hi(u), paid, f"Your next draft comes on <b>{nxt['label']} at {nxt['time']}</b>, to this address. Read it, change "
@@ -562,9 +569,26 @@ def pro_started(user_id: str, until: str) -> bool:
         paras = [_hi(u), paid, "<b>One step left.</b> Choose the days and the time your drafts should come. Three mornings a week "
                  "is what we suggest to start. It takes a minute."]
         button = ("Choose my days", f"{APP_URL}/setup?start=1")
+    if months > 1:
+        import payments
+        paras.append("<b>Your set-up call.</b> Reply with two times that suit you this week and I'll call you for 30 minutes. "
+                     "I'll ask about ten moments from your work and for a few of your photos, so your drafts start from "
+                     "things only you could write.")
+        paras.append(f"If Voyce isn't for you, tell me within {payments.REFUND_DAYS} days and I'll refund the months you haven't used.")
     paras.append("If anything looks wrong, reply to this email. It comes straight to me. Rishav, Voyce")
     plain = "\n\n".join(html.unescape(re.sub(r"<[^>]+>", "", p)) for p in paras) + f"\n\n{button[0]}: {button[1]}"
     return send(user_id, f"pro_started:{user_id}:{until[:10]}", "pro_started", subject, plain, _layout("You're on Pro", paras, button=button))
+
+
+def setup_call_due(user_id: str, until: str, months: int, amount: int) -> bool:
+    """To the team: someone paid for 3 or 6 months, which includes a set-up call. Without this nobody would know to call."""
+    u = db.users.find_one({"id": user_id}, {"_id": 0, "name": 1, "email": 1}) or {}
+    who, by = u.get("name") or u.get("email") or user_id, datetime.now() + timedelta(days=2)
+    return ops_alert(f"setup_call:{user_id}:{until[:10]}", f"Set-up call: {who} took {months} months",
+                     f"{who} ({u.get('email', '')}) paid ₹{amount // 100:,} for {months} months of Pro, to {_long_date(until)}.\n\n"
+                     "Their plan includes a 30-minute set-up call: ten moments from their work and a few photos, saved as notes on "
+                     f"their profile. They've been asked to reply with two times. If you haven't heard by {by.day} {by.strftime('%B')}, "
+                     "message them.")
 
 
 def autopilot_paused(company: dict, reason: str = "") -> bool:
@@ -582,7 +606,7 @@ def autopilot_paused(company: dict, reason: str = "") -> bool:
                     "autopilot_paused", f"Voyce paused the daily posts for {name}", f"{intro}\n\n{nxt}\n\n{url}",
                     _layout("Daily posts paused", [intro, nxt], button=("Turn them back on" if p else "Say why, or start again", url), partner=p))
     try:
-        u = db.users.find_one({"id": uid}, {"plan_expires_at": 1, "plan": 1}) or {}
+        u = db.users.find_one({"id": uid}, {"plan_expires_at": 1, "plan": 1, "pass_refill_from": 1}) or {}
     except Exception:
         u = {}
     marker = (u.get("plan_expires_at") or "free")[:10]
@@ -590,8 +614,8 @@ def autopilot_paused(company: dict, reason: str = "") -> bool:
         # a free account's tries are used (5 Dec 2026: free morning drafts); it never had Pro, so nothing "ended"
         intro = ("You've used your 5 free tries, so Voyce has stopped writing your morning drafts. Your profile, "
                  "voice and days are all saved.")
-        nxt = ("Pro keeps the drafts coming on the days you choose: ₹2,999 a month in India (UPI Autopay or card), "
-               "$49 elsewhere, cancel any time.")
+        nxt = ("Pro keeps the drafts coming on the days you choose: ₹2,999 a month in India ($49 elsewhere), cancel any "
+               "time, or ₹7,999 for three months ($129) with a set-up call.")
         return send(uid, f"paused:free:{uid}", "autopilot_paused", "Your free tries are used; here's what Pro adds",
                     f"{intro}\n\n{nxt}\n\n{APP_URL}/setup#upgrade",
                     _layout("Your free tries are used", [intro, nxt], button=("See Pro", f"{APP_URL}/setup#upgrade")))
@@ -616,6 +640,18 @@ def autopilot_paused(company: dict, reason: str = "") -> bool:
         return send(uid, f"paused:pass_limit:{uid}:{marker}", "autopilot_paused", subject,
                     f"{intro}\n\n{nxt}\n\n{_QUEUE_URL}",
                     _layout("Autopilot is paused", [intro, nxt], button=("Open Voyce", _QUEUE_URL)))
+    if reason == "pass_limit" and u.get("pass_refill_from"):   # 3 or 6 months paid ahead: the allowance comes back by itself
+        import auth
+        refill = auth.get_gen_info(uid).get("refills_at") or ""
+        if refill:
+            r = datetime.fromisoformat(refill)
+            when = f"{r.day} {r.strftime('%b')}"
+            intro = ("You've used this month's generations, so Voyce has paused your daily posts. "
+                     "Your profiles, voice and schedule are all still saved.")
+            nxt = f"They start again on {when}, when the next month of your plan begins. There's nothing to pay."
+            return send(uid, f"paused:pass_limit:{uid}:{refill[:10]}", "autopilot_paused", subject,
+                        f"{intro}\n\n{nxt}\n\n{_QUEUE_URL}",
+                        _layout("Autopilot is paused", [intro, nxt], button=("Open Voyce", _QUEUE_URL)))
     if reason != "pass_limit" and ap and ap.get("status") == "halted":
         intro = ("Your monthly payment for Voyce Pro didn't go through, so Pro has ended and Voyce has "
                  "stopped writing your daily posts. Your profiles, voice and schedule are all still saved.")
@@ -642,7 +678,7 @@ def sweep_expiries():
     import linkedin as li
     now = datetime.now()
     try:
-        users = list(db.users.find({}, {"_id": 0, "id": 1, "plan": 1, "plan_expires_at": 1}))
+        users = list(db.users.find({}, {"_id": 0, "id": 1, "plan": 1, "plan_expires_at": 1, "pass_term": 1}))
         active_owners = {c.get("user_id") for c in db.companies.find({"active": True}, {"user_id": 1})}
     except Exception:
         logger.exception("[notify] expiry sweep could not read users")
@@ -683,7 +719,12 @@ def sweep_expiries():
                                  "you restart Pro. Restarting early adds to the days you have left." if ap else
                                  f"Your Voyce Pro ends {when}. It doesn't renew by itself, so autopilot "
                                  "stops then unless you renew. Renewing early adds to the days you have left.")
-                        what, act = ("Pro", "Restart Pro") if ap else ("Pro", "Renew Pro")
+                        long_plan = {"quarter": "three months", "half": "six months"}.get(u.get("pass_term") or "")
+                        if long_plan:   # paid once (29 Dec 2026): nothing renews, whatever an old autopay says
+                            intro = (f"Your {long_plan} of Voyce Pro end {when}. It was one payment, so nothing is charged "
+                                     "again, and your drafts stop then unless you choose a plan. Doing it now adds to "
+                                     "the days you have left.")
+                        what, act = ("Pro", "Restart Pro") if ap and not long_plan else ("Pro", "Renew Pro")
                         send(uid, f"pro_exp{tag}:{uid}:{pexp.date().isoformat()}", f"pro_expiring_{tag}",
                              f"Your Voyce {what} ends {when}",
                              f"{intro}\n\n{act}: {_QUEUE_URL}",
@@ -799,9 +840,11 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
     # Pro has renewed monthly by autopay since 21 Nov 2026; this note said "never auto-charges" until 5 Dec 2026
     if user.get("signup_country") == "IN":
         price = (f"Pro is ₹{payments.PRO_PRICE_AMOUNT_IN // 100:,} a month by UPI Autopay or card, with "
-                 f"{payments.INDIA_PASS_GENERATIONS} posts, carousels or images a month (three posts a week use about 13).")
+                 f"{payments.INDIA_PASS_GENERATIONS} posts, carousels or images a month (three posts a week use about 13). "
+                 f"Three months is ₹{payments.LONG_PLANS['quarter']['in'] // 100:,}, paid once, with a 30-minute set-up call with me.")
     else:
-        price = f"Pro is $49 a month, charged in rupees (about ₹{payments.PRO_PRICE_AMOUNT // 100:,})."
+        price = (f"Pro is $49 a month, charged in rupees (about ₹{payments.PRO_PRICE_AMOUNT // 100:,}). Three months is "
+                 f"${payments.LONG_PLANS['quarter']['usd']}, paid once, with a 30-minute set-up call with me.")
     try:
         armed = db.companies.count_documents({"user_id": user.get("id", ""), "active": True}) > 0
     except Exception:
@@ -810,7 +853,7 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
         return ("Your morning drafts, and what comes after them", "After your free drafts",
                 [f"{hi} your morning drafts are on their way on the days you chose. Each one comes with the news it's "
                  "based on; tap Approve, change it, or skip it.",
-                 "The free plan covers your first few. " + price + " It renews monthly; turn autopay off in Settings any "
+                 "The free plan covers your first few. " + price + " The monthly plan renews by itself; turn autopay off in Settings any "
                  "time and you won't be charged again.",
                  "If the drafts aren't right, a one-line reply telling me what's off would help me a lot."],
                 ("See Pro", f"{APP_URL}/setup#upgrade"))
@@ -819,7 +862,7 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
              "On the days you choose (three mornings a week by default), at the time you pick, Voyce writes that "
              "day's post and emails it to you. Read it on your phone, edit it if you like, tap Approve, and it's on "
              "LinkedIn. Nothing is posted without your tap.",
-             price + " It renews monthly; turn autopay off in Settings any time and you won't be charged again.",
+             price + " The monthly plan renews by itself; turn autopay off in Settings any time and you won't be charged again.",
              "If Voyce isn't right for you, a one-line reply telling me why would help me a lot."],
             ("See Pro", f"{APP_URL}/setup#upgrade"))
 

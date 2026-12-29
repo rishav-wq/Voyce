@@ -19,12 +19,18 @@ RAZORPAY_WEBHOOK_SECRET = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
 PRO_PRICE_AMOUNT   = int(os.getenv("PRO_PRICE_AMOUNT", "469900"))
 PRO_PRICE_CURRENCY = os.getenv("PRO_PRICE_CURRENCY", "INR")
 PRO_DURATION_DAYS  = int(os.getenv("PRO_DURATION_DAYS", "31"))
-# The yearly plan (5 Dec 2026, GTM audit): ten months' price for twelve, paid once. Not autopay: UPI Autopay and
-# card mandates run silently only up to ₹15,000 a payment (RBI e-mandate framework), so a year is a one-time
-# Razorpay order that activates Pro for ANNUAL_DURATION_DAYS, with the usual reminder before it ends.
-PRO_ANNUAL_AMOUNT     = int(os.getenv("PRO_ANNUAL_AMOUNT", "4699000"))      # ₹46,990 ≈ $490
-PRO_ANNUAL_AMOUNT_IN  = int(os.getenv("PRO_ANNUAL_AMOUNT_IN", "2999000"))   # ₹29,990
-ANNUAL_DURATION_DAYS  = int(os.getenv("ANNUAL_DURATION_DAYS", "365"))
+# Pro for 1, 3 or 6 months (29 Dec 2026, replacing the yearly plan nobody bought: none of the first three customers
+# stayed past their first month, and a month is too short for LinkedIn to show anything). One month is autopay; 3 and 6
+# are one Razorpay order each, paid once, with a set-up call and a 30-day refund of the months not used.
+# Amounts are in paise: (India, elsewhere); usd is what the page shows outside India.
+LONG_PLANS = {
+    "quarter": {"months": 3, "in": int(os.getenv("PRO_3M_AMOUNT_IN", "799900")), "intl": int(os.getenv("PRO_3M_AMOUNT", "1239900")), "usd": 129},
+    "half":    {"months": 6, "in": int(os.getenv("PRO_6M_AMOUNT_IN", "1499900")), "intl": int(os.getenv("PRO_6M_AMOUNT", "2389900")), "usd": 249},
+}
+MONTHLY_USD    = 49
+SUGGESTED_TERM = "quarter"
+REFUND_DAYS    = 30
+_TERM_MONTHS   = {"monthly": 1, "quarter": 3, "half": 6, "annual": 12}   # annual: no longer sold, still readable
 
 # Location-based pricing. ₹4,699 is right for the $49 international buyer and
 # too much for India, so visitors in India pay a founding India price. Their pass
@@ -74,17 +80,44 @@ def price_for(region: str, user: dict | None = None) -> int:
     return PRO_PRICE_AMOUNT_IN if region == REGION_IN else PRO_PRICE_AMOUNT
 
 
-def annual_price_for(region: str) -> int:
-    return PRO_ANNUAL_AMOUNT_IN if region == REGION_IN else PRO_ANNUAL_AMOUNT
+def add_months(d: datetime, n: int) -> datetime:
+    """The same day n months on, or the last day of a shorter month (30 Nov + 3 = 28 Feb)."""
+    y, m = divmod(d.year * 12 + d.month - 1 + n, 12)
+    last = (datetime(y + (m == 11), (m + 1) % 12 + 1, 1) - timedelta(days=1)).day
+    return d.replace(year=y, month=m + 1, day=min(d.day, last))
+
+
+def plans_for(region: str, user: dict | None = None) -> list[dict]:
+    """What the payment screen offers, in order. An account that keeps an older monthly price (users.price_in) is offered
+    only that: three of its months cost less than the 3-month plan."""
+    month = price_for(region, user)
+    usd = region != REGION_IN
+    plans = [{"term": "monthly", "months": 1, "amount": month, "per_month": month, "saves": 0, "autopay": True,
+              **({"usd": MONTHLY_USD, "usd_per_month": MONTHLY_USD, "usd_saves": 0} if usd else {})}]
+    if region == REGION_IN and month != PRO_PRICE_AMOUNT_IN:
+        return plans
+    for term, p in LONG_PLANS.items():
+        amount, n = p["intl" if usd else "in"], p["months"]
+        plans.append({"term": term, "months": n, "amount": amount, "per_month": round(amount / n / 100) * 100,
+                      "saves": month * n - amount, "autopay": False, "suggested": term == SUGGESTED_TERM,
+                      **({"usd": p["usd"], "usd_per_month": p["usd"] / n, "usd_saves": MONTHLY_USD * n - p["usd"]} if usd else {})})
+    return plans
 
 
 def get_config(region: str = REGION_INTL, user: dict | None = None) -> dict:
+    autopay = False
+    if user and user.get("id"):
+        try:
+            autopay = bool((autopay_info(user["id"]) or {}).get("on"))
+        except Exception:
+            pass
     return {
         "configured": is_configured(),
         "key_id": RAZORPAY_KEY_ID,
         "amount": price_for(region, user),
-        "annual_amount": annual_price_for(region),
-        "annual_days": ANNUAL_DURATION_DAYS,
+        "plans": plans_for(region, user),
+        "refund_days": REFUND_DAYS,
+        "autopay_on": autopay,   # a 3 or 6-month payment turns it off (activate_pro)
         "currency": PRO_PRICE_CURRENCY,
         "region": region,
         "autopilot_profiles": INDIA_AUTOPILOT_PROFILES if region == REGION_IN else None,
@@ -98,11 +131,13 @@ def get_config(region: str = REGION_INTL, user: dict | None = None) -> dict:
 def create_order(user_id: str, email: str, region: str = REGION_INTL, term: str = "monthly") -> dict:
     """Create a Razorpay order and record it so /payments/verify can
     confirm the order belongs to the paying user. The amount is set here, from
-    the region the server worked out — never taken from the browser. term: "monthly" (one month, the old pass) or
-    "annual" (a year, one payment)."""
-    term = "annual" if term == "annual" else "monthly"
+    the region the server worked out — never taken from the browser. term: "monthly" (one month, the old pass),
+    "quarter" (3 months) or "half" (6). Anything else is a plan we don't sell: an old page still open, say, offering
+    a year, which must not be charged as something else."""
+    if term != "monthly" and term not in LONG_PLANS:
+        raise ValueError("UNKNOWN_TERM")
     user = db.users.find_one({"id": user_id}, {"_id": 0, "price_in": 1})
-    amount = annual_price_for(region) if term == "annual" else price_for(region, user)
+    amount = price_for(region, user) if term == "monthly" else LONG_PLANS[term]["in" if region == REGION_IN else "intl"]
     resp = httpx.post(
         f"{_API_BASE}/orders",
         auth=(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET),
@@ -110,7 +145,7 @@ def create_order(user_id: str, email: str, region: str = REGION_INTL, term: str 
             "amount": amount,
             "currency": PRO_PRICE_CURRENCY,
             "receipt": f"voyce_pro_{user_id[:24]}",
-            "notes": {"user_id": user_id, "email": email, "product": "voyce_pro_annual" if term == "annual" else "voyce_pro",
+            "notes": {"user_id": user_id, "email": email, "product": "voyce_pro" if term == "monthly" else f"voyce_pro_{term}",
                       "region": region, "term": term},
         },
         timeout=15,
@@ -190,8 +225,8 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
     user = db.users.find_one({"id": user_id}, {"plan": 1, "plan_expires_at": 1, "plan_region": 1,
                                                "gens_used": 1, "pass_gens_start": 1,
                                                "pass_gens_allowance": 1, "ai_pics_used": 1,
-                                               "pass_ai_start": 1, "pass_ai_allowance": 1}) or {}
-    still_active = False
+                                               "pass_ai_start": 1, "pass_ai_allowance": 1, "pass_refill_from": 1}) or {}
+    now, still_active = start, False
     if user.get("plan") == "pro" and user.get("plan_expires_at"):
         try:
             still_active = datetime.fromisoformat(user["plan_expires_at"]) > start
@@ -199,9 +234,10 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
         except (TypeError, ValueError):
             pass
     term = (record or {}).get("term") or "monthly"
-    expires_at = (start + timedelta(days=ANNUAL_DURATION_DAYS if term == "annual" else PRO_DURATION_DAYS)).isoformat()
-    db.payments.update_one(
-        {"order_id": order_id},
+    months = _TERM_MONTHS.get(term, 1)
+    expires_at = (add_months(start, months) if months > 1 else start + timedelta(days=PRO_DURATION_DAYS)).isoformat()
+    claimed = db.payments.update_one(
+        {"order_id": order_id, "status": {"$ne": "paid"}},
         {"$set": {
             "status":     "paid",
             "payment_id": payment_id,
@@ -209,11 +245,19 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
             "paid_at":    datetime.now().isoformat(),
         }},
     )
+    if record and not claimed.modified_count:   # the page and Razorpay's webhook reported it in the same moment: once only
+        return
     # The plan follows the latest purchase: an India pass includes one profile on
     # daily posting. Orders from before regional pricing count as international.
     region = (record or {}).get("region", REGION_INTL)
     fields = {"plan": "pro", "plan_expires_at": expires_at, "plan_region": region, "pass_term": term,
               "pass_started_at": start.isoformat()}
+    # A plan of several months is that many monthly allowances, not one big one: auth.get_gen_info refills them each
+    # month from today. A month bought on top of one that still has over a month to run leaves the refills going.
+    if months > 1:
+        fields.update({"pass_refill_from": now.isoformat(), "pass_period": f"{now.isoformat()[:10]}+0"})
+    elif not (user.get("pass_refill_from") and still_active and start - now > timedelta(days=32)):
+        fields["pass_refill_from"] = ""
     # A month bought by hand carries over what the last one hadn't used, like the days do. An autopay
     # renewal starts the month fresh instead: carried forever, allowances would pile up month on month.
     carry_ok = still_active and source != "autopay"
@@ -236,11 +280,15 @@ def activate_pro(user_id: str, order_id: str, payment_id: str, source: str = "ch
     db.users.update_one({"id": user_id}, {"$set": fields})
     import analytics
     import meta_ads
-    analytics.capture(user_id, "payment_succeeded", {"region": region, "source": source, "renewal": still_active})
-    if source != "autopay" and not still_active:   # a start or a comeback, not a renewal
+    analytics.capture(user_id, "payment_succeeded", {"region": region, "source": source, "renewal": still_active, "term": term})
+    if months > 1:
+        _stop_autopay_for(user_id, order_id)   # paid ahead: the monthly charge must not come on top
+    if source != "autopay" and (months > 1 or not still_active):   # a start, a comeback or months paid ahead, not a renewal
         try:
             import notify
-            notify.pro_started(user_id, expires_at)
+            notify.pro_started(user_id, expires_at, months)
+            if months > 1:
+                notify.setup_call_due(user_id, expires_at, months, (record or {}).get("amount", 0))
         except Exception:
             logging.getLogger(__name__).exception("[payments] welcome-to-Pro email failed")
     if source != "autopay":   # a monthly renewal isn't a new purchase for the ads to learn from
@@ -403,6 +451,27 @@ def cancel_subscription(user_id: str) -> dict:
     resp.raise_for_status()
     update_subscription(rec["subscription_id"], resp.json(), cancel_requested_at=datetime.now().isoformat())
     return get_subscription_record(rec["subscription_id"]) or {}
+
+
+def _stop_autopay_for(user_id: str, order_id: str):
+    """Someone on monthly autopay paid for 3 or 6 months: turn the monthly charge off, so they aren't charged twice. If
+    Razorpay refuses, the team is told to do it by hand."""
+    if not (autopay_info(user_id) or {}).get("on"):
+        return
+    try:
+        cancel_subscription(user_id)
+    except Exception:
+        logging.getLogger(__name__).exception("[payments] autopay not stopped after a longer plan")
+        try:
+            import notify
+            u = db.users.find_one({"id": user_id}, {"_id": 0, "email": 1}) or {}
+            rec = current_subscription(user_id, SUB_LIVE) or {}
+            notify.ops_alert(f"autopay_not_stopped:{order_id}", "Turn off a customer's autopay by hand",
+                             f"{u.get('email', user_id)} paid for several months while monthly autopay was on, and Razorpay "
+                             f"didn't accept the cancellation. Cancel subscription {rec.get('subscription_id', '')} in the "
+                             "Razorpay dashboard, or they will be charged twice.")
+        except Exception:
+            logging.getLogger(__name__).exception("[payments] could not tell the team")
 
 
 def autopay_info(user_id: str) -> dict | None:

@@ -1686,7 +1686,7 @@ def payments_config(request: Request, x_token: str = Header(None)):
 
 
 class OrderRequest(BaseModel):
-    term: str = "monthly"   # "annual": a year of Pro in one payment (5 Dec 2026)
+    term: str = "monthly"   # "quarter" or "half": 3 or 6 months in one payment (29 Dec 2026)
 
 
 @app.post("/payments/create-order")
@@ -1695,6 +1695,9 @@ def payments_create_order(request: Request, body: OrderRequest | None = None, x_
     if not payments.is_configured():
         raise HTTPException(status_code=503, detail="Payments are not configured")
     term = (body.term if body else "monthly")
+    if term != "monthly" and term not in payments.LONG_PLANS:   # a page opened before the plans changed
+        raise HTTPException(status_code=409, detail="Our plans have changed since you opened this page. "
+                                                    "Refresh it to see them; nothing was charged.")
     try:
         order = payments.create_order(user["id"], user.get("email", ""), _pricing_region(request), term=term)
         analytics.capture(user["id"], "checkout_started", {"region": order.get("region") or _pricing_region(request),

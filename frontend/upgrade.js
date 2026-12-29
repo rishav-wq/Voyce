@@ -1,44 +1,69 @@
-// upgrade.js — shared Pro upgrade modal + Razorpay checkout.
-// Included on both /tool (Create) and /setup so "Upgrade" opens IN PLACE, no navigation.
-// Relies on the host page defining getToken() and toast(); refreshes plan state on success.
+// upgrade.js: the one plan screen and Razorpay checkout, for Write (/tool) and Setup (/setup), opened in place.
+// Relies on the host page defining getToken() and toast(). The plans, prices and savings all come from the server
+// (payments.plans_for): one month on autopay, or 3 or 6 months paid once (29 Dec 2026).
 (function () {
+  const CSS = `
+  #upgrade-modal { position: fixed; inset: 0; z-index: 9700; background: rgba(16,24,40,.45); align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+  #upgrade-modal * { box-sizing: border-box; }
+  #upgrade-modal .up-box { background: #fff; border-radius: 18px; padding: 28px 28px 20px; width: 100%; max-width: 480px; max-height: 94vh; overflow-y: auto; position: relative; outline: none; box-shadow: 0 20px 60px rgba(0,0,0,.18); color: #16181d; font-size: 14px; line-height: 1.5; text-align: left; }
+  #upgrade-modal .up-x { position: absolute; top: 12px; right: 12px; width: 36px; height: 36px; background: none; border: none; font-size: 18px; color: #6b7180; cursor: pointer; border-radius: 8px; }
+  #upgrade-modal .up-x:hover { background: #f1f3f7; }
+  #upgrade-modal h2 { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -.01em; margin: 0 40px 4px 0; color: #16181d; }
+  #upgrade-modal .up-lead { margin: 0 0 18px; color: #5b6270; }
+  #upgrade-modal fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
+  #upgrade-modal .up-plan { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: center; padding: 13px 16px; border: 1.5px solid #d3d8e0; border-radius: 12px; cursor: pointer; transition: border-color .12s, background .12s; margin: 0; }
+  #upgrade-modal .up-plan:hover { border-color: #9aa6bd; }
+  #upgrade-modal .up-plan.on { border-color: #24365e; box-shadow: inset 0 0 0 .5px #24365e; background: #f6f8fc; }
+  #upgrade-modal .up-plan:has(input:focus-visible) { outline: 2px solid #24365e; outline-offset: 2px; }
+  #upgrade-modal .up-plan input { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; border: 1.5px solid #9aa6bd; border-radius: 50%; background: #fff; cursor: pointer; padding: 0; }
+  #upgrade-modal .up-plan input:checked { border: 6px solid #24365e; }
+  #upgrade-modal .up-plan input:focus-visible { outline: none; }
+  #upgrade-modal .up-term { font-size: 15px; font-weight: 700; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #upgrade-modal .up-tag { font-size: 11.5px; font-weight: 600; color: #fff; background: #24365e; border-radius: 999px; padding: 2px 9px; }
+  #upgrade-modal .up-per { font-size: 13px; color: #5b6270; }
+  #upgrade-modal .up-per b { color: #057642; font-weight: 600; }
+  #upgrade-modal .up-amt { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #upgrade-modal ul { list-style: none; margin: 0; padding: 0; }
+  #upgrade-modal li { display: flex; gap: 10px; align-items: flex-start; padding: 4px 0; color: #3d4351; }
+  #upgrade-modal li::before { content: "✓"; color: #057642; font-weight: 700; flex: none; }
+  #upgrade-modal li b { color: #16181d; }
+  #upgrade-modal .up-with { margin: 12px 0 0; min-height: 109px; }
+  #upgrade-modal .up-all { margin: 10px 0 16px; padding-top: 12px; border-top: 1px solid #e4e7ec; }
+  #upgrade-modal .up-all p { margin: 0 0 4px; font-weight: 700; }
+  #upgrade-pay-btn { display: block; width: 100%; padding: 14px; background: #24365e; color: #fff; border: none; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; transition: background .15s; }
+  #upgrade-pay-btn:hover { background: #1c2b4d; } #upgrade-pay-btn:disabled { opacity: .65; cursor: default; }
+  #upgrade-modal .up-small { font-size: 12.5px; color: #5b6270; margin: 10px 0 0; text-align: center; }
+  #upgrade-modal .up-small a { color: #24365e; }
+  #upgrade-modal .up-links { margin-top: 4px; } #upgrade-modal .up-links a { display: inline-block; padding: 6px 2px; color: #5b6270; }
+  #billing-history { margin-top: 10px; max-height: 160px; overflow-y: auto; border-top: 1px solid #e4e7ec; padding-top: 10px; font-size: 12.5px; color: #5b6270; }
+  #billing-history div { display: flex; justify-content: space-between; padding: 5px 0; }
+  @media (max-width: 480px) {
+    #upgrade-modal { padding: 10px; align-items: flex-end; }
+    #upgrade-modal .up-box { padding: 22px 18px 14px; }
+    #upgrade-modal .up-plan { padding: 11px 13px; gap: 10px; } #upgrade-modal .up-amt { font-size: 18px; }
+    #upgrade-modal .up-links { font-size: 12px; } #upgrade-modal .up-links a { padding: 10px 1px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #upgrade-modal .up-plan, #upgrade-pay-btn { transition: none; } }`;
+
   const MODAL_HTML = `
-  <div id="upgrade-modal" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.45);align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)closeUpgradeModal()">
-    <div style="background:#fff;border-radius:20px;padding:36px 32px;max-width:420px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.18);position:relative;max-height:92vh;overflow-y:auto;">
-      <button onclick="closeUpgradeModal()" aria-label="Close" style="position:absolute;top:14px;right:18px;background:none;border:none;font-size:20px;color:#aaa;cursor:pointer;">✕</button>
-      <div style="text-align:center;margin-bottom:24px;">
-        <div style="font-size:13px;font-weight:700;color:#24365e;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;">Pro Plan</div>
-        <div style="font-size:48px;font-weight:900;line-height:1;color:#16181d;"><sup id="upgrade-currency" style="font-size:22px;vertical-align:top;margin-top:10px;display:inline-block;"></sup><span id="upgrade-price">&nbsp;</span></div>
-        <div id="upgrade-sub" style="font-size:13px;color:#6b7280;margin-top:4px;">&nbsp;</div>
-        <div id="upgrade-term" style="display:flex;gap:8px;justify-content:center;margin-top:14px;">
-          <button type="button" data-term="monthly" onclick="setUpgradeTerm('monthly')" style="font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1.5px solid #d3d8e0;background:#fff;color:#24365e;cursor:pointer;">Monthly</button>
-          <button type="button" data-term="annual" onclick="setUpgradeTerm('annual')" style="font:inherit;font-size:13px;font-weight:600;padding:7px 12px;border-radius:999px;border:1.5px solid #d3d8e0;background:#fff;color:#24365e;cursor:pointer;">A year · 2 months free</button>
-        </div>
-      </div>
-      <ul style="list-style:none;margin:0 0 28px;padding:0;">
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-gens"><strong>Your posts</strong> written and emailed on the days you choose</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-ai"><strong>AI pictures</strong> every month · image cards unlimited</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span><strong>A post every morning</strong>, ready for you to approve</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-profiles">Up to <strong>3 profiles</strong>, each can post to its own LinkedIn</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span>Carousels in your daily posts</span></li>
-        <li style="padding:8px 0;border-bottom:1px solid #eef1f6;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span id="upgrade-drafts">Previews and idea lists</span></li>
-        <li style="padding:8px 0;font-size:14px;color:#444;display:flex;gap:10px;align-items:flex-start;"><span style="color:#24365e;font-weight:800;">✓</span><span>Every daily post logged with its source</span></li>
-      </ul>
-      <button id="upgrade-pay-btn" onclick="startUpgradePayment()" style="display:block;width:100%;padding:14px;background:#24365e;color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;text-align:center;cursor:pointer;transition:background 0.15s;" onmouseover="this.style.background='#1c2b4d'" onmouseout="this.style.background='#24365e'">
-        Start Pro with autopay →
-      </button>
-      <div style="text-align:center;font-size:12px;color:#aaa;margin-top:12px;">Secured by Razorpay · Pro activates instantly · <a href="mailto:hello@voyce.co.in?subject=Upgrade to Voyce Pro" style="color:#24365e;">need help?</a></div>
-      <div style="text-align:center;font-size:12px;color:#aaa;margin-top:6px;">
-        <a href="#" onclick="restorePurchase();return false;" style="color:#888;">Paid but still on Free? Restore purchase</a>
-        &nbsp;·&nbsp;
-        <a href="#" onclick="toggleBillingHistory();return false;" style="color:#888;">Billing history</a>
-      </div>
-      <div id="billing-history" style="display:none;margin-top:14px;max-height:160px;overflow-y:auto;border-top:1px solid #eaeef4;padding-top:10px;"></div>
+  <div id="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="up-title" style="display:none;" onclick="if(event.target===this)closeUpgradeModal()">
+    <div class="up-box" tabindex="-1">
+      <button type="button" class="up-x" onclick="closeUpgradeModal()" aria-label="Close">✕</button>
+      <h2 id="up-title">Choose your plan</h2>
+      <p class="up-lead" id="up-lead">The same Voyce Pro on each one.</p>
+      <fieldset id="upgrade-plans" aria-label="How long"></fieldset>
+      <ul class="up-with" id="up-with"></ul>
+      <div class="up-all"><p>What Pro gives you</p><ul id="up-all"></ul></div>
+      <button type="button" id="upgrade-pay-btn" onclick="startUpgradePayment()">Continue</button>
+      <p class="up-small" id="up-terms"></p>
+      <p class="up-small up-links"><a href="mailto:hello@voyce.co.in?subject=Voyce Pro">Help</a> · <a href="#" onclick="toggleBillingHistory();return false;">Past payments</a> · <a href="#" onclick="restorePurchase();return false;">Restore purchase</a></p>
+      <div id="billing-history" style="display:none;"></div>
     </div>
   </div>`;
 
   function _ensureModal() {
     if (document.getElementById("upgrade-modal")) return;
+    const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
     const wrap = document.createElement("div");
     wrap.innerHTML = MODAL_HTML.trim();
     document.body.appendChild(wrap.firstElementChild);
@@ -46,89 +71,119 @@
   if (document.body) _ensureModal();
   else document.addEventListener("DOMContentLoaded", _ensureModal);
 
-  let _payConfig = null;
-  let _term = "monthly";   // or "annual": one payment for a year (5 Dec 2026)
+  let _payConfig = null, _term = "", _opener = null;
   const _CURRENCY_SYMBOLS = { INR: "₹", USD: "$", EUR: "€", GBP: "£" };
+  const $ = (id) => document.getElementById(id);
+  const _num = (n) => Number.isInteger(n) ? n.toLocaleString("en-IN") : n.toFixed(2);
+  const _money = (paise) => (_CURRENCY_SYMBOLS[_payConfig.currency] || _payConfig.currency + " ") + _num(paise / 100);
+  const _usd = (n) => "$" + (Number.isInteger(n) ? n : n.toFixed(2));
+  const _plan = () => (_payConfig.plans || []).find((p) => p.term === _term) || _payConfig.plans[0];
+  const _months = (p) => p.months === 1 ? "1 month" : p.months + " months";
 
-  // The price, the line under it and the button, for the chosen term.
+  function _drawPlans() {
+    const box = $("upgrade-plans");
+    box.innerHTML = _payConfig.plans.map((p) => {
+      const abroad = p.usd !== undefined;   // outside India the page speaks dollars; Razorpay charges the rupee amount
+      const per = p.months === 1 ? "Renews monthly, cancel anytime"
+        : `${abroad ? _usd(p.usd_per_month) : _money(p.per_month)} a month · <b>save ${abroad ? _usd(p.usd_saves) : _money(p.saves)}</b>`;
+      return `<label class="up-plan" data-term="${p.term}"><input type="radio" name="up-term" value="${p.term}">
+        <span><span class="up-term">${_months(p)}${p.suggested ? '<span class="up-tag">Suggested</span>' : ""}</span><span class="up-per">${per}</span></span>
+        <span class="up-amt">${abroad ? _usd(p.usd) : _money(p.amount)}</span></label>`;
+    }).join("");
+    box.querySelectorAll("input").forEach((i) => i.addEventListener("change", () => setUpgradeTerm(i.value)));
+    const cap = _payConfig.pass_generations, pics = _payConfig.pass_ai_pictures;
+    $("up-all").innerHTML = [
+      "Drafts on your days, approved in a tap",
+      cap ? `${cap} posts a month, ${pics} with AI pictures` : `Unlimited posts (fair use), ${pics} AI pictures`,
+      "How your posts did, every Sunday",
+      "3 profiles, one of them on morning drafts",
+    ].map((t) => `<li><span>${t}</span></li>`).join("");
+    if (_payConfig.plans.length === 1) { $("up-title").textContent = "Voyce Pro"; $("up-lead").textContent = "Your price, kept for your account."; }
+  }
+
+  function _payLabel() {
+    const p = _plan(), amt = p.usd !== undefined ? _usd(p.usd) : _money(p.amount);
+    return p.autopay ? `Start autopay, ${amt} a month →` : `Pay ${amt} for ${_months(p)} →`;
+  }
+
+  // The chosen plan: what it comes with, what is charged and when, and the button that says the amount.
   window.setUpgradeTerm = function (term) {
-    _term = term === "annual" ? "annual" : "monthly";
-    document.querySelectorAll("#upgrade-term button").forEach((b) => {
-      const on = b.dataset.term === _term;
-      b.style.background = on ? "#24365e" : "#fff"; b.style.color = on ? "#fff" : "#24365e"; b.style.borderColor = on ? "#24365e" : "#d3d8e0";
-    });
     if (!_payConfig || !_payConfig.configured) return;
-    const inIndia = _payConfig.region === "IN";
-    const annual = _term === "annual";
-    const value = (annual ? _payConfig.annual_amount : _payConfig.amount) / 100;
-    const cur = document.getElementById("upgrade-currency");
-    const pr = document.getElementById("upgrade-price");
-    if (cur) cur.textContent = _CURRENCY_SYMBOLS[_payConfig.currency] || _payConfig.currency + " ";
-    if (pr) pr.textContent = Number.isInteger(value) ? value.toLocaleString("en-IN") : value.toFixed(2);
-    const sub = document.getElementById("upgrade-sub");
-    if (sub) sub.textContent = annual
-      ? (inIndia ? "a year · ten months' price for twelve · one payment, no autopay"
-                 : "a year · that's $490, charged in rupees · one payment, no autopay")
-      : (inIndia ? "a month · UPI Autopay or card · cancel anytime"
-                 : "That's $49 a month, charged in rupees · renews monthly by card · cancel anytime");
-    const btn = document.getElementById("upgrade-pay-btn");
-    if (btn && !btn.disabled) btn.textContent = annual ? "Pay for a year →" : "Start Pro with autopay →";
+    _term = term; const p = _plan(); _term = p.term;
+    document.querySelectorAll("#upgrade-plans .up-plan").forEach((l) => {
+      const on = l.dataset.term === _term;
+      l.classList.toggle("on", on); l.querySelector("input").checked = on;
+    });
+    const abroad = p.usd !== undefined;
+    $("up-with").innerHTML = (p.autopay ? [
+      abroad ? `Paid by card, charged in rupees (${_money(p.amount)})` : "Paid by UPI Autopay or card",
+      "Turn autopay off in Settings and you won't be charged again",
+    ] : [
+      "<b>A 30-minute set-up call</b> with Rishav, who built Voyce, to start from your stories and photos",
+      `<b>Not for you in the first ${_payConfig.refund_days} days?</b> We refund the months you haven't used`,
+      ...(_payConfig.autopay_on ? ["Your monthly autopay turns off, and the days you've already paid for are added"] : []),
+    ]).map((t) => `<li><span>${t}</span></li>`).join("");
+    $("up-terms").textContent = p.autopay
+      ? "Charged monthly through Razorpay until you turn autopay off. Payments already made aren't refunded."
+      : `One payment through Razorpay${abroad ? `, in rupees (${_money(p.amount)})` : ""}. Nothing renews by itself; we remind you before it ends.`;
+    const btn = $("upgrade-pay-btn");
+    if (btn && !btn.disabled) btn.textContent = _payLabel();
   };
 
-  // Refresh plan state after a successful upgrade — smoothly on /setup, via reload elsewhere.
-  function _refreshPlan() {
-    if (typeof loadPlanBanner === "function") loadPlanBanner();
-    else setTimeout(() => window.location.reload(), 1300);
-  }
   function _toast(msg, type) { if (typeof toast === "function") toast(msg, type); }
+  function _onSetup() { return typeof loadPlanBanner === "function"; }
+  // After "restore": on Setup redraw in place, elsewhere reload.
+  function _refreshPlan() {
+    if (_onSetup()) loadPlanBanner(); else setTimeout(() => window.location.reload(), 1300);
+  }
+  // After paying, the one thing left is choosing the days (28 Dec 2026). Elsewhere than Setup this used to reload the
+  // page before it could go there.
+  function _afterPayment() {
+    if (_onSetup()) {
+      if (typeof loadPlans === "function") loadPlans();   // the free week's card, which ends in "See Pro", goes
+      Promise.resolve(loadPlanBanner()).then(() => { if (window.vfAfterPayment) vfAfterPayment(); });
+    }
+    else setTimeout(() => { window.location.href = "/setup?start=1"; }, 1600);
+  }
 
   window.openUpgradeModal = function () {
     if (window.vTrack) vTrack("upgrade_opened", { page: location.pathname });
     _ensureModal();
-    const m = document.getElementById("upgrade-modal");
-    m.style.display = "flex";
+    _opener = document.activeElement;
+    $("upgrade-modal").style.display = "flex";
+    document.querySelector("#upgrade-modal .up-box").focus({ preventScroll: true });
     loadPaymentConfig();
-    const payBtn = document.getElementById("upgrade-pay-btn");
-    if (payBtn) payBtn.focus();
   };
 
   window.closeUpgradeModal = function () {
-    const m = document.getElementById("upgrade-modal");
-    if (m) m.style.display = "none";
+    const m = $("upgrade-modal");
+    if (!m || m.style.display === "none") return;
+    m.style.display = "none";
+    if (_opener && _opener.focus && document.contains(_opener)) _opener.focus({ preventScroll: true });
+    _opener = null;
   };
 
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") window.closeUpgradeModal(); });
+  document.addEventListener("keydown", (e) => {
+    const m = $("upgrade-modal");
+    if (!m || m.style.display === "none") return;
+    if (e.key === "Escape") return window.closeUpgradeModal();
+    if (e.key !== "Tab") return;   // keep the keyboard inside the box while it is open
+    const f = [...m.querySelectorAll("button, a[href], input")].filter((x) => x.offsetParent && !x.disabled && (x.type !== "radio" || x.checked));
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !f.includes(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 
   window.loadPaymentConfig = async function () {
     if (_payConfig) return _payConfig;
     try {
       const res = await fetch("/payments/config", { headers: { "x-token": getToken() || "" } });
       if (!res.ok) return null;
-      _payConfig = await res.json();
-      if (_payConfig.configured) {
-        const value = _payConfig.amount / 100;
-        const cur = document.getElementById("upgrade-currency");
-        const pr = document.getElementById("upgrade-price");
-        if (cur) cur.textContent = _CURRENCY_SYMBOLS[_payConfig.currency] || _payConfig.currency + " ";
-        if (pr) pr.textContent = Number.isInteger(value) ? value.toLocaleString("en-IN") : value.toFixed(2);
-        // The server prices by the visitor's country; say what this price covers.
-        const inIndia = _payConfig.region === "IN";
-        const sub = document.getElementById("upgrade-sub");
-        if (sub) sub.textContent = inIndia
-          ? "a month · founding India price · UPI Autopay or card · cancel anytime"
-          : "That's $49 a month · renews monthly by card · cancel anytime";
-        const prof = document.getElementById("upgrade-profiles");
-        if (prof) prof.innerHTML = "<strong>1 profile</strong> on morning drafts · 3 profiles in all, each on its own LinkedIn";
-        const drafts = document.getElementById("upgrade-drafts");
-        if (drafts) drafts.innerHTML = inIndia ? "Previews and idea lists come out of the " + (_payConfig.pass_generations || 60) : "<strong>Unlimited</strong> previews and idea lists";
-        const gens = document.getElementById("upgrade-gens");
-        if (gens) gens.innerHTML = inIndia
-          ? "<strong>" + (_payConfig.pass_generations || 60) + " generations</strong> a month (daily posts included)"
-          : "<strong>Unlimited</strong> generations";
-        const ai = document.getElementById("upgrade-ai");
-        if (ai) ai.innerHTML = "<strong>" + (_payConfig.pass_ai_pictures || (inIndia ? 10 : 40)) + " AI pictures</strong> a month · image cards unlimited";
-        setUpgradeTerm(_term);
-      }
+      const c = await res.json();
+      if (!c.configured || !(c.plans || []).length) return c;
+      _payConfig = c;
+      _drawPlans();
+      setUpgradeTerm((c.plans.find((p) => p.suggested) || c.plans[0]).term);
     } catch (_) {}
     return _payConfig;
   };
@@ -155,27 +210,26 @@
     btn.textContent = "Starting secure checkout…";
     try {
       await loadRazorpayScript();
-      const annual = _term === "annual";
-      // Monthly Pro is sold on autopay (086fd8c): a subscription. A year is one Razorpay order (5 Dec 2026):
-      // mandates run silently only up to ₹15,000 a payment, so a year can't be autopay.
-      const res = await fetch(annual ? "/payments/create-order" : "/payments/create-subscription",
+      // One month is a subscription on autopay (086fd8c); 3 and 6 months are one Razorpay order each.
+      const plan = _plan(), once = !plan.autopay;
+      const res = await fetch(once ? "/payments/create-order" : "/payments/create-subscription",
         { method: "POST", headers: { "Content-Type": "application/json", "x-token": getToken() },
-          body: annual ? JSON.stringify({ term: "annual" }) : undefined });
+          body: once ? JSON.stringify({ term: plan.term }) : undefined });
       if (!res.ok) throw new Error((await res.json()).detail || "Could not start payment");
       const sub = await res.json();
 
       const rzp = new Razorpay({
         key: sub.key_id,
-        ...(annual ? { order_id: sub.order_id, amount: sub.amount, currency: sub.currency } : { subscription_id: sub.subscription_id }),
+        ...(once ? { order_id: sub.order_id, amount: sub.amount, currency: sub.currency } : { subscription_id: sub.subscription_id }),
         name: "Voyce",
-        description: annual ? "Voyce Pro · one year" : "Voyce Pro · monthly, cancel anytime",
+        description: once ? `Voyce Pro · ${_months(plan)}, one payment` : "Voyce Pro · monthly, cancel anytime",
         theme: { color: "#24365e" },
         handler: async (response) => {
           try {
             const vres = await fetch("/payments/verify", {
               method: "POST",
               headers: { "Content-Type": "application/json", "x-token": getToken() },
-              body: JSON.stringify(annual ? {
+              body: JSON.stringify(once ? {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
@@ -186,12 +240,10 @@
               }),
             });
             if (!vres.ok) throw new Error("verification failed");
-            _toast(annual ? "🎉 Welcome to Voyce Pro for a year. We'll remind you before it ends."
-                          : "🎉 Welcome to Voyce Pro! Autopay is on, and you can turn it off any time in Settings.", "success");
+            _toast(once ? `You're on Pro for ${_months(plan)}. Check your email to book your set-up call.`
+                        : "You're on Pro. Autopay is on, and you can turn it off any time in Settings.", "success");
             window.closeUpgradeModal();
-            _refreshPlan();
-            // The one thing left after paying is choosing the days (28 Dec 2026)
-            setTimeout(function () { window.location.href = "/setup?start=1"; }, 1600);
+            _afterPayment();
           } catch (_) {
             _toast("Payment received but verification failed — contact support and we'll fix it.", "error");
           }
@@ -204,7 +256,7 @@
       _toast("Error: " + err.message, "error");
     } finally {
       btn.disabled = false;
-      btn.textContent = _term === "annual" ? "Pay for a year →" : "Start Pro with autopay →";
+      btn.textContent = _payLabel();
     }
   };
 
@@ -214,7 +266,7 @@
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || "restore failed");
       const data = await res.json();
       if (data.restored) {
-        _toast("🎉 Purchase restored — welcome to Pro!", "success");
+        _toast("Purchase restored. You're on Pro.", "success");
         window.closeUpgradeModal();
         _refreshPlan();
       } else if (data.gen_info && (data.gen_info.plan === "pro" || data.gen_info.plan === "admin")) {
@@ -233,25 +285,24 @@
     const box = document.getElementById("billing-history");
     if (box.style.display !== "none") { box.style.display = "none"; return; }
     box.style.display = "block";
-    box.innerHTML = '<div style="font-size:12px;color:#aaa;">Loading…</div>';
+    box.innerHTML = "<div>Loading…</div>";
     try {
       const res = await fetch("/payments/history", { headers: { "x-token": getToken() } });
       if (!res.ok) throw new Error("could not load");
       const data = await res.json();
       if (!data.payments.length) {
-        box.innerHTML = '<div style="font-size:12px;color:#aaa;">No payments yet.</div>';
+        box.innerHTML = "<div>No payments yet.</div>";
         return;
       }
       box.innerHTML = data.payments.map((p) => {
         const sym = _CURRENCY_SYMBOLS[p.currency] || p.currency + " ";
         const amt = (p.amount / 100).toFixed(2).replace(/\.00$/, "");
         const date = (p.paid_at || p.created_at || "").slice(0, 10);
-        return `<div style="display:flex;justify-content:space-between;font-size:12.5px;color:#555;padding:5px 0;border-bottom:1px solid #f7f5ff;">
-          <span>${date} · Voyce Pro</span><span style="font-weight:700;">${sym}${amt}</span>
-        </div>`;
+        const long = { quarter: " · 3 months", half: " · 6 months", annual: " · a year" }[p.term] || "";
+        return `<div><span>${date} · Voyce Pro${long}</span><b>${sym}${Number(amt).toLocaleString("en-IN")}</b></div>`;
       }).join("");
     } catch (_) {
-      box.innerHTML = '<div style="font-size:12px;color:#c0392b;">Could not load billing history.</div>';
+      box.innerHTML = '<div style="color:#c0392b;">Could not load billing history.</div>';
     }
   };
 })();

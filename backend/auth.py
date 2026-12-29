@@ -193,25 +193,26 @@ def get_gen_info(user_id: str) -> dict:
     used  = user.get("gens_used", 0)
     limit = 5 if plan == "free" else -1
     region = user.get("plan_region", "INTL")
-    if plan == "pro" and region == "IN" and user.get("pass_term") == "annual":
-        # a yearly India plan is twelve monthly allowances, not one big one (5 Dec 2026): at the first read in each
-        # month of the plan, the counters restart from the account's totals, the way a partner seat refills
-        from payments import INDIA_PASS_GENERATIONS, INDIA_PASS_AI_PICTURES
+    refills_at = ""
+    if plan == "pro" and user.get("pass_refill_from"):
+        # a 3 or 6-month plan is that many monthly allowances, not one big one: at the first read in each month of the
+        # plan, the counters restart from the account's totals, the way a partner seat refills
+        import payments
         try:
-            began = datetime.fromisoformat(user.get("pass_started_at") or "")
-            months = (datetime.now().year - began.year) * 12 + datetime.now().month - began.month
-            if datetime.now().day < began.day:
-                months -= 1
-            period = f"{user.get('pass_started_at', '')[:10]}+{max(0, months)}"
+            began, n = datetime.fromisoformat(user["pass_refill_from"]), 0
+            while payments.add_months(began, n + 1) <= datetime.now():
+                n += 1
+            period, nxt = f"{user['pass_refill_from'][:10]}+{n}", payments.add_months(began, n + 1).isoformat()
+            refills_at = nxt if nxt[:10] < (expires_at or "")[:10] else ""
         except ValueError:
             period = ""
         if period and user.get("pass_period") != period:
-            pics_now = int(user.get("ai_pics_used", 0) or 0)
-            db.users.update_one({"id": user_id, "pass_period": {"$ne": period}},
-                                {"$set": {"pass_period": period, "pass_gens_start": used, "pass_ai_start": pics_now,
-                                          "pass_gens_allowance": INDIA_PASS_GENERATIONS, "pass_ai_allowance": INDIA_PASS_AI_PICTURES}})
-            user = {**user, "pass_period": period, "pass_gens_start": used, "pass_ai_start": pics_now,
-                    "pass_gens_allowance": INDIA_PASS_GENERATIONS, "pass_ai_allowance": INDIA_PASS_AI_PICTURES}
+            fresh = {"pass_period": period, "pass_ai_start": int(user.get("ai_pics_used", 0) or 0),
+                     "pass_ai_allowance": payments.INDIA_PASS_AI_PICTURES if region == "IN" else payments.INTL_PASS_AI_PICTURES}
+            if region == "IN":
+                fresh.update({"pass_gens_start": used, "pass_gens_allowance": payments.INDIA_PASS_GENERATIONS})
+            db.users.update_one({"id": user_id, "pass_period": {"$ne": period}}, {"$set": fresh})
+            user = {**user, **fresh}
     if plan == "pro" and region == "IN":
         # An India pass includes a fixed number of generations, counted from the
         # moment it was bought (see payments.activate_pro).
@@ -234,7 +235,10 @@ def get_gen_info(user_id: str) -> dict:
             ap = autopay_info(user_id)
         except Exception:
             ap = None
-        if ap:
+        term_months = {"quarter": 3, "half": 6}.get(user.get("pass_term") or "", 0)
+        if term_months:   # paid once for several months: the app says so, and when the month's allowance comes back
+            info["term_months"], info["refills_at"] = term_months, refills_at
+        if ap and (ap.get("on") or not term_months):
             info["autopay"] = ap
     # AI pictures: a pass counts them from its purchase (a pass bought before they were counted
     # starts from none used); a free account counts them for good

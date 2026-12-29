@@ -2474,7 +2474,7 @@ function _renderMeter(g) {
     k.textContent = g.plan === "admin" ? "Team account" : g.plan === "partner" ? `${(window.PARTNER || {}).brand || "Your"} seat · refills ${g.refills_at ? new Date(g.refills_at).toLocaleDateString([], { day: "numeric", month: "short" }) : "monthly"}`
       : g.plan === "pro" ? ((g.autopay && g.autopay.on && g.autopay.next_charge_at)
           ? `Pro · renews ${new Date(g.autopay.next_charge_at).toLocaleDateString([], { day: "numeric", month: "short" })}`
-          : `${g.autopay ? "Pro" : "Your pass"}${until ? ` · until ${until}` : ""}`) : "Free plan";
+          : `${g.autopay || g.term_months ? "Pro" : "Your pass"}${until ? ` · until ${until}` : ""}`) : "Free plan";
   }
   box.hidden = false;
 }

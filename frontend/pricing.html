@@ -5,7 +5,7 @@
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Voyce pricing — ₹2,999 a month in India, $49 elsewhere | voyce.co.in</title>
-  <meta name="description" content="Voyce pricing: start free with 5 tries, no card. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere. Renews monthly, cancel any time." />
+  <meta name="description" content="Voyce pricing: start free with 5 tries, no card. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere, less if you pay for 3 or 6 months. Cancel any time." />
   <link rel="canonical" href="https://voyce.co.in/pricing" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Voyce" />
@@ -18,9 +18,9 @@
   <meta name="twitter:card" content="summary_large_image" />
   <script type="application/ld+json">
   { "@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
-    { "@type": "Question", "name": "How much does Voyce cost?", "acceptedAnswer": { "@type": "Answer", "text": "Voyce is free to try: 5 tries, no card, and they don't expire. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel." } },
-    { "@type": "Question", "name": "Is there a yearly plan?", "acceptedAnswer": { "@type": "Answer", "text": "Yes: ₹29,990 a year in India, $490 a year elsewhere (charged in rupees), which is ten months' price for twelve. It's one payment, not autopay, and Voyce reminds you before it ends." } },
-    { "@type": "Question", "name": "Can I cancel anytime?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Pro renews monthly by autopay, and you can turn autopay off in Settings at any time. Pro then stays on until the end of the month you've paid for, and you won't be charged again." } },
+    { "@type": "Question", "name": "How much does Voyce cost?", "acceptedAnswer": { "@type": "Answer", "text": "Voyce is free to try: 5 tries, no card, and they don't expire. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel. Paying for 3 or 6 months at once costs less." } },
+    { "@type": "Question", "name": "Can I pay for a few months at once?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. In India, 3 months is ₹7,999 and 6 months is ₹14,999; elsewhere they are $129 and $249, charged in rupees. Each is one payment, not autopay, with a 30-minute set-up call, and Voyce reminds you before it ends. The monthly posts and AI pictures refill each month. If Voyce isn't for you, tell us in the first 30 days and we refund the months you haven't used." } },
+    { "@type": "Question", "name": "Can I cancel anytime?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The monthly plan renews by autopay, and you can turn autopay off in Settings at any time. Pro then stays on until the end of the month you've paid for, and you won't be charged again. The 3 and 6-month plans never renew by themselves." } },
     { "@type": "Question", "name": "What do I get for free?", "acceptedAnswer": { "@type": "Answer", "text": "5 tries, no card. Your first post in a minute, then three morning drafts in your inbox on the days you choose (a story that builds trust, your take on your field, and proof that your work works), with one spare try for a carousel, a picture or another post. One of them can be an AI picture. The tries don't expire. Approve each draft by email and post it yourself, or connect LinkedIn and it posts in a tap." } },
     { "@type": "Question", "name": "What does Pro add?", "acceptedAnswer": { "@type": "Answer", "text": "A post written in your voice on the days you choose (three mornings a week by default), emailed to you to approve in one tap, with the news it is based on and a fact check against the source. In India: 60 posts, carousels or images a month and 10 AI pictures. Elsewhere: unlimited within fair use and 40 AI pictures. Up to 3 profiles, each on its own LinkedIn." } }
   ] }
@@ -38,7 +38,7 @@
     h1 { font: 600 clamp(36px, 4.6vw, 56px)/1.04 var(--display); letter-spacing: -.025em; margin: 16px 0 14px; }
     h2 { font: 600 clamp(28px, 3.2vw, 40px)/1.1 var(--display); letter-spacing: -.02em; margin: 16px 0 24px; }
     .lead { color: var(--body); max-width: 640px; margin: 0 0 40px; }
-    .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; max-width: 820px; }
+    .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; max-width: 860px; align-items: start; }
     .plan { border: 1px solid var(--line); border-radius: 18px; padding: 30px 28px; background: var(--paper); }
     .plan.pro { border-color: var(--navy); box-shadow: 0 0 0 1px var(--navy) inset; }
     .plan h3 { font: 600 20px var(--display); margin: 0 0 10px; }
@@ -47,6 +47,14 @@
     .fine { color: var(--muted); font-size: 14px; margin: 8px 0 20px; }
     .btn { display: inline-flex; align-items: center; background: var(--navy); color: #fff; text-decoration: none; font: 600 16px/1 var(--text); padding: 16px 22px; border-radius: 12px; }
     .btn:hover { background: var(--navy-deep); }
+    .terms { display: grid; gap: 8px; margin: 4px 0 20px; }
+    .term { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 12px 15px; border: 1px solid var(--line); border-radius: 12px; }
+    .term b { font: 600 16px/1.3 var(--text); } .term span { grid-row: 2; font-size: 14px; color: var(--muted); }
+    .term strong { grid-row: 1 / 3; grid-column: 2; font: 600 22px/1 var(--display); letter-spacing: 0; }
+    .term i { font: 600 12px/1 var(--text); color: #fff; background: var(--navy); border-radius: 999px; padding: 4px 9px; margin-left: 6px; display: inline-block; vertical-align: 1px; }
+    .term.best { border: 1.5px solid var(--navy); background: var(--mist); }
+    @media (max-width: 600px) { .plan { padding: 24px 18px; } .term { padding: 11px 13px; } .term span { font-size: 13px; } .term strong { font-size: 20px; } }
+    .terms .inr { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
     .plan ul { margin: 22px 0 0; padding-left: 18px; color: var(--body); }
     .plan li { margin: 0 0 8px; }
     .safe { color: var(--muted); font-size: 14px; margin: 22px 0 0; }
@@ -75,15 +83,19 @@
   <section><div class="wrap">
     <div class="eyebrow">Pricing</div>
     <h1>Start free. Upgrade when it's worth it.</h1>
-    <p class="lead">Pro renews monthly by autopay. Turn it off in Settings any time, and you won't be charged again.</p>
+    <p class="lead">Pay by the month and cancel any time, or take three months: long enough to see what LinkedIn does for you.</p>
     <div class="plans">
       <div class="plan free"><h3>Free</h3><div class="price" id="free-amt">₹0</div><p class="fine">No card needed</p><a class="btn" href="/signup">Get my first post free</a>
         <ul><li>Your first post, then 3 morning drafts in your inbox</li><li>5 tries in all, and they don't expire</li><li>Approve by email; post yourself, or connect LinkedIn to post in a tap</li></ul></div>
-      <div class="plan pro"><h3>Pro</h3><div class="price" id="pro-amt">₹2,999 <small>/ month</small></div><p class="fine" id="pro-per">UPI Autopay or card · cancel anytime</p><p class="fine" id="pro-annual">or ₹29,990 a year: ten months' price for twelve, one payment</p><a class="btn" href="/signup">Get Pro</a>
-        <ul><li>Posts on the days you choose, ready to approve</li><li id="pro-gens">60 posts, carousels or images a month (3 posts a week use about 13)</li><li id="pro-ai">10 of them can be AI pictures</li><li id="pro-profiles">3 profiles, each on its own LinkedIn · 1 on morning drafts</li><li>Every post logged with its source</li></ul></div>
+      <div class="plan pro"><h3>Pro</h3><div class="terms" id="pro-terms">
+        <div class="term"><b>1 month</b><span>Autopay, cancel anytime</span><strong>₹2,999</strong></div>
+        <div class="term best"><b>3 months <i>Suggested</i></b><span>₹2,666 a month · save ₹998</span><strong>₹7,999</strong></div>
+        <div class="term"><b>6 months</b><span>₹2,500 a month · save ₹2,995</span><strong>₹14,999</strong></div>
+      </div><a class="btn" href="/signup">Get Pro</a>
+        <ul><li>Posts on the days you choose, ready to approve</li><li id="pro-gens">60 posts, carousels or images a month (3 posts a week use about 13)</li><li id="pro-ai">10 of them can be AI pictures</li><li id="pro-profiles">3 profiles, each on its own LinkedIn · 1 on morning drafts</li><li>How your posts did, every Sunday</li><li>With 3 or 6 months: a 30-minute set-up call, and unused months refunded if you leave within 30 days</li></ul></div>
     </div>
-    <p class="safe" id="intl-note">Outside India: $49 a month, charged in rupees (about ₹4,699) · unlimited posts, carousels and image cards (fair use) · 40 AI pictures · or $490 a year</p>
-    <p class="safe">Payments by Razorpay · Pro starts straight away · cancel anytime</p>
+    <p class="safe" id="intl-note">Outside India: $49 a month, $129 for 3 months or $249 for 6, charged in rupees · unlimited posts, carousels and image cards (fair use) · 40 AI pictures a month</p>
+    <p class="safe">Payments by Razorpay · Pro starts straight away · only the monthly plan renews by itself</p>
   </div></section>
 
   <section class="compare"><div class="wrap">
@@ -100,9 +112,9 @@
   <section class="faq"><div class="wrap">
     <div class="eyebrow">Questions</div>
     <h2>Before you pay.</h2>
-    <details open><summary>How much does Voyce cost?</summary><p>Voyce is free to try: 5 tries, no card, and they don't expire. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel.</p></details>
-    <details><summary>Is there a yearly plan?</summary><p>Yes: ₹29,990 a year in India, $490 a year elsewhere (charged in rupees), which is ten months' price for twelve. It's one payment, not autopay, and we remind you before it ends. In India the 60 posts and 10 AI pictures refill each month of the year.</p></details>
-    <details><summary>Can I cancel anytime?</summary><p>Yes. Pro renews monthly by autopay, and you can turn autopay off in Settings at any time. Pro then stays on until the end of the month you've paid for, and you won't be charged again.</p></details>
+    <details open><summary>How much does Voyce cost?</summary><p>Voyce is free to try: 5 tries, no card, and they don't expire. Pro is ₹2,999 a month in India (UPI Autopay or card) and $49 a month elsewhere, charged in Indian rupees (about ₹4,699). It renews monthly until you cancel. Paying for 3 or 6 months at once costs less.</p></details>
+    <details><summary>Can I pay for a few months at once?</summary><p>Yes. In India, 3 months is ₹7,999 and 6 months is ₹14,999; elsewhere they are $129 and $249, charged in rupees. Each is one payment, not autopay, with a 30-minute set-up call, and we remind you before it ends. The monthly posts and AI pictures refill each month. If Voyce isn't for you, tell us in the first 30 days and we refund the months you haven't used.</p></details>
+    <details><summary>Can I cancel anytime?</summary><p>Yes. The monthly plan renews by autopay, and you can turn autopay off in Settings at any time. Pro then stays on until the end of the month you've paid for, and you won't be charged again. The 3 and 6-month plans never renew by themselves.</p></details>
     <details><summary>What do I get for free?</summary><p>5 tries, no card. Your first post in a minute, then three morning drafts in your inbox on the days you choose (a story that builds trust, your take on your field, and proof that your work works), with one spare try for a carousel, a picture or another post. One of them can be an AI picture. The tries don't expire. Approve each draft by email and post it yourself, or connect LinkedIn and it posts in a tap.</p></details>
     <details><summary>What does Pro add?</summary><p>A post written in your voice on the days you choose (three mornings a week by default), emailed to you to approve in one tap, with the news it is based on and a fact check against the source. In India: 60 posts, carousels or images a month and 10 AI pictures. Elsewhere: unlimited within fair use and 40 AI pictures. Up to 3 profiles, each on its own LinkedIn.</p></details>
     <details><summary>Does it work for a company page too?</summary><p>Not yet; company pages need a separate LinkedIn approval. On Pro, each of your 3 profiles can post to a different personal LinkedIn account: invite a client and, once they connect their LinkedIn, that profile publishes as them.</p></details>
@@ -118,12 +130,14 @@
     if (!c || !c.configured || !c.region || c.region === "IN") return;
     function set(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
     set("free-amt", "$0");
-    set("pro-amt", "$49 <small>/ month</small>");
-    set("pro-per", "charged in rupees, about ₹" + (c.amount / 100).toLocaleString("en-IN") + " · cancel anytime");
+    var inr = function (paise) { return "₹" + (paise / 100).toLocaleString("en-IN"); }, usd = function (n) { return "$" + (n % 1 ? n.toFixed(2) : n); };
+    set("pro-terms", (c.plans || []).map(function (p) {
+      return '<div class="term' + (p.suggested ? " best" : "") + '"><b>' + (p.months === 1 ? "1 month" : p.months + " months") + (p.suggested ? " <i>Suggested</i>" : "") + "</b><span>"
+        + (p.months === 1 ? "Autopay, cancel anytime" : usd(p.usd_per_month) + " a month · save " + usd(p.usd_saves)) + "</span><strong>" + usd(p.usd) + "</strong></div>";
+    }).join("") + '<p class="inr">Charged in rupees: ' + (c.plans || []).map(function (p) { return inr(p.amount); }).join(", ") + "</p>");
     set("pro-gens", "Unlimited posts, carousels and image cards (fair use)");
     set("pro-ai", (c.pass_ai_pictures || 40) + " AI pictures a month");
     set("pro-profiles", "3 profiles, each on its own LinkedIn · 1 on morning drafts");
-    set("pro-annual", "or $490 a year (about ₹" + (((c.annual_amount || 4699000) / 100).toLocaleString("en-IN")) + "): ten months' price for twelve, one payment");
     var note = document.getElementById("intl-note"); if (note) note.remove();
     set("cmp-voyce-price", "$49"); set("cmp-voyce-per", "a month, charged in rupees");
     // US ghostwriters $1,000–2,500 (Brandysize, Dec 2026); AI tools AuthoredUp $19.95 to Kleo $99
