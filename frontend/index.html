@@ -82,22 +82,6 @@
     .pclose { margin-left: 2px; border: none; background: none; color: #98a0ae; font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 8px; }
     .pclose:hover { color: #16181d; background: #f3f5f8; }
 
-    /* ── Navy sidebar, matched to /setup so both pages are one product ── */
-    .sidebar { background: #172440 !important; border-right: none !important; }
-    .sidebar .logo, .sidebar .logo span { color: #fff; }
-    .sidebar .logo .logo-mark { color: #fff; }
-    .side-item { color: rgba(255,255,255,.66); }
-    .side-item:hover { background: rgba(255,255,255,.08); color: #fff; }
-    .side-item.active { background: #fff; color: #172440; font-weight: 600; }
-    .side-upsell { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
-    .side-upsell p { color: rgba(255,255,255,.6); }
-    .side-upsell button { background: #fff; color: #172440; }
-    .side-foot { border-top-color: rgba(255,255,255,.12) !important; }
-    .side-user { color: rgba(255,255,255,.5); }
-    .li-status-pill { border-color: rgba(255,255,255,.2); color: rgba(255,255,255,.75); background: none; }
-    .li-status-pill:hover { border-color: #fff; color: #fff; }
-    .li-status-pill.connected { background: rgba(143,227,189,.12); border-color: rgba(143,227,189,.5); color: #8fe3bd; }
-    .li-status-pill.connected .dot { background: #8fe3bd; }
         /* ── Wordmark: cursive V flowing straight into "oyce", no gap ──────────────
        Fraunces italic is the same face as the italic "you" on the landing page,
        so the logo and that accent are one gesture. Georgia italic is the
@@ -121,9 +105,7 @@
       .side-nav { flex-direction: row; flex-wrap: wrap; }
       .side-foot { flex-direction: row; align-items: center; border-top: none; padding-top: 0; margin-left: auto; gap: 12px; }
       .side-user { display: none; }
-      .side-up-mini:not([hidden]) { display: flex; background: #24365e; color: #fff; font-weight: 700; }
     }
-    @media (min-width: 861px) { .side-up-mini { display: none !important; } }
 
     /* ── Body ── */
     /* Wide enough for the workspace: an 820px working column, a 356px tool panel
@@ -1014,7 +996,6 @@
       .side-nav .side-item { flex: 1 1 0; width: auto; min-width: 0; min-height: 50px; flex-direction: column; justify-content: center; gap: 3px; padding: 5px 2px; font-size: 12.5px; text-align: center; position: relative; }
       .side-nav .side-item svg { width: 20px; height: 20px; flex: none; }
       .side-nav .nav-count { position: absolute; top: 3px; left: calc(50% + 6px); margin: 0; padding: 0 6px; }
-      .side-nav .side-up-mini:not([hidden]) { background: none; color: #fff; }
       .side-foot, .side-meter { display: none !important; }
       .side-prof { margin-left: auto; padding: 4px 12px 4px 5px; max-width: 62%; } .side-prof-av { width: 28px; height: 28px; } .side-prof-txt small { display: none; }
       .side-prof:has(#profile-picker[hidden]) { display: none; }   /* one profile: nothing to switch */
@@ -1027,6 +1008,7 @@
       .box-acts { width: 100%; } .box-acts .generate-btn { flex: 1; width: auto; }
     }
   </style>
+  <link rel="stylesheet" href="/static/shell.css?v=1" />
   <script src="/analytics.js" async></script>
 </head>
 <body>
@@ -1048,35 +1030,34 @@
       <span class="side-prof-txt"><b id="side-prof-name">You</b><small id="side-prof-sub">Writing as</small></span>
       <select id="profile-picker" class="side-prof-pick" onchange="pickProfile(this.value)" aria-label="Write as" hidden></select>
     </div>
+    <a class="side-up-top" id="side-up-mini" href="#" hidden onclick="openUpgradeModal();return false;">Upgrade</a>   <!-- phones: the menu's upgrade box is hidden there -->
     <nav class="side-nav">
-      <a class="side-item" href="/setup">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-        <span>Queue</span>
+      <a class="side-item" id="nav-today" href="/setup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
+        <span>Home</span>
         <span class="nav-count" id="nav-pending-count" hidden></span>
       </a>
-      <a class="side-item" id="nav-plan" href="/setup#plan" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
-        <span>My plan</span>
-      </a>
-      <a class="side-item active" href="/tool">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z"/></svg>
+      <a class="side-item active" id="nav-write" href="/tool">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>
         <span>Write</span>
       </a>
-      <a class="side-item" href="/setup#profiles">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        <span>Settings</span>
+      <a class="side-item" id="nav-material" href="/setup#material">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8.5 11h7M8.5 15h5"/></svg>
+        <span><span class="nl">Your material</span><span class="ns">Material</span></span>
+      </a>
+      <a class="side-item" id="nav-results" href="/setup#results">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-9M12 20V5M19 20v-6"/></svg>
+        <span>Results</span>
       </a>
       <a class="side-item" id="nav-sales" href="/sales" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>
         <span>Sales</span>
       </a>
-      <!-- Phones: the sidebar's upgrade box is hidden there, so a free plan gets this instead -->
-      <a class="side-item side-up-mini" id="side-up-mini" href="#" hidden onclick="openUpgradeModal();return false;">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16V8.5M8.5 11.5 12 8l3.5 3.5"/></svg>
-        <span>Upgrade</span>
+      <a class="side-item side-settings" id="nav-profiles" href="/setup#profiles">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        <span>Settings</span>
       </a>
     </nav>
-    <script>try { if (localStorage.getItem("voyce-has-plan") === "1") document.getElementById("nav-plan").hidden = false; } catch (_) {}</script>
 <script>
   // Team accounts see Sales. Read the cached account now so the link doesn't pop in late.
   function _showSalesLink() {
@@ -1699,7 +1680,7 @@
     <!-- Queue -->
     <div class="queue-card" id="queue-section">
       <h3>Scheduled Posts</h3>
-      <p class="tool-intro">Posts you scheduled from here go out at the time you picked, in your time zone. Daily posts live in Queue.</p>
+      <p class="tool-intro">Posts you scheduled from here go out at the time you picked, in your time zone. Daily posts live on Home.</p>
       <div id="queue-list"></div>
     </div>
 
@@ -1762,7 +1743,7 @@
       <div class="pair-columns"><button type="button" class="btn" onclick="this.closest('dialog').close()">Cancel</button><button class="btn btn-primary" type="submit">Create card</button></div>
     </form>
   </dialog>
-  <script src="/static/app.js?v=77"></script>
+  <script src="/static/app.js?v=78"></script>
   <script src="/static/upgrade.js?v=6"></script>
   <script src="/static/tour.js?v=5"></script>
   <script

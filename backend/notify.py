@@ -802,15 +802,15 @@ def _welcome_note(user: dict, step: int) -> tuple[str, str, list[str], tuple[str
     if step == 1:
         has_voice = db.companies.find_one({"user_id": user["id"], "linkedin_top_posts.0": {"$exists": True}},
                                           {"_id": 1}) is not None
-        tip = ("If anything in it didn't sound like you, turn it into a rule. In Settings, open your profile and "
-               "write it under <b>Key facts &amp; rules</b>: \"no question at the end\", \"never say leverage\", "
+        tip = ("If anything in it didn't sound like you, turn it into a rule. Open <b>Your material</b> and "
+               "add it under <b>Writing rules</b>: \"no question at the end\", \"never say leverage\", "
                "\"under 150 words\". Every post after that follows them." if has_voice else
-               "The biggest thing you can do for the next one: give Voyce three of your own LinkedIn posts. In "
-               "Settings, open your profile and paste them, or upload <b>Screenshots</b> of them straight from your "
+               "The biggest thing you can do for the next one: give Voyce three of your own LinkedIn posts. Open "
+               "<b>Your material</b>, tap <b>Add my posts</b> and upload screenshots of them straight from your "
                "phone. It learns how long your sentences run, the words you use and how you open and close.")
         return ("Getting your next post closer to your voice", "Getting your next post closer to your voice",
                 [f"{hi} you've written your first post with Voyce.", tip],
-                ("Open Settings", f"{APP_URL}/setup#profiles"))
+                ("Open Your material", f"{APP_URL}/setup#material"))
     if step == 2:
         return ("Why Voyce doesn't write like ChatGPT", "Why it doesn't read like ChatGPT",
                 [f"{hi} a quick note on what Voyce does differently.",
@@ -1100,23 +1100,23 @@ def _tour(user: dict, partner: dict | None) -> tuple:
          "why": "At the time you pick, Voyce writes that day's post from the week's news in your field, in your voice. "
                 "Nothing goes out until you approve it.",
          "how": morning_how, "img": _shot(partner, "morning-draft"), "alt": "A draft waiting for approval",
-         "link": ("Open your queue", f"{setup}#today")},
+         "link": ("Open today's post", f"{setup}#today")},
         {"tag": "2 · Your voice", "title": "Teach it how you write",
-         "why": "The more Voyce knows about you, the less it guesses. Settings shows everything your posts are built "
-                "from, with a strength score and the one thing to add next.",
+         "why": "The more Voyce knows about you, the less it guesses. Your material shows everything your posts "
+                "are built from, and the one thing that would help most next.",
          "how": ["Add 2&ndash;3 of your LinkedIn posts (or screenshots of them), so it writes in your rhythm.",
                  "Upload your LinkedIn profile as a PDF, so it knows your real roles and years.",
                  "Write your rules: words to avoid, names never to mention, how long your posts run."],
          "img": _shot(partner, "teach-your-voice"), "alt": "What Voyce knows about you",
-         "link": ("See what Voyce knows about you", f"{setup}#profiles")},
+         "link": ("See what Voyce knows about you", f"{setup}#material")},
         {"tag": "3 · Stories and wins", "title": "Give it what only you could say",
          "why": "Each daily post is built around one real thing from your work. A win with its number is the strongest "
                 "proof a post can carry.",
-         "how": ["In Settings, tap <b>Add a win</b>: the result, the kind of client and the time it took.",
+         "how": ["In Your material, tap <b>Add a win</b>: the result, the kind of client and the time it took.",
                  "Answer the weekly question when it arrives. Typing or speaking both work, and it takes a minute.",
                  "Paste a YouTube link to a talk or podcast of yours, and Voyce pulls notes from it."],
          "img": _shot(partner, "add-a-win"), "alt": "Adding a win",
-         "link": ("Add a win", f"{setup}#profiles")},
+         "link": ("Add a win", f"{setup}#material")},
         {"tag": "4 · Write", "title": "Turn any idea into a post",
          "why": "Saw something worth posting about? Give Voyce the idea, an article link or a YouTube video and it "
                 "writes the post. One more click makes it a picture post or a carousel.",

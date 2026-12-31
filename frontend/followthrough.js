@@ -26,18 +26,20 @@
   .ft-thanks { margin: 12px 0 0; padding: 11px 14px; border-radius: 10px; background: #e6f4ea; color: #05603a; font-size: 14.5px; line-height: 1.5; }
   .ft-card h3 { font-size: 20px; line-height: 1.3; margin: 0 0 8px; color: #16181d; } .ft-card p { font-size: 15px; color: #3b4350; }
   .ft-card .qe-actions .act-btn { min-height: 44px; font-size: 14.5px; padding: 10px 18px; display: inline-flex; align-items: center; }
-  .ft-stats { display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 4px 0 16px; padding: 0; }
-  .ft-stats div { display: flex; flex-direction: column; } .ft-stats b { font-size: 28px; line-height: 1.15; font-weight: 700; color: #16181d; font-variant-numeric: tabular-nums; }
-  .ft-stats span { font-size: 13.5px; color: #5b6270; }
-  .ft-res { background: #fff; border: 1px solid #e4e7ec; border-radius: 14px; padding: 22px; margin: 0 0 18px; }
-  .ft-res .ft-when { font-size: 13.5px; color: #5b6270; margin: 0 0 14px; }
+  .ft-stats { display: flex; flex-wrap: wrap; gap: 10px 48px; margin: 6px 0 20px; padding: 0; }
+  .ft-stats div { display: flex; flex-direction: column; } .ft-stats b { font: 600 38px/1.05 'Space Grotesk', sans-serif; letter-spacing: -.03em; color: #16181d; font-variant-numeric: tabular-nums; }
+  .ft-stats span { font-size: 15px; color: #5b6270; margin-top: 5px; }
+  .ft-res { background: #fff; border: 1px solid #e3e6ec; border-radius: 16px; padding: 24px 26px 10px; margin: 0 0 18px; }
+  .ft-res .ft-when { font-size: 15px; color: #5b6270; margin: 0 0 14px; }
   .ft-rows { border-top: 1px solid #e9ecf1; margin: 0; padding: 0; list-style: none; }
-  .ft-rows li { display: grid; grid-template-columns: 62px 1fr auto; gap: 4px 14px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid #e9ecf1; font-size: 15px; }
-  .ft-rows .d { color: #5b6270; font-size: 13.5px; } .ft-rows a { color: #16181d; text-decoration: none; line-height: 1.45; } .ft-rows a:hover { text-decoration: underline; }
-  .ft-rows .n { color: #3b4350; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; } .ft-rows .n b { color: #16181d; }
+  .ft-rows li:last-child { border-bottom: 0; }
+  .ft-rows .m { height: 8px; border-radius: 9px; background: #eef0f4; overflow: hidden; } .ft-rows .m i { display: block; height: 100%; border-radius: 9px; background: #9aa8c9; } .ft-rows .top .m i { background: #15803d; }
+  .ft-rows li { display: grid; grid-template-columns: 62px minmax(0, 1fr) 140px 196px; gap: 4px 18px; align-items: center; padding: 12px 0; border-bottom: 1px solid #e9ecf1; font-size: 15px; }
+  .ft-rows .d { color: #5b6270; font-size: 14.5px; } .ft-rows a { color: #16181d; text-decoration: none; line-height: 1.45; } .ft-rows a:hover { text-decoration: underline; }
+  .ft-rows .n { color: #3b4350; font-size: 14.5px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; } .ft-rows .n b { color: #16181d; }
   .ft-rows .best { display: inline-block; margin-left: 8px; font-size: 12.5px; font-weight: 600; color: #15803d; }
   .ft-url { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 0; } .ft-url input { flex: 1 1 240px; min-height: 46px; border: 1.5px solid #d3d8e0; border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; box-sizing: border-box; }
-  @media (max-width: 600px) { .ft-sheet { padding: 22px 18px; } .ft-rows li { grid-template-columns: 1fr; gap: 2px; } .ft-rows .n { white-space: normal; } .ft-res { padding: 18px; } }`;
+  @media (max-width: 600px) { .ft-sheet { padding: 22px 18px; } .ft-rows li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; } .ft-rows .d { grid-row: 2; grid-column: 1; } .ft-rows .m { display: none; } .ft-rows .n { grid-row: 1 / 3; grid-column: 2; white-space: normal; max-width: 104px; } .ft-res { padding: 20px 18px 6px; } .ft-stats { gap: 10px 32px; } .ft-stats b { font-size: 32px; } }`;
   const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
 
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -185,6 +187,9 @@
     let box = document.getElementById("ft-results");
     if (!box) { box = document.createElement("div"); box.id = "ft-results"; box.className = "ft-res"; host.querySelector(".section-head").after(box); }
     const paint = r => {
+      if (window._hmRes) { window._hmRes[p.id] = r; if (window.hmResults) hmResults(); }   // Home shows the same numbers
+      const h = document.querySelector("#view-analytics .view-head h1"), top = r.state === "ok" && r.posts.find(x => x.id === r.best);
+      if (h) h.textContent = top && r.posts.length > 1 ? `Your best post got ${many(top.reactions, "reaction")}` : "How your posts did";
       if (r.state === "no_url" || r.state === "partner") {
         box.innerHTML = r.state === "partner" ? "" : `<h3 style="margin:0 0 6px;font-size:18px;">See how your posts do</h3>
           <p style="font-size:15px;color:#3b4350;line-height:1.55;margin:0 0 12px;">Add your LinkedIn profile address. Voyce reads the public reactions on your own posts once a week. It never signs in to your account to do it.</p>
@@ -198,8 +203,8 @@
       box.innerHTML = `<h3 style="margin:0 0 4px;font-size:18px;">Your last ${r.days} days on LinkedIn</h3>
         <p class="ft-when">Read from your public profile on ${esc(day(r.read_at, { weekday: "long", day: "numeric", month: "long" }))}.${usual ? ` Your posts usually get about ${usual} reactions.` : ""}</p>
         <div class="ft-stats">${cells.map(([n, l]) => `<div><b>${Number(n).toLocaleString("en-IN")}</b><span>${l}</span></div>`).join("")}</div>
-        ${r.posts.length ? `<ul class="ft-rows">${r.posts.map(x => `<li><span class="d">${esc(day(x.at, { day: "numeric", month: "short" }))}</span>
-          <span><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.line)}</a>${x.id === r.best && r.posts.length > 1 ? '<span class="best">Best</span>' : ""}</span>
+        ${r.posts.length ? `<ul class="ft-rows">${[...r.posts].sort((a, b) => b.reactions - a.reactions || b.comments - a.comments).map(x => `<li${x.id === r.best && r.posts.length > 1 ? ' class="top"' : ""}><span class="d">${esc(day(x.at, { day: "numeric", month: "short" }))}</span>
+          <span><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.line)}</a></span><span class="m" aria-hidden="true"><i style="width:${Math.round(x.reactions * 100 / Math.max(1, ...r.posts.map(y => y.reactions)))}%"></i></span>
           <span class="n"><b>${x.reactions}</b> ${x.reactions === 1 ? "reaction" : "reactions"}, <b>${x.comments}</b> ${x.comments === 1 ? "comment" : "comments"}</span></li>`).join("")}</ul>`
           : `<p style="font-size:15px;color:#3b4350;margin:0;">No posts in this time.</p>`}`;
       if (r.stale) read("", null, true);

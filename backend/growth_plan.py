@@ -92,7 +92,7 @@ PHASE_TEXT = {
         "linkedin": "Posts that say who you help and why you do this work.",
         "instagram": "Your first share post and photo post.",
         "you": ["Answer the weekly \"What happened this week?\" email (2 minutes)",
-                "Add 10 or more real photos of you at work (Settings, Photos)",
+                "Add 10 or more real photos of you at work (Your material, Photos of you)",
                 "Make your LinkedIn headline say who you help, not just your job title"],
         "milestone": "Three posts out and your profile ready for visitors",
     },

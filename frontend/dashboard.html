@@ -1048,7 +1048,8 @@
     .daily-visual .pm-hint { margin:8px 0; line-height:1.45; }
   </style>
   <!-- Gold redesign override — loaded last so it wins the cascade; remove this one line to revert. -->
-  <link rel="stylesheet" href="/static/gold-dash.css?v=3" />
+  <link rel="stylesheet" href="/static/gold-dash.css?v=4" />
+  <link rel="stylesheet" href="/static/shell.css?v=1" />
   <script src="/analytics.js" async></script>
 </head>
 <body data-view="today">
@@ -1067,26 +1068,30 @@
     <div class="logo"><span class="logo-mark">V</span><span>oyce</span></div>
     <nav class="side-nav">
       <button class="side-item active" id="nav-today" onclick="showView('today', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-        <span>Queue</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>
+        <span>Home</span>
         <span class="nav-count" id="nav-pending-count" hidden></span>
       </button>
-      <button class="side-item" id="nav-plan" onclick="showView('plan', this)" hidden>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>
-        <span>My plan</span>
-      </button>
-      <a class="side-item" href="/tool">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L4.5 13H11l-1 9 8.5-11H12z"/></svg>
+      <a class="side-item" id="nav-write" href="/tool">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>
         <span>Write</span>
       </a>
-      <button class="side-item" id="nav-profiles" onclick="showView('profiles', this)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-        <span>Settings</span>
+      <button class="side-item" id="nav-material" onclick="showView('material', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8.5 11h7M8.5 15h5"/></svg>
+        <span><span class="nl">Your material</span><span class="ns">Material</span></span>
+      </button>
+      <button class="side-item" id="nav-results" onclick="showView('analytics', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-9M12 20V5M19 20v-6"/></svg>
+        <span>Results</span>
       </button>
       <a class="side-item" id="nav-sales" href="/sales" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>
         <span>Sales</span>
       </a>
+      <button class="side-item side-settings" id="nav-profiles" onclick="showView('profiles', this)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+        <span>Settings</span>
+      </button>
     </nav>
 <script>
   // Team accounts see Sales. Read the cached account now so the link doesn't pop in late.
@@ -1095,8 +1100,6 @@
       const a = document.getElementById("nav-sales"); if (a) a.style.display = (u && u.sales_access) ? "" : "none"; } catch (_) {}
   }
   _showSalesLink();
-  // "My plan" (2 Dec 2026): shown at once when the last visit had a plan, confirmed when the plans load
-  try { if (localStorage.getItem("voyce-has-plan") === "1") document.getElementById("nav-plan").hidden = false; } catch (_) {}
 </script>
     <div class="side-spacer"></div>
     <div class="side-upsell" id="side-upsell" style="display:none;">
@@ -1152,16 +1155,25 @@
     <!-- ── Views. buildViews() (below) reparents the existing sections into these,
          so every section keeps its id and all existing functions keep working. ── -->
     <div class="view" id="view-today">
-      <!-- No page title: the menu says where you are. One line says what's happening. -->
-      <div class="view-head q-status">
-        <span class="q-dot" aria-hidden="true"></span>
+      <!-- the title says which post is ready, the line under it what happens if you do nothing (home.js hmHead) -->
+      <div class="view-head hm-head">
+        <h1 id="home-title"><span class="skeleton-line" style="width:340px;max-width:80%;height:30px;margin:0;"></span></h1>
         <p id="today-sub"><span class="skeleton-line" style="width:280px;max-width:100%;margin:4px 0 0;"></span></p>
       </div>
-      <!-- the posts waiting for you + the next 7 days get moved in here -->
+      <div class="hm-cols">
+        <div class="hm-main" id="hm-main"><!-- the draft, then the next 7 days --></div>
+        <aside class="hm-side" id="hm-side" aria-label="Your week">
+          <section class="hm-card" id="hm-week" hidden></section>
+          <!-- this week's question goes here -->
+          <section class="hm-card" id="hm-results" hidden></section>
+        </aside>
+      </div>
     </div>
 
-    <div class="view" id="view-plan">
-      <!-- the roadmap (plan-section) is moved in here -->
+    <div class="view" id="view-material">
+      <div class="view-head"><h1>What Voyce writes from</h1>
+        <p>Every draft starts here. The more of your own work is in it, the less it leans on the news.</p></div>
+      <div id="material-body"></div>
     </div>
 
     <div class="view" id="view-profiles">
@@ -1169,7 +1181,7 @@
     </div>
 
     <div class="view" id="view-analytics">
-      <div class="view-head"><div class="set-tabs" data-on="analytics"></div></div>
+      <div class="view-head"><h1>How your posts did</h1></div>
     </div>
 
     <div class="view" id="view-account">
@@ -1197,7 +1209,7 @@
       <h2>Your profiles</h2>
       <button class="btn-add" onclick="openModal()" style="padding:8px 14px;">+ Add profile</button>
     </div>
-    <p class="sec-sub" id="profiles-sub">One profile per person or page Voyce writes as. Daily posting, voice, topics, rules and photos all live on its card.</p>
+    <p class="sec-sub" id="profiles-sub">One profile per person Voyce writes as. The days and the approval are here; stories, photos, voice and topics are in Your material.</p>
     <div class="profiles-grid" id="profiles-grid">
       <div class="profile-card skeleton-card" aria-hidden="true">
         <span class="skeleton-line" style="width:45%;height:16px;"></span>
@@ -1217,13 +1229,13 @@
     <div class="queue-empty" id="queue-empty" style="display:none;"></div>
 
     <!-- Queue: the next 7 days, one row per profile per day, with what happened lately -->
-    <div class="activity-section" id="upcoming-section" style="display:none;">
-      <div class="section-head">
-        <h2>Coming up</h2>
+    <details class="activity-section" id="upcoming-section" style="display:none;">
+      <summary>
+        <h2>The next 7 days</h2>
         <span class="up-hint">Pick a different post for any day</span>
-      </div>
+      </summary>
       <div id="upcoming-list"></div>
-    </div>
+    </details>
 
     <!-- Analytics -->
     <div class="activity-section" id="analytics-section" style="display:none;">
@@ -1283,15 +1295,14 @@
     <div id="skip-offer" hidden></div>
 
     <!-- The growth plan (2 Dec 2026): where they are, this week's posts and jobs, their part, their numbers -->
-    <div id="plan-section" hidden></div>
+    <details class="pl-fold" id="plan-fold" hidden>
+      <summary><h2>Your plan</h2><span id="plan-fold-sub"></span><i>Open</i></summary>
+      <div id="plan-section" hidden></div>
+    </details>
     <div id="starter-section" hidden></div>
 
     <!-- Approval queue: posts Voyce wrote and is holding for the user's OK -->
     <div id="pending-section" style="display:none;">
-      <div class="section-head">
-        <h2>Needs your OK</h2>
-        <a class="nav-link" onclick="loadPending()">Refresh</a>
-      </div>
       <div id="pending-container"></div>
     </div>
 
@@ -1562,11 +1573,11 @@
     // sections into Today / Profiles / Analytics by MOVING the nodes — same
     // elements, same ids — so every render function keeps working untouched.
     const VIEW_LAYOUT = {
-      // stats-row carries "next up: type · time", so it belongs with today's work.
-      today:     ["skip-offer", "queue-empty", "pending-section", "starter-section", "question-section", "upcoming-section"],
-      plan:      ["plan-section"],   // the roadmap has its own tab (Rishav, 2 Dec 2026)
+      today:     ["skip-offer", "queue-empty", "pending-section", "starter-section", "upcoming-section"],
+      side:      ["question-section"],   // Home's second column, between this week and the last 30 days
+      material:  [],                     // drawn by home.js
       profiles:  ["profiles-head", "profiles-sub", "profiles-grid"],   // the line under the heading too (it showed on every view)
-      analytics: ["analytics-section", "log-section"],
+      analytics: ["analytics-section", "plan-fold", "log-section"],   // My plan was a tab; its week is on Home, the rest here (31 Dec 2026)
       account:   [],
     };
 
@@ -1587,13 +1598,12 @@
 
     function _buildViews() {
       for (const [view, ids] of Object.entries(VIEW_LAYOUT)) {
-        const host = document.getElementById(`view-${view}`);
+        const host = document.getElementById({ today: "hm-main", side: "hm-side" }[view] || `view-${view}`);
         if (!host) continue;
         for (const id of ids) {
           const el = document.getElementById(id);
           if (!el) continue;
-          // Today's summary tiles must stay last, so insert before them.
-          const anchor = view === "today" ? document.getElementById("glance-head") : null;
+          const anchor = view === "side" ? document.getElementById("hm-results") : null;
           anchor ? host.insertBefore(el, anchor) : host.appendChild(el);
         }
       }
@@ -1601,11 +1611,11 @@
       if (intro) intro.remove();          // each view carries its own heading now
       const deep = (location.hash || "").replace("#", "");
       document.querySelectorAll(".set-tabs").forEach((el) => {
-        el.innerHTML = [["profiles", "Profiles"], ["analytics", "Results"], ["account", "Account"]]
+        el.innerHTML = [["profiles", "Profiles"], ["account", "Account"]]
           .map(([v, l]) => `<button class="${el.dataset.on === v ? "on" : ""}" onclick="showView('${v}')">${l}</button>`).join("");
       });
       // Old links (#profiles, #analytics) keep working.
-      const ROUTES = { today: "today", queue: "today", plan: "plan", roadmap: "plan", profiles: "profiles", settings: "profiles",
+      const ROUTES = { today: "today", home: "today", queue: "today", plan: "plan", roadmap: "plan", material: "material", profiles: "profiles", settings: "profiles",
                        analytics: "analytics", results: "analytics", account: "account" };
       showView(ROUTES[deep] || "today");
       // a link to another tab of this page (#plan, #profiles) switches the tab without a reload
@@ -1613,20 +1623,25 @@
     }
 
     function showView(name, btn) {
-      // no plan (yet): #plan shows Queue, and the plan opens once it loads if there is one
-      if (name === "plan" && document.getElementById("nav-plan")?.hidden) { window._wantPlan = true; name = "today"; }
+      // #plan, and the old My plan links: the plan is folded into Results now, opened here (or once it has loaded)
+      if (name === "plan") {
+        const fold = document.getElementById("plan-fold");
+        const none = window._planChecked && (!fold || fold.hidden);   // this account has no plan: Home
+        if (fold && !fold.hidden) { fold.open = true; setTimeout(() => fold.scrollIntoView({ block: "start" }), 60); } else if (!none) window._wantPlan = true;
+        name = none ? "today" : "analytics";
+      }
       document.querySelectorAll(".view").forEach((v) => v.classList.remove("on"));
       const target = document.getElementById(`view-${name}`);
       if (target) target.classList.add("on");
       document.body.dataset.view = name;
       document.querySelectorAll(".side-nav .side-item").forEach((b) => b.classList.remove("active"));
-      // Profiles, Results and Account are all Settings in the sidebar.
-      document.getElementById(name === "today" ? "nav-today" : name === "plan" ? "nav-plan" : "nav-profiles")?.classList.add("active");
+      document.getElementById({ today: "nav-today", material: "nav-material", analytics: "nav-results" }[name] || "nav-profiles")?.classList.add("active");   // Profiles and Account are both Settings
+      if (name === "material" && window.renderMaterial) renderMaterial();
       if (name === "account") loadTags();
       if (name === "analytics" && window.vfResults) vfResults();
       // Sections hidden by their own loaders (empty analytics, no calendar yet) stay
       // hidden — showView only controls which view is on screen.
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo(0, 0);
     }
 
     // Today's "Last 7 days" tiles, computed from the log we already fetch.
@@ -1816,11 +1831,11 @@
       window._profilesLoaded = true;
       // The tiles and the empty-queue line read profiles; the log can arrive first.
       if (window._lastLog) renderGlance(window._lastLog);
-      if (window._pendingCount === 0) { const s = document.getElementById("today-sub"); if (s) s.textContent = _todayIdleText(); }
       _logCache = null;  // refetch the post log so calendar history stays current
       renderProfiles(profiles);
       updateStats(profiles);
       if (window.vfFromLink) vfFromLink();
+      if (window.hmHome) hmHome();
       if (document.getElementById("view-analytics")?.classList.contains("on") && window.vfResults) vfResults();
       // Now that profile count is known, reconcile the analytics empty state
       // (it may have loaded before profiles and hidden/shown itself incorrectly).
@@ -1868,7 +1883,8 @@
           <p>Add your company or personal brand — Voyce learns your style and writes LinkedIn-ready posts that sound like you.</p>
           <button class="btn-add empty-cta" onclick="openModal()">+ Create your first profile</button>
         </div>`;
-        renderUpcoming(profiles);   // the Queue says the same thing, so it's never blank
+        renderUpcoming(profiles);   // Home says the same thing, so it's never blank
+        if (window.renderMaterial) renderMaterial();
         return;
       }
       // Automation telemetry (stats + calendar) only exists once something can actually post.
@@ -1912,7 +1928,7 @@
           </div>
 
           <!-- Voice, topics and the rest live in "What Voyce knows" beside the card now (24 Nov 2026) -->
-          <div style="font-size:12.5px;color:#5b6270;line-height:1.5;margin:2px 0 14px;">
+          <div style="font-size:14.5px;color:#5b6270;line-height:1.5;margin:2px 0 14px;">
             ${_liRow(raw)}
           </div>
 
@@ -1925,13 +1941,13 @@
               <span class="carousel-toggle-label">Daily posting${p.active ? ` · ${_daysPhrase(p)} at ${_timeLabel(p)}` : ""}</span>
             </label>
             ${p.active ? `
-              <div style="font-size:11.5px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
+              <div style="font-size:14px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
                 Next up: <strong style="color:#5b6270;">${p.next_post_type || "—"}</strong>${p.next_post_type_desc ? ` — ${p.next_post_type_desc}` : ""}
               </div>
               <!-- Review mode sits right under the main switch, not behind the
                    settings disclosure: it decides whether anything goes out unseen. -->
               ${_approvalOnly() ? `
-              <div style="font-size:11.5px;color:#5b6270;margin:0 0 10px 46px;line-height:1.45;">
+              <div style="font-size:14px;color:#5b6270;margin:0 0 10px 46px;line-height:1.45;">
                 We email you each draft. Nothing is posted until you tap Approve.
               </div>` : `
               <label class="carousel-toggle-row" role="switch" tabindex="0" aria-checked="${!!p.approval_mode}" style="margin-bottom:4px;"
@@ -1941,7 +1957,7 @@
                 <div class="carousel-toggle-switch ${p.approval_mode ? 'on' : ''}"><div class="carousel-toggle-knob"></div></div>
                 <span class="carousel-toggle-label" style="font-weight:400;">Ask me before each post</span>
               </label>
-              <div style="font-size:11.5px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
+              <div style="font-size:14px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
                 ${p.approval_mode
                   ? "We email you each post to approve. Nothing goes out unseen."
                   : "Posts go out automatically, without your review."}
@@ -1955,7 +1971,7 @@
                 <div class="carousel-toggle-switch ${p.evening_reminder ? 'on' : ''}"><div class="carousel-toggle-knob"></div></div>
                 <span class="carousel-toggle-label" style="font-weight:400;">Remind me if I haven't approved</span>
               </label>
-              <div style="font-size:11.5px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
+              <div style="font-size:14px;color: #6b7180;margin:0 0 10px 46px;line-height:1.45;">
                 ${p.evening_reminder
                   ? "If a draft is still waiting about 10 hours later, we send one reminder."
                   : "One email per draft. No reminders."}
@@ -1974,13 +1990,13 @@
                 <summary>More options</summary>
               ${cpw !== "0" ? `<div class="auto-more-row">
                 <span>Carousel look:</span>
-                <select onchange="setCarouselTheme('${p.id}', this.value)" style="font-size:12px;padding:5px 8px;border:1px solid #d3d8e0;border-radius:6px;background:#fff;color:#555;font-family:inherit;max-width:100%;">
+                <select onchange="setCarouselTheme('${p.id}', this.value)" style="font-size:14px;padding:5px 8px;border:1px solid #d3d8e0;border-radius:6px;background:#fff;color:#555;font-family:inherit;max-width:100%;">
                   ${[...((p.brand_kit || {}).looks || []).slice(0, 3).map((l, i) => [i ? `brand-${i + 1}` : "brand", `Your brand: ${_escHtml((l && l.name) || `look ${i + 1}`)}`]), ...CAROUSEL_THEMES].map(([v, l]) => `<option value="${v}" ${(OLD_CAROUSEL_THEMES[p.carousel_theme] ?? p.carousel_theme ?? "") === v ? "selected" : ""}>${l}</option>`).join("")}
                 </select>
               </div>` : ""}
               <div class="auto-more-row">
                 <span>Write now and Preview use:</span>
-                <select id="runtype-${p.id}" style="font-size:12px;padding:5px 8px;border:1px solid #d3d8e0;border-radius:6px;background:#fff;color:#555;font-family:inherit;">
+                <select id="runtype-${p.id}" style="font-size:14px;padding:5px 8px;border:1px solid #d3d8e0;border-radius:6px;background:#fff;color:#555;font-family:inherit;">
                   <option value="">Today's planned type (${p.next_post_type || "auto"})</option>
                   <option value="hot_take">Hot Take · with a statement card</option>
                   <option value="prediction">Prediction · with a statement card</option>
@@ -2001,7 +2017,7 @@
               </div>
               </details>
             ` : `
-              <div style="font-size:11.5px;color: #6b7180;margin:6px 0 0 46px;line-height:1.45;">${p.paused_reason === "unanswered" ? "Paused: five drafts went out without an approve or a skip. Turn it on when you're ready. " : "Off — "}Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.</div>
+              <div style="font-size:14px;color: #6b7180;margin:6px 0 0 46px;line-height:1.45;">${p.paused_reason === "unanswered" ? "Paused: five drafts went out without an approve or a skip. Turn it on when you're ready. " : "Off — "}Voyce only writes when you ask. Turn on and it writes a post as ${p.name} ${_daysPhrase(p)}, for you to approve${_approvalOnly() ? "" : " or to post automatically"}.</div>
             `}
             ${_tzNudge(p)}
           </div>
@@ -2010,29 +2026,17 @@
                modal now: they used to render into a div inside this card, which any
                re-render of the grid destroyed mid-generation. -->
           <div class="profile-actions">
-            ${p.active ? `<button class="act-btn primary" onclick="runNow('${p.id}')">${p.approval_mode ? "✎ Write now" : "▶ Post now"}</button>` : ""}
-            <button class="act-btn" onclick="previewPost('${p.id}')">👁 Preview</button>
-            <button class="act-btn" onclick="suggestIdeas('${p.id}')">💡 Ideas</button>
-            <button class="act-btn" id="notes-btn-${p.id}" onclick="openNotes('${p.id}')" title="What Voyce knows about ${p.name}: the notes posts are built around">📝 Notes${(p.author_notes || []).length ? ` (${(p.author_notes || []).length})` : ""}</button>
+            ${p.active ? `<button class="act-btn primary" onclick="runNow('${p.id}')">${p.approval_mode ? "Write now" : "Post now"}</button>` : ""}
+            <button class="act-btn" onclick="previewPost('${p.id}')">Preview</button>
+            <button class="act-btn" onclick="suggestIdeas('${p.id}')">Ideas</button>
             <span class="pa-gap"></span>
             <button class="act-btn quiet" onclick="editProfile('${p.id}')">Edit</button>
-            ${style ? `<button class="act-btn quiet" onclick="toggleLiPanel('${p.id}')" title="Retrain the voice with recent posts">↻ Voice</button>` : ""}
             <button class="act-btn quiet danger" onclick="deleteProfile('${p.id}')" title="Delete this profile">Delete</button>
           </div>
 
-          <div class="card-li-panel" id="li-panel-${p.id}">
-            <p><strong>Refresh this voice with recent posts.</strong><br>
-            Fastest: screenshots of 2-3 LinkedIn posts (Voyce reads the text from the images).<br>
-            Or a LinkedIn archive ZIP / profile PDF.</p>
-            <div class="card-li-row">
-              <input type="file" id="li-file-${p.id}" accept=".pdf,.zip,image/*" multiple />
-              <button class="card-li-up-btn" id="li-btn-${p.id}" onclick="uploadLinkedIn('${p.id}')">Upload</button>
-            </div>
-            <div class="card-li-status" id="li-status-${p.id}"></div>
-          </div>
-        </div>${_knowsPanel(raw)}</div>`;
+        </div></div>`;
       }).join("");
-      _fillKnowsPhotos(profiles);
+      if (window.renderMaterial) renderMaterial();
     }
 
     async function runNow(id) {
@@ -2458,7 +2462,7 @@
         `<button type="button" role="radio" aria-checked="${cur === String(v)}" class="${cur === String(v) ? "on" : ""}" onclick="${call(v)}">${l}</button>`).join("")}</div>`;
       body.innerHTML = `<div class="nt-head"><h3>Your week</h3>
           <p>Pick the days you post, then each day's post and how it goes out. Days on <b>Voyce's choice</b> take the
-          next kind of post in turn, so a four-day week still gets every kind. A date you change in Queue still wins for that one day.</p></div>
+          next kind of post in turn, so a four-day week still gets every kind. A date you change on Home still wins for that one day.</p></div>
         <div class="wk-days" role="group" aria-label="Days you post">${WEEK_DAYS.map((d, i) =>
           `<button type="button" aria-pressed="${st.days[i]}" class="${st.days[i] ? "on" : ""}" onclick="_wkDay(${i})">${d}</button>`).join("")}</div>
         <div class="seg-hint">${_daysHint(st.days)}</div>
@@ -2496,7 +2500,7 @@
           const d2 = await r2.json().catch(() => ({}));
           if (!r2.ok && isProRequired(d2)) { toast("Carousels on daily posts are a Pro feature.", "warn"); openUpgradeModal(); }
         }
-        toast(reset ? "Back to Voyce's choice on the days you post." : "Your week is saved. Queue shows the next seven days.", "success");
+        toast(reset ? "Back to Voyce's choice on the days you post." : "Your week is saved. Home shows the next seven days.", "success");
         _wkState = null;
         closePreviewModal();
         loadProfiles();
@@ -2518,19 +2522,13 @@
         pstyle: { w: 5, ok: !!String(raw.picture_style || "").trim(), next: "Set your picture style", act: `editPictureStyle('${id}')` },
       };
     }
-    function _knowsPanel(raw) {
-      const id = raw.id, it = _knowsItems(raw), all = Object.values(it);
-      const pct = Math.round(all.reduce((s, x) => s + (x.ok ? x.w : 0), 0) * 100 / all.reduce((s, x) => s + x.w, 0));
-      const next = all.filter(x => !x.ok).sort((a, b) => b.w - a.w)[0];
-      const first = _escHtml(String(raw.name || "").trim().split(/\s+/)[0] || "you");
+    function _knowsTiles(raw) {
+      const id = raw.id, it = _knowsItems(raw);
       const notes = raw.author_notes || [];
-      const count = k => notes.filter(n => n.kind === k).length;
       const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
       const cut = (s, n) => _escHtml(String(s || "").slice(0, n)) + (String(s || "").length > n ? "…" : "");
       const btn = (label, js, primary) => `<button type="button" class="act-btn${primary ? " primary" : ""}" onclick="${js}">${label}</button>`;
-      const tile = (title, ok, body, acts, label) => `<div class="kn-tile${ok || label === "Default" || label === "Off" ? "" : " gap"}"><div class="kn-t"><span>${title}</span>
-          <span class="kn-st ${ok ? "ok" : "no"}">${label || (ok ? "✓ In use" : "Not yet")}</span></div>
-          <div class="kn-b">${body}</div>${acts ? `<div class="kn-act">${acts}</div>` : ""}</div>`;
+      const tile = (title, ok, body, acts, label) => ({ title, ok: !!ok, body, acts, label: label || (ok ? "✓ In use" : "Not yet") });
       const style = String((raw.linkedin_analysis || {}).writing_style || "");
       const vposts = (raw.linkedin_top_posts || []).length;
       const facts = String(raw.profile_facts || "").split("\n").map(s => s.trim()).filter(Boolean);
@@ -2541,45 +2539,37 @@
       const pstyle = String(raw.picture_style || "").trim();
       const looks = ((raw.brand_kit || {}).looks || []).slice(0, 2);
       const swatches = looks.flatMap(l => [l.bg, l.accent || l.marker]).filter(c => /^#[0-9a-fA-F]{3,8}$/.test(c || "")).slice(0, 4);
-      const kinds = [["experience", "story", "stories"], ["achievement", "win", "wins"], ["opinion", "opinion", "opinions"],
-                     ["data", "number", "numbers"], ["process", "how-to", "how-tos"]].filter(([k]) => count(k));
-      const recent = notes.slice(-2).reverse().map(n => `<div style="margin-top:4px;">“${cut(n.text, 80)}”</div>`).join("");
-      const tiles = [
-        tile("Voice", it.voice.ok, it.voice.ok ? `<em>${cut(style, 120)}</em>${vposts ? `<br>Learned from ${plural(vposts, "post", "posts")}.` : ""}`
+      const tiles = {
+        voice: tile("Voice", it.voice.ok, it.voice.ok ? `<em>${cut(style, 120)}</em>${vposts ? `<br>Learned from ${plural(vposts, "post", "posts")}.` : ""}`
              : `Not learned yet. Until then it writes in a clear, conversational voice.`,
              btn(it.voice.ok ? "Refresh with new posts" : "Add your posts", `toggleLiPanel('${id}')`, !it.voice.ok)),
-        tile("Career", it.career.ok, it.career.ok ? cut(factLine, 150)
+        career: tile("Career", it.career.ok, it.career.ok ? cut(factLine, 150)
              : "Voyce doesn't know your roles and years yet, so it never tells career stories.",
              btn(it.career.ok ? "Update" : "Upload LinkedIn PDF", `editProfile('${id}')`, !it.career.ok)),
-        tile("Stories &amp; wins", it.stories.ok && it.wins.ok,
-             notes.length ? `${kinds.map(([k, a, b]) => plural(count(k), a, b)).join(" · ") || plural(notes.length, "note", "notes")}${recent}`
-             : "None yet. Each daily post is built around one; without them posts stay general.",
-             btn("Add a win", `openNotes('${id}', 'achievement')`, !it.wins.ok) + btn(notes.length ? "See all" : "Add a story", `openNotes('${id}')`),
-             notes.length ? `${notes.length} saved` : "Not yet"),
-        tile("Topics", it.topics.ok, `<div class="kn-chips">${topics.map(t => `<span class="kn-chip${t.toLowerCase() === nextTopic ? " next" : ""}"${t.toLowerCase() === nextTopic ? ' title="Next daily post"' : ""}>${_escHtml(t)}</span>`).join("") || "None yet"}</div>`,
+        topics: tile("Topics", it.topics.ok, `<div class="kn-chips">${topics.map(t => `<span class="kn-chip${t.toLowerCase() === nextTopic ? " next" : ""}"${t.toLowerCase() === nextTopic ? ' title="Next daily post"' : ""}>${_escHtml(t)}</span>`).join("") || "None yet"}</div>`,
              btn("Edit topics", `editProfile('${id}')`)),
-        tile("Writing rules", it.rules.ok, rules ? cut(rules, 160)
+        rules: tile("Writing rules", it.rules.ok, rules ? cut(rules, 160)
              : "None yet. Add what it must always do or never say: words to avoid, names never to mention, how long posts run.",
              btn(rules ? "Edit rules" : "Add rules", `editProfile('${id}')`, !rules)),
-        tile("Sites Voyce reads first", it.sites.ok, `Voyce looks here first for the week's news, then the wider web.
+        sites: tile("Sites Voyce reads first", it.sites.ok, `Voyce looks here first for the week's news, then the wider web.
              ${sites.length ? `<div class="kn-chips" style="margin-top:6px;">${sites.map(s => `<span class="kn-chip">${_escHtml(s)}<button type="button" aria-label="Remove ${_escHtml(s)}" onclick="removeSite('${id}', '${_escHtml(s)}')">×</button></span>`).join("")}</div>` : ""}
              ${sites.length < 5 ? `<div class="kn-site" style="margin-top:8px;"><input id="kn-site-${id}" placeholder="e.g. searchengineland.com" aria-label="Add a site Voyce reads first" onkeydown="if(event.key==='Enter'){event.preventDefault();addSite('${id}', this);}">${btn("Add", `addSite('${id}', this)`)}</div>` : ""}`,
              "", sites.length ? `✓ ${plural(sites.length, "site", "sites")}` : "Not yet"),
-        tile("Your photos", it.photos.ok, it.photos.ok ? `<div class="kn-thumbs" id="kn-ph-${id}"></div>For picture posts, used as they are.`
+        photos: tile("Your photos", it.photos.ok, it.photos.ok ? `<div class="kn-thumbs" id="kn-ph-${id}"></div>For picture posts, used as they are.`
              : "Real photos of you for picture posts. AI never changes them.",
              btn(it.photos.ok ? "Manage" : "Add photos", `openProfilePhotos('${id}')`, !it.photos.ok), it.photos.ok ? `✓ ${raw.photo_count}` : "Not yet"),
         // Work pictures (1 Dec 2026): their real campaign, results, award and team pictures, used only when a post is about them
         // 18 Dec 2026: always shown, and they add proof themselves (a real screenshot is the strongest picture a post gets)
-        tile("Proof &amp; work", raw.work_count > 0, raw.work_count > 0
+        work: tile("Proof &amp; work", raw.work_count > 0, raw.work_count > 0
              ? `<div class="kn-thumbs" id="kn-wm-${id}"></div>${plural(raw.work_count, "picture", "pictures")} of your proof and work. Each is used only when a post names its client, brand, award or topic.`
              : "Screenshots of real proof (a client's message, a review, a result) and pictures of your work. A post with real proof is the strongest picture you can post.",
              btn(raw.work_count > 0 ? "Add or manage" : "Add proof", `openWorkMedia('${id}')`, !(raw.work_count > 0)),
              raw.work_count > 0 ? `✓ ${raw.work_count}` : "Not yet"),
-        tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
+        brand: tile("Brand look", looks.length > 0, looks.length ? `<div class="kn-sw">${swatches.map(c => `<span style="background:${c}"></span>`).join("")}</div>Your colours on cards and carousels.`
              : "Voyce's own colours for now. Set your colour, font and logo, and see a card in them.",
              btn(looks.length ? "Edit" : "Set your brand look", `openBrandKit('${id}')`, !looks.length), looks.length ? "✓ Set" : "Default"),
         // Picture style (30 Nov 2026): one line every AI picture follows, so pictures look like their own feed
-        tile("Picture style", !!pstyle || !!raw.picture_template, `${raw.picture_template ? `<div style="margin-bottom:6px;color:#1f5c3a;"><b>Your own design is on.</b> Made for you: your daily pictures and "Your design" on Write come out in it.</div>` : ""}<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
+        pstyle: tile("Picture style", !!pstyle || !!raw.picture_template, `${raw.picture_template ? `<div style="margin-bottom:6px;color:#1f5c3a;"><b>Your own design is on.</b> Made for you: your daily pictures and "Your design" on Write come out in it.</div>` : ""}<div id="kn-ps-view-${id}">${pstyle ? `<em>${_escHtml(pstyle)}</em>` : "Not set. AI pictures use Voyce's general look."}</div>
              <div id="kn-ps-edit-${id}" hidden style="margin-top:6px;">
                <textarea id="kn-ps-${id}" rows="3" maxlength="300" style="width:100%;box-sizing:border-box;font:inherit;font-size:13px;padding:8px;border:1px solid #d5dae3;border-radius:8px;"
                  placeholder="e.g. Warm natural light; plants, soil, gardens and calm spaces; greens and golds; Indian settings">${_escHtml(pstyle)}</textarea>
@@ -2600,7 +2590,7 @@
         // Instagram (1 Dec 2026): 3 or 5 Instagram posts a week, each with one job (share, personal, reel), waiting on
         // Today with the steps to post by hand. Connect and posting for them stay hidden until Meta's setup is live
         // (window.IG_LIVE). Not on a partner's seat: the partner runs their posting.
-        ...(window.PARTNER ? [] : [tile("Instagram", !!raw.ig_enabled, raw.ig_enabled
+        instagram: window.PARTNER ? null : tile("Instagram", !!raw.ig_enabled, raw.ig_enabled
              ? `${_igWeekLine(raw)}
                 <div style="margin-top:6px;color:#6d7482;">Each one waits on Today and the approve page with its slides, caption and the steps to post it from your phone.</div>
                 ${raw.ig_username && window.IG_LIVE ? `<div style="margin-top:6px;">Connected: <b>@${_escHtml(raw.ig_username)}</b></div>
@@ -2629,13 +2619,9 @@
                 : window.IG_LIVE ? btn("Connect Instagram", `connectInstagram('${id}', this)`, true) : "")
                + btn("Make today's now", `makeInstagramNow('${id}', this)`) + btn("Turn off", `saveInstagram('${id}', {enabled: false}, this)`)
              : btn("Turn on", `saveInstagram('${id}', {enabled: true}, this)`, true),
-             raw.ig_enabled ? (raw.ig_username && window.IG_LIVE ? "✓ Connected" : "✓ On") : "Off")]),
-      ];
-      return `<section class="knows" aria-label="What Voyce knows about ${_escHtml(raw.name || "")}">
-        <div class="kn-head"><div><h3>What Voyce knows about ${first}</h3><p>Every post is built from this. The more it knows, the less it guesses.</p></div>
-          <div class="kn-meter"><div class="lbl"><span>Profile strength</span><b>${pct}%</b></div><div class="bar"><i style="width:${pct}%"></i></div>
-            ${next ? `<div class="kn-next">Next: <a href="#" onclick="${next.act};return false;">${next.next}</a></div>` : `<div class="kn-next">Everything's in place.</div>`}</div></div>
-        <div class="kn-grid">${tiles.join("")}</div></section>`;
+             raw.ig_enabled ? (raw.ig_username && window.IG_LIVE ? "✓ Connected" : "✓ On") : "Off"),
+      };
+      return tiles;
     }
     async function _fillKnowsPhotos(profiles) {
       window._phCache = window._phCache || {};
@@ -2708,6 +2694,7 @@
           const r = await fetch(`/companies/${p.id}/plan`, { headers: ah() });
           if (!r.ok) return "";
           const d = await r.json();
+          if (d.enabled) (window._planData = window._planData || {})[p.id] = d;
           return d.enabled ? _planCard(p.id, d) : "";
         } catch (_) { return ""; }
       }))).filter(Boolean);
@@ -2716,13 +2703,17 @@
       _planTab(cards.length > 0);
       host.querySelectorAll(".rm-panel:not([hidden]) > [id^='pk-']").forEach(el => loadKit(el.id.slice(3)));
     }
-    // "My plan" in the menu only when there's a plan to show; a link to #plan without one lands on Queue
+    // The plan's fold on Results, only when there's a plan to show; Home's week and Your material use it too
     function _planTab(on) {
-      const nav = document.getElementById("nav-plan");
-      if (nav) nav.hidden = !on;
-      try { localStorage.setItem("voyce-has-plan", on ? "1" : "0"); } catch (_) {}
-      if (on && window._wantPlan) { window._wantPlan = false; showView("plan"); }
-      if (!on && document.getElementById("view-plan")?.classList.contains("on")) showView("today");
+      const fold = document.getElementById("plan-fold");
+      window._planChecked = true;
+      if (fold) fold.hidden = !on;
+      const d = Object.values(window._planData || {})[0], sub = document.getElementById("plan-fold-sub");
+      if (sub && d) sub.textContent = `Week ${d.week} of ${d.of}`;
+      if (on && window._wantPlan) { window._wantPlan = false; if (document.body.dataset.view === "analytics") showView("plan"); }
+      if (!on && window._wantPlan) { window._wantPlan = false; showView("today"); }   // no plan on this account
+      if (window.hmWeek) hmWeek();
+      if (window.renderMaterial) renderMaterial();
     }
     // ── The free first week (2 Dec 2026): the 5 free tries as a plan ─────────────────────────────────────────
     async function loadStarter(host) {
@@ -3954,7 +3945,7 @@
       const notes = data.notes || [];
       (currentProfiles || []).forEach(p => { if (p.id === id) p.author_notes = notes; });
       _notesBtnCount(id);
-      if (!notes.length) { wrap.innerHTML = `<div class="nt-empty">Nothing yet. Answer this week's question in Queue, add a note above, or paste a talk.
+      if (!notes.length) { wrap.innerHTML = `<div class="nt-empty">Nothing yet. Answer this week's question on Home, add a note above, or paste a talk.
         Until then, posts are built from the week's news in your voice.</div>`; return; }
       wrap.innerHTML = `<ul class="nt-list">${notes.map(n => `<li>
           <div class="t">${_escHtml(n.text)}</div>
@@ -4090,22 +4081,22 @@
       window._pendingById = Object.fromEntries((Array.isArray(items) ? items : []).filter(x => x && x.id).map(x => [x.id, x]));
       // Sidebar badge: the whole point of Today is that this number is visible.
       // only what needs them counts as waiting; a draft approved for a later day is not (2 Dec 2026)
-      const needs = items.filter(x => x && x.status !== "held").length, later = items.length - needs;
+      const needs = items.filter(x => x && x.status !== "held").length;
       const badge = document.getElementById("nav-pending-count");
       if (badge) { badge.textContent = needs; badge.hidden = !needs; }
       const changed = window._pendingCount !== needs;
       window._pendingCount = needs;
       if (changed && window._lastLog) renderGlance(window._lastLog);
-      const sub = document.getElementById("today-sub");
-      const status = document.querySelector(".q-status");
-      if (status) status.classList.toggle("waiting", needs > 0);
-      if (sub) sub.textContent = needs || later
-        ? [needs ? `${needs} post${needs === 1 ? "" : "s"} waiting for your approval` : "",
-           later ? `${later} approved for later` : ""].filter(Boolean).join(" · ") + (needs ? ". Nothing publishes until you say so." : ".")
-        : _todayIdleText();
+      if (window.hmHead) hmHead(items);
+      // nothing to approve: what's coming next is the useful thing, so it's open
+      const ahead = document.getElementById("upcoming-section");
+      if (ahead && !ahead.dataset.set) { ahead.dataset.set = "1"; ahead.open = !items.length; }
+      if (window.hmWeek && window._profilesLoaded) hmWeek();
       if (!items.length) { section.style.display = "none"; box.innerHTML = ""; return; }
       section.style.display = "";
-      box.innerHTML = items.map(p => {
+      items = items.filter(x => x.status !== "held").concat(items.filter(x => x.status === "held"));   // what needs them first
+      window._foldOpen = window._foldOpen || new Set();
+      box.innerHTML = items.map((p, idx) => {
         const isDiy = p.format === "diy_video";
         const fmt = isDiy ? "video day — you generate &amp; post"
           : p.format === "carousel" ? "PDF carousel"
@@ -4119,11 +4110,11 @@
           </div>` : "";
         const srcs = (p.sources || []).filter(s => /^https?:\/\//i.test(s.url || "")).slice(0, 3);
         const srcLine = srcs.length ? `
-          <div style="font-size:11.5px;color:#7a8190;margin:-6px 0 12px;line-height:1.5;">Based on:
+          <div class="pend-src">Based on:
             ${srcs.map(s => `<a href="${_escHtml(s.url)}" target="_blank" rel="noopener" style="color:#24365e;">${_escHtml(s.title || s.url)}</a>`).join(" · ")}
           </div>` : "";
         const igLine = p.ig_token ? `
-          <div style="font-size:12.5px;color:#3f4554;margin:-4px 0 12px;line-height:1.5;padding:8px 10px;border:1px solid #e6e9ef;border-radius:8px;background:#fbfcfe;">
+          <div class="pend-src">
             <b>Instagram today · ${_IG_JOBS[p.ig_role || "share"] || "Get it shared"}:</b> ${p.ig_role === "personal" ? "a personal post from one of your moments" : p.ig_role === "reel" ? "a reel script to film, with slides if you can't" : p.ig_format === "carousel" && p.ig_slides > 1 ? `a ${p.ig_slides}-slide carousel` : "a text card"}, its caption and the steps to post it.
             <a href="/ig/${encodeURIComponent(p.ig_token)}" target="_blank" rel="noopener" style="color:#24365e;font-weight:600;">Open it</a>
           </div>` : "";
@@ -4158,43 +4149,55 @@
               ? `Saved for ${_escHtml(_holdLabel(p.publish_on))} · back here for your OK that morning`
               : `Approved · posts ${_escHtml(_holdLabel(p.publish_on))} at ${_escHtml(p.post_time || "")}`}</span>
             <button class="act-btn" onclick="approvePending('${p.id}', this)">Post it now instead</button>
-            <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>` : isDiy ? `
+            <button class="act-btn skip" onclick="discardPending('${p.id}')">Skip</button>` : isDiy ? `
             <button class="act-btn" onclick="copyPendingText('${p.id}', 'caption', this)">📋 Copy caption</button>
             <button class="act-btn" onclick="copyPendingText('${p.id}', 'prompt', this)">📋 Copy video prompt</button>
             <button class="act-btn primary" onclick="approvePending('${p.id}', this, true)">✓ I posted it</button>
-            <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>` : `
+            <button class="act-btn skip" onclick="discardPending('${p.id}')">Skip</button>` : `
             <button class="act-btn primary" onclick="approvePending('${p.id}', this)">✓ Approve &amp; post</button>
-            ${holdPick}
+            <button class="act-btn" onclick="editPend('${p.id}')">Edit</button>
+            <button class="act-btn skip" onclick="discardPending('${p.id}')">Skip</button>`;
+        const tools = isUnknown || isHeld || isDiy ? "" : `<div class="pend-tools">
             <button class="act-btn" id="pic-btn-${p.id}" onclick="openDraftPicture('${p.id}')">${(p.format === "tweet_card" || p.format === "carousel") ? "Change picture" : "Add a picture"}</button>
             <button class="act-btn" id="style-btn-${p.id}" onclick="toggleDraftStyles('${p.id}')" aria-expanded="false">${p.style ? "Style: " + _escHtml(p.style) : "Change the tone or hook"}</button>
-            <button class="act-btn" onclick="discardPending('${p.id}')">Skip</button>`;
-        return `
+            ${holdPick}</div>`;
+        const kind = [p.job && _JOB_LABELS[p.job], _escHtml(fmtChip[1]), _escHtml(p.post_type)].filter(Boolean).join(" · ");
+        const card = `
         <div id="pending-${p.id}" class="pend-card">
-          <div class="pend-head">
+          <div class="pend-head" data-who="${_escHtml(p.company_id || "")}">
             <span class="pend-av">${_escHtml((p.company_name || "?").trim()[0] || "?").toUpperCase()}</span>
             <div>
               <div class="pend-who">${_escHtml(p.company_name)}${prodTag}</div>
-              <div class="pend-meta pc-row">${p.job && _JOB_LABELS[p.job] ? `<span class="pc-chip job">${_JOB_LABELS[p.job]}</span>` : ""}<span class="pc-chip" title="${fmt}">${_PC_IC[fmtChip[0]]}${_escHtml(fmtChip[1])}</span><span class="pc-when" title="Written ${_escHtml(_fmtWhen(p.created_at))}">${_escHtml(p.post_type)}</span></div>
+              <div class="pend-meta"></div>
             </div>
-            <span data-until="${p.id}">${_expiresChip(p)}</span>
+            <span data-until="${p.id}" style="margin-left:auto;">${_expiresChip(p)}</span>
           </div>
           ${held}
           ${unknownNote}
-          ${p.emailed_at ? `<details class="pend-mail pc-mail"><summary><span class="pc-chip">${_PC_IC.mail}Emailed ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><span class="pc-q">Can't find it?</span></summary><span class="pc-tip">Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</span></details>` : ""}
-          <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
-          ${isDiy || isUnknown ? "" : _cardEditorApp(p)}
-          <div id="diy-caption-${p.id}" class="pend-text" contenteditable="${isUnknown ? "false" : "true"}" spellcheck="true"
+          <div id="diy-caption-${p.id}" class="pend-text" contenteditable="${isUnknown ? "false" : "true"}" spellcheck="true" role="textbox" aria-multiline="true" aria-label="The post. Changes save as you type."
                oninput="markPendingEdited('${p.id}')" onblur="_flushPendText('${p.id}')">${_escHtml(p.post_text)}</div>
           <div id="edit-hint-${p.id}" class="pc-edit${p.edited ? " saved" : ""}"${isUnknown ? ' style="display:none"' : ""}>${_PC_IC.pen}<span>${p.edited ? "Your edits are saved. This version waits here until you post, save or skip it." : "Tap the text to change it. Changes save as you type."}</span></div>
-          ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button><div id="pend-lip-${p.id}" hidden></div>`}
+          <div id="pend-pics-${p.id}">${_slidesStrip(p)}</div>
+          ${isDiy || isUnknown ? "" : _cardEditorApp(p)}
           ${srcLine}
           ${igLine}
           ${diyBlock}
-          <div class="pend-actions">${actions}</div>
+          ${tools}
           ${keepDays}
           ${isDiy || isUnknown ? "" : _styleRow(p)}
+          <div class="pend-more"><span title="Written ${_escHtml(_fmtWhen(p.created_at))}">${kind}</span>
+            ${p.emailed_at ? `<details class="pend-mail pc-mail"><summary><span class="pc-chip">Emailed ${new Date(p.emailed_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span><span class="pc-q">Can't find it?</span></summary><span class="pc-tip">Look in Updates, Promotions or Spam, and move it to your inbox so the next ones land there.</span></details>` : ""}
+            ${isDiy ? "" : `<button type="button" class="pend-lip-link" onclick="togglePendPreview('${p.id}', this)">See it as on LinkedIn</button>`}</div>
+          ${isDiy ? "" : `<div id="pend-lip-${p.id}" hidden></div>`}
+          <div class="pend-actions">${actions}</div>
         </div>`;
+        if (!idx) return card;   // one post at a time; the others wait as a line each
+        const first = String(p.post_text || "").split("\n").find(l => l.trim()) || p.post_type || "A draft";
+        const who = items.some(x => x.company_id !== p.company_id) ? `${_escHtml(p.company_name)} · ` : "";
+        return `<details class="hm-fold" data-fold="${p.id}"${window._foldOpen.has(p.id) ? " open" : ""} ontoggle="this.open ? window._foldOpen.add('${p.id}') : window._foldOpen.delete('${p.id}')">
+          <summary><span>${_escHtml(first.slice(0, 120))}</span><small>${who}${isHeld ? `Saved for ${_escHtml(_holdLabel(p.publish_on))}` : `written ${_escHtml(_fmtWhen(p.created_at))}`}</small><i>Open</i></summary>${card}</details>`;
       }).join("");
+      if (window.hmWho) hmWho();
     }
 
     // What to say when nothing is waiting — true to whether anything will be.
@@ -4263,8 +4266,8 @@
     function _slidesStrip(p) {
       const imgs = p.slide_previews || [];
       if (!imgs.length) return "";
-      return `<div style="display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;margin-bottom:4px;">${imgs.map((b, i) =>
-        `<img src="data:image/jpeg;base64,${b}" alt="Slide ${i + 1}" loading="lazy" style="height:200px;width:auto;border-radius:8px;border:1px solid #e4e7ec;flex:none;">`).join("")}</div>`;
+      if (imgs.length === 1) return `<img class="pend-one" src="data:image/jpeg;base64,${imgs[0]}" alt="${_escHtml(p.alt_text || "The post's picture")}">`;
+      return `<div class="pend-strip">${imgs.map((b, i) => `<img src="data:image/jpeg;base64,${b}" alt="Slide ${i + 1}" loading="lazy">`).join("")}</div>`;
     }
 
     async function copyPendingText(id, which, btn) {
@@ -4457,7 +4460,7 @@
           loadPending(); loadLog();
           return;
         }
-        if (!res.ok) throw new Error(data.detail || "Publish failed — the post is still in your queue.");
+        if (!res.ok) throw new Error(data.detail || "Publish failed. The post is still on Home.");
         const card = document.getElementById(`pending-${id}`);
         if (card && data.status === "posted") {
           // Stay on the card for a moment with the one thing you want next: the post itself.
@@ -5578,6 +5581,7 @@
         || document.querySelector("#pending-container .pend-card");   // replaced or approved since: the one waiting now
       const card = find();
       if (!card) return;
+      const fold = card.closest("details.hm-fold"); if (fold) { fold.open = true; (window._foldOpen = window._foldOpen || new Set()).add(m[1]); }
       // The banners and sections that load after it (LinkedIn, plan, this week's question) move it, and the list is
       // drawn again as they do: hold the draft in view for a moment, looked up afresh each time, until they touch the page
       let touched = false;
@@ -5802,7 +5806,7 @@
         _renderSideMeter(info);
         if (_firstInfo && window._profilesLoaded) {   // the plan came after the profiles: say what's really coming
           renderUpcoming(currentProfiles);
-          if (window._pendingCount === 0) { const s = document.getElementById("today-sub"); if (s) s.textContent = _todayIdleText(); }
+          if (window.hmHead) hmHead(Object.values(window._pendingById || {}));
         }
         const sideUpsell = document.getElementById("side-upsell");
         if (info.plan === "partner") {   // a partner's seat: drafts a month, nothing to buy
@@ -5859,7 +5863,7 @@
           const left = Math.max(0, info.limit - info.used);
           const pct  = Math.min(100, (info.used / info.limit) * 100);
           badge.textContent = "Free Plan";
-          text.innerHTML = `<strong>${left} generation${left !== 1 ? "s" : ""} remaining</strong> &nbsp;·&nbsp; ${info.used} of ${info.limit} used`;
+          text.innerHTML = `<strong>${left} of ${info.limit} free tries left</strong>`;
           fill.style.width = pct + "%";
           fill.style.background = left === 0 ? "#c0392b" : "#24365e";
           if (left === 0) {
@@ -5927,7 +5931,8 @@
       <div class="panel-body" id="lp-body"></div>
     </div>
   </div>
-  <script src="/static/followthrough.js?v=1"></script>
+  <script src="/static/followthrough.js?v=2"></script>
+  <script src="/static/home.js?v=1"></script>
   <script src="/static/tour.js?v=5"></script>
   <script
     async

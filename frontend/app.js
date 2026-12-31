@@ -1743,7 +1743,7 @@ async function openKeep(kind) {
     sel.disabled = false; btn.disabled = false;
     note.textContent = _seatTaps()   // a partner's client: nothing goes out without their tap (partners.py auto_posting)
       ? "That morning it comes back to Today and we email you, so you can approve it. Until then it waits in Today, where you can post it sooner or skip it."
-      : `It posts on that day at your usual time, ${data.post_time}. Until then it waits in Queue, where you can post it sooner or skip it.`;
+      : `It posts on that day at your usual time, ${data.post_time}. Until then it waits on Home, where you can post it sooner or skip it.`;
   } catch (err) {
     closeSchedule();
     toast(err.message, "error");
@@ -1776,7 +1776,7 @@ async function confirmKeep() {
     if (!res.ok) throw new Error(data.detail || "Couldn't keep it. Try again.");
     closeSchedule();
     toast(_seatTaps() ? `Saved for ${data.label}. That morning it comes back to Today for your OK.`
-      : `Kept for ${data.label}. It posts that day at ${data.post_time}, and waits in Queue until then.`, "success");
+      : `Kept for ${data.label}. It posts that day at ${data.post_time}, and waits on Home until then.`, "success");
     _markDraft(_keepKind === "carousel" ? _activeCarouselDraftId : _activeDraftId, "kept", data.label);
   } catch (err) {
     toast(err.message, "error");
@@ -2952,7 +2952,7 @@ function _renderTeach() {
     { key: "voice", done: posts > 0, title: own ? "Your voice" : `${first}'s voice`,
       d: posts > 0 ? `Learned from ${posts} post${posts > 1 ? "s" : ""}${style ? ": " + _clipText(style, 110) : "."}`
                    : `Add 2–3 of ${your} LinkedIn posts so new ones sound like ${you}, at ${your} usual length.`,
-      btn: posts > 0 ? "Add more" : "Add posts", href: `/setup?teach=voice&p=${pid}#profiles` },
+      btn: posts > 0 ? "Add more" : "Add posts", href: `/setup?teach=voice&p=${pid}#material` },
     { key: "career", done: facts, title: own ? "Your career" : `${first}'s career`,
       d: facts ? `Career facts are in, from ${your} LinkedIn PDF. Posts use ${your} real roles and years.`
                : `Upload ${your} LinkedIn profile as a PDF so posts use ${your} real roles and years, not guesses. On LinkedIn: ${your} profile → More → Save to PDF.`,
@@ -2965,7 +2965,7 @@ function _renderTeach() {
     { key: "rules", done: own_rules > 0, title: own ? "Your rules" : `${first}'s rules`,
       d: own_rules > 0 ? `${len ? "Length " + len + ". " : ""}${own_rules} rule${own_rules > 1 ? "s" : ""} Voyce follows in every post.`
                        : `${len ? "Length " + len + ", from " + your + " posts. " : ""}Add anything Voyce must never say or claim, like client names or prices.`,
-      btn: own_rules > 0 ? "Edit rules" : "Add rules", href: `/setup?teach=rules&p=${pid}#profiles` },
+      btn: own_rules > 0 ? "Edit rules" : "Add rules", href: `/setup?teach=rules&p=${pid}#material` },
   ];
   const done = items.filter(i => i.done).length;
   if (done === items.length) { card.hidden = true; return; }   // nothing left to teach: the card goes

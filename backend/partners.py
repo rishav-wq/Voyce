@@ -59,14 +59,16 @@ PARTNERS: dict = {
              "CUSP will refine your voice with you. Nothing is posted until you tap Approve."),
             ("e.g. leadership, B2B marketing, fundraising", "e.g. cloud cost, AWS partnerships, security for mid-size firms"),
             ("e.g. Fractional CMO, Leadership Coach, Consultant", "e.g. Founder & CEO, CISO, Head of Cloud"),
-            ("<span>Queue</span>", "<span>Today</span>"),   # the landing's word for the morning draft
+            ("<span>Home</span>", "<span>Today</span>"),   # the landing's word for the morning draft
             # the rest of the app's "Queue", in the same words (7 Dec 2026 audit: the menu said Today, the text Queue)
-            ("Your week is saved. Queue shows the next seven days.", "Your week is saved. Today shows the next seven days."),
-            ("A date you change in Queue still wins", "A date you change in Today still wins"),
-            ("Answer this week's question in Queue", "Answer this week's question in Today"),
+            ("Your week is saved. Home shows the next seven days.", "Your week is saved. Today shows the next seven days."),
+            ("A date you change on Home still wins", "A date you change in Today still wins"),
+            ("Answer this week's question on Home", "Answer this week's question in Today"),
             ("It will wait in your approval queue, nothing publishes yet.", "It will wait in Today for your OK, nothing publishes yet."),
-            ("the post is still in your queue.", "the post is still in Today."),
-            ("Daily posts live in Queue.", "Daily posts live in Today."),
+            ("The post is still on Home.", "The post is still in Today."),
+            ("Daily posts live on Home.", "Daily posts live in Today."),
+            ("it waits on Home, where you can post it sooner", "it waits in Today, where you can post it sooner"),
+            ("and waits on Home until then.", "and waits in Today until then."),
             ("e.g. why most sales follow-ups die at the second email…",
              "e.g. why most cloud migrations stall in the second quarter…"),
             ('<p class="auth-tagline">Your LinkedIn posts, written while <em class="you">you’re</em> with clients.</p>',

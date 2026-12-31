@@ -97,7 +97,7 @@ def _head(partner: dict) -> str:
     sheet = ""
     if os.path.exists(os.path.join(FRONT, partner["assets"], "app.css")):
         sheet = ("".join(f'<link rel="stylesheet" href="{f}">\n' for f in partner.get("fonts", ()))
-                 + f'<link rel="stylesheet" href="{_assets(partner)}/app.css?v=1">\n')
+                 + f'<link rel="stylesheet" href="{_assets(partner)}/app.css?v=2">\n')
     return (f"<script>window.PARTNER = {json.dumps(client_config(partner))};</script>\n"
             '<script src="/static/partner.js?v=1"></script>\n' + sheet +
             f"""<style id="partner-css">
