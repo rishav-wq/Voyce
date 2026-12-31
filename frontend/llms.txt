@@ -1,6 +1,6 @@
 # Voyce (voyce.co.in)
 
-> Voyce is an AI LinkedIn ghostwriter for consultants, executive coaches, fractional executives and founders, at voyce.co.in. It learns how you write from your past LinkedIn posts, finds this week's news in your field, writes your take in your voice, and has a post ready on the days you choose for you to approve in one tap. It publishes through LinkedIn's official API. Voyce is run by Rishav Raj in Bengaluru, India, and serves customers in India and internationally. It is not related to Voyce Inc. (medical interpreting), voyce.ai (call handling) or OwnVoyce.
+> Voyce is an AI LinkedIn ghostwriter for consultants, coaches, trainers and others who sell their own expertise, at voyce.co.in. It learns how you write from your past LinkedIn posts, finds this week's news in your field, writes your take in your voice, and has a post ready on the days you choose for you to approve in one tap. It publishes through LinkedIn's official API. Voyce is run by Rishav Raj in Bengaluru, India, and serves customers in India and internationally. It is not related to Voyce Inc. (medical interpreting), voyce.ai (call handling) or OwnVoyce.
 
 ## What Voyce does
 

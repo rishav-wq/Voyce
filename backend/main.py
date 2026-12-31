@@ -104,7 +104,7 @@ _PARTNER_OWN = {"/": "landing.html", "/terms": "terms.html", "/privacy": "privac
 # (for sitemap.xml: Google and Bing trust lastmod only while it stays accurate).
 SITE_URL = "https://voyce.co.in"
 PUBLIC_PAGES = {
-    "/": "2026-12-05",
+    "/": "2026-12-31",
     "/pricing": "2026-12-05",
     "/blog": "2026-12-05",
     "/best-ai-linkedin-ghostwriters-for-consultants": "2026-12-05",

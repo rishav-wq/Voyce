@@ -321,6 +321,24 @@ def _weeks(company: dict, first: date, total: int, n: int) -> list:
     return out
 
 
+def _outcome(key: str, company: dict, first: date, start: int, end: int, weeks: list) -> dict:
+    """What a finished phase really came to: {"met": True or False, "result": one plain line}. A milestone used to say
+    "Done" as soon as its last Sunday passed, even with nothing posted (31 Dec 2026). Only what Voyce can see counts:
+    the posts that went out, and the numbers the person added on Fridays."""
+    if key == "setup":
+        sent = sum(w["posted"] for w in weeks if start <= w["n"] <= end)
+        return {"met": sent >= 3, "result": f"{sent} post{'' if sent == 1 else 's'} went out" if sent else "Nothing was posted"}
+    y, w, _ = first.isocalendar()
+    docs = list(_numbers().find({"company_id": company["id"], "week": {"$gte": f"{y}-W{w:02d}"}}, {"_id": 0}).sort("week", 1))
+    if key == "found":
+        seen = [d["li_viewers"] for d in docs if d.get("li_viewers") is not None]
+        if len(seen) < 2:
+            return {"met": False, "result": "Not measured: needs two Fridays' numbers"}
+        return {"met": seen[-1] > seen[0], "result": f"Profile viewers: {seen[0]:,} to {seen[-1]:,}"}
+    talks = sum(d.get("conversations") or 0 for d in docs)
+    return {"met": talks > 0, "result": f"{talks:,} conversation{'' if talks == 1 else 's'} noted" if talks else "No conversations noted yet"}
+
+
 def plan(company: dict, user: dict | None) -> dict:
     today = _today(company)
     length = length_for(user)
@@ -331,6 +349,10 @@ def plan(company: dict, user: dict | None) -> dict:
                "state": "done" if b < n else ("now" if a <= n <= b else "next"),
                "milestone": phase_text(k, company).get("milestone", ""),
                "ends": (first + timedelta(days=7 * b - 1)).isoformat()} for k, l, a, b in phases_for(length, company)]
+    weeks = _weeks(company, first, total, n)
+    for p in phases:
+        if p["state"] == "done":
+            p.update(_outcome(p["key"], company, first, p["from"], p["to"], weeks))
     y, w, _ = today.isocalendar()
     nums = numbers(company)
     asked_numbers = today.weekday() >= 4 and not _numbers().find_one({"company_id": company["id"],
@@ -344,7 +366,7 @@ def plan(company: dict, user: dict | None) -> dict:
                       "from_week": 3, "on": n >= 3 or rnd > 1},
             "ask_numbers": asked_numbers, "instagram": bool(company.get("ig_enabled")),
             # the roadmap (2 Dec 2026): every week's posts, and the weeks a monthly review lands in (every 28 days)
-            "first": first.isoformat(), "weeks": _weeks(company, first, total, n),
+            "first": first.isoformat(), "weeks": weeks,
             "review_weeks": [w for w in range(5, total + 1, 4)]}
 
 

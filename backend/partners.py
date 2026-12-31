@@ -53,7 +53,7 @@ PARTNERS: dict = {
         # Voyce's examples are for coaches and consultants; CUSP's clients lead IT, cloud and security firms
         # (branding.transform, on the files as written: "Voyce" becomes the brand afterwards)
         "copy": [
-            ("Answer one question and Voyce writes your first post, from this week's news in your niche. "
+            ("Tell Voyce what you post about and it writes your first post from this week's news in your niche. "
              "Nothing posts until you say so.",
              "Tell Voyce what you write about and it drafts your first post now, from this week's news in your field. "
              "CUSP will refine your voice with you. Nothing is posted until you tap Approve."),
@@ -69,7 +69,7 @@ PARTNERS: dict = {
             ("Daily posts live in Queue.", "Daily posts live in Today."),
             ("e.g. why most sales follow-ups die at the second email…",
              "e.g. why most cloud migrations stall in the second quarter…"),
-            ('<p class="auth-tagline">LinkedIn posts that sound like <em class="you">you</em>.</p>',
+            ('<p class="auth-tagline">Your LinkedIn posts, written while <em class="you">you’re</em> with clients.</p>',
              '<p class="auth-tagline">Originality, Amplified.</p>'),
         ],
         "clerk_publishable_env": "SOLVAI_CLERK_PUBLISHABLE_KEY",

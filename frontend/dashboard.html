@@ -991,7 +991,8 @@
     .rm-msh{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--c);}
     .rm-ms b{display:block;font-size:13px;font-weight:600;color:#16181d;line-height:1.35;margin:0;}
     .rm-ms small{display:block;font-size:11.5px;color:#6b7280;margin-top:auto;padding-top:2px;}
-    .rm-ms.done small{color:#18a07a;font-weight:600;}
+    .rm-ms.done small{font-weight:600;} .rm-ms.met small{color:#15803d;}
+    .rm-wk.done.none .rm-dot{background:#fff;border-color:#cdd3dc;} .rm-stop.done.none .rm-pdot{background:#fff;border-color:#cdd3dc;color:#6b7280;}
     @media (max-width:900px){.rm-msrow{grid-template-columns:repeat(2,minmax(0,1fr))!important;}}
     @media (max-width:640px){.rm-page{padding:18px 14px;}.rm-kpi{padding:8px;}.rm-kpi span{font-size:11px;}.rm-fit button{padding:6px 10px;font-size:12px;}.rm-exp-row{grid-template-columns:1fr;gap:12px;}.rm-kpi b{font-size:18px;}}
 
@@ -2893,13 +2894,13 @@
       let h = `<div class="rm-rail" style="grid-template-columns:repeat(${d.of},minmax(0,1fr))" aria-label="Your plan, week by week">`;
       for (const p of d.phases) {
         const [c] = _RM_COL[p.key] || _RM_COL.setup;
-        h += `<div class="rm-ph" style="grid-column:${p.from} / ${p.to + 1};color:${c}">${p.state === "done" ? "✓ " : ""}${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}<small>week${p.from === p.to ? "" : "s"} ${p.from === p.to ? p.from : `${p.from}–${p.to}`}</small></div>`;
+        h += `<div class="rm-ph" style="grid-column:${p.from} / ${p.to + 1};color:${c}">${p.met ? "✓ " : ""}${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}<small>week${p.from === p.to ? "" : "s"} ${p.from === p.to ? p.from : `${p.from}–${p.to}`}</small></div>`;
       }
       for (const w of d.weeks || []) {
         const p = phOf(w.n), [c, t] = _RM_COL[p.key] || _RM_COL.setup;
         const cap = (w.n === p.from ? " s" : "") + (w.n === p.to ? " e" : "");
-        h += `<div class="rm-wk ${w.state}" style="grid-column:${w.n};--c:${c};--t:${t}" title="Week ${w.n}, from ${_rmDate(w.start)}">
-          <span class="rm-trk${cap}"><i style="width:${_rmFill(w)}%"></i></span><span class="rm-dot">${w.state === "done" ? "✓" : ""}</span>
+        h += `<div class="rm-wk ${w.state}${w.state === "done" && !w.posted ? " none" : ""}" style="grid-column:${w.n};--c:${c};--t:${t}" title="Week ${w.n}, from ${_rmDate(w.start)}">
+          <span class="rm-trk${cap}"><i style="width:${_rmFill(w)}%"></i></span><span class="rm-dot">${w.state === "done" && w.posted ? "✓" : ""}</span>
           ${w.n === p.to ? `<span class="rm-msf" title="${_escHtml(p.milestone || "")}">${_RM_FLAG(c)}</span>` : ""}
           <span class="rm-wl">${w.state === "now" ? "Now" : "W" + w.n}</span>${w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`}
           ${rv.includes(w.n) ? `<span class="rm-rv" title="Monthly review">${_RM_STAR}</span>` : ""}</div>`;
@@ -2907,8 +2908,8 @@
       h += `</div><div class="rm-msrow" style="grid-template-columns:repeat(${d.phases.length},minmax(0,1fr))">`;
       for (const p of d.phases) {   // the milestones as closed cards, one per phase (2 Dec 2026)
         const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
-        h += `<div class="rm-ms ${p.state}" style="--c:${c};--t:${t}"><div class="rm-msh">${_RM_FLAG(c)}<span>${_escHtml(p.label)}</span></div>
-          <b>${_escHtml(p.milestone || "")}</b><small>${p.state === "done" ? "✓ Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>`;
+        h += `<div class="rm-ms ${p.state}${p.met ? " met" : ""}" style="--c:${c};--t:${t}"><div class="rm-msh">${_RM_FLAG(c)}<span>${_escHtml(p.label)}</span></div>
+          <b>${_escHtml(p.milestone || "")}</b><small>${p.state === "done" ? `${p.met ? "✓ " : ""}${_escHtml(p.result || "")}` : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>`;
       }
       return h + `</div>`;
     }
@@ -2919,8 +2920,8 @@
         const [c, t] = _RM_COL[p.key] || _RM_COL.setup;
         const stops = weeks.filter(w => w.n >= p.from && w.n <= p.to).map(w => {
           const sq = w.state === "next" ? "" : `<span class="rm-sq">${_rmSquares(w, d)}</span>`;
-          return `<div class="rm-stop ${w.state}"><span class="rm-pdot">${w.state === "done" ? "✓" : w.n}</span><span class="rm-st">${w.state === "now" ? `<b>You are here · week ${w.n}</b>` : _escHtml(_rmDate(w.start))}${sq}${rv.includes(w.n) ? `<span title="Monthly review">${_RM_STAR}</span>` : ""}</span></div>`
-            + (w.n === p.to ? `<div class="rm-flag">${_RM_FLAG(c)} ${_escHtml(p.milestone || "")}<small>${p.state === "done" ? "Done" : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>` : "");
+          return `<div class="rm-stop ${w.state}${w.state === "done" && !w.posted ? " none" : ""}"><span class="rm-pdot">${w.state === "done" && w.posted ? "✓" : w.n}</span><span class="rm-st">${w.state === "now" ? `<b>You are here · week ${w.n}</b>` : _escHtml(_rmDate(w.start))}${sq}${rv.includes(w.n) ? `<span title="Monthly review">${_RM_STAR}</span>` : ""}</span></div>`
+            + (w.n === p.to ? `<div class="rm-flag">${_RM_FLAG(c)} ${_escHtml(p.milestone || "")}<small>${p.state === "done" ? `${p.met ? "✓ " : ""}${_escHtml(p.result || "")}` : `by ${_escHtml(_rmDate(p.ends, true))}`}</small></div>` : "");
         }).join("");
         return `<div class="rm-pg" style="--c:${c};--t:${t}"><div class="rm-pn">${_escHtml(p.label)}${p.state === "now" ? `<span class="rm-now">NOW</span>` : ""}</div>${stops}</div>`;
       }).join("") + `</div>`;
