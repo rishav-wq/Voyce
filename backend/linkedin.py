@@ -115,11 +115,25 @@ def author_for(conn: str) -> dict:
     return dict(out)
 
 
+# Titles people put before their name on LinkedIn ("CA Neha Gupta", "Dr. Asha Rao").
+_NAME_TITLES = {"ca", "cs", "cma", "cfa", "cpa", "dr", "prof", "professor", "mr", "mrs", "ms", "miss", "shri", "smt",
+                "adv", "advocate", "er", "ar", "capt", "captain", "col", "colonel", "maj", "major", "lt", "cdr", "brig", "retd"}
+
+
+def _without_title(words: list) -> list:
+    while len(words) > 2 and words[0] in _NAME_TITLES:   # always leaves a first and a last name
+        words = words[1:]
+    return words
+
+
 def _same_person(a: str, b: str) -> bool:
-    """'Anan Zahra' and 'Anan Zahra K S' are the same person; 'Ravichandran V' and 'Rishav Raj' aren't."""
+    """'Anan Zahra' and 'Anan Zahra K S' are the same person, and so are 'Neha Gupta' and 'CA Neha Gupta' (her cards
+    went out without her photo until 1 Jan 2027); 'Ravichandran V' and 'Rishav Raj' aren't."""
     ta = re.findall(r"[a-z0-9]+", (a or "").lower())
     tb = re.findall(r"[a-z0-9]+", (b or "").lower())
-    return bool(ta and tb) and ta[0] == tb[0] and (set(ta) <= set(tb) or set(tb) <= set(ta))
+    # as written first: "AR Rahman" has initials, not a title
+    return any(x and y and x[0] == y[0] and (set(x) <= set(y) or set(y) <= set(x))
+               for x, y in ((ta, tb), (_without_title(ta), _without_title(tb))))
 
 
 def author_for_profile(company: dict | None, user_id: str) -> dict:
