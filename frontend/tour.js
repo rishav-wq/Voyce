@@ -7,12 +7,12 @@
 // set up for, not onboarded), never over a draft opened from the email. Other partners: off (the video says Voyce).
 (function () {
   const GUIDES = {
-    // Voyce's own (8 Dec 2026): the same five, made on Voyce's screens; it replaced the one 75-second walkthrough
+    // Voyce's own (8 Dec 2026; filmed again 1 Jan 2027 on the new menu): v goes up when a file changes under the same name
     voyce: { title: "How Voyce works", sub: "Five short videos, about a minute each. Turn the sound on.",
-             base: "/static/video/",
-             items: [["Voyce in 90 seconds", "voyce-in-90-seconds", "1:15"], ["Your morning draft", "voyce-your-morning-draft", "1:20"],
-                     ["Write your own post", "voyce-write-your-own-post", "1:15"], ["Make it sound like you", "voyce-sound-like-you", "1:15"],
-                     ["Connect LinkedIn, once", "voyce-connect-linkedin", "0:53"]] },
+             base: "/static/video/", v: 2,
+             items: [["Voyce in 90 seconds", "voyce-in-90-seconds", "1:23"], ["Your morning draft", "voyce-your-morning-draft", "1:14"],
+                     ["Write your own post", "voyce-write-your-own-post", "1:09"], ["Make it sound like you", "voyce-sound-like-you", "1:07"],
+                     ["Connect LinkedIn, once", "voyce-connect-linkedin", "0:49"]] },
     cusp: { title: "How SOLVAI works", sub: "Five short videos, about a minute each. Turn the sound on.", everyone: true,
             base: "/static/partners/solvai/video/",
             items: [["SOLVAI in 90 seconds", "solvai-in-90-seconds", "1:13"], ["Your morning draft", "solvai-your-morning-draft", "1:18"],
@@ -22,8 +22,8 @@
   const G = window.PARTNER ? GUIDES[window.PARTNER.id] || null : GUIDES.voyce;
   const OFF = !!window.PARTNER && !G;   // a partner without its own videos: no tour
   const NARROW = () => window.matchMedia && window.matchMedia("(max-width: 600px)").matches;
-  const gSrc = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".mp4?v=1";
-  const gPoster = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".jpg";
+  const gSrc = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".mp4?v=" + (G.v || 1);
+  const gPoster = (i) => G.base + G.items[i][1] + (NARROW() ? "-phone" : "-wide") + ".jpg?v=" + (G.v || 1);
   // the draft email's button: the draft comes first, the guide another time
   const arrivedFromEmail = /^#draft-/.test(location.hash || "");
   // video v=2: "posts on the days you choose" (2 Dec 2026)
@@ -53,6 +53,8 @@
   @media (max-width:600px){#tour-modal{padding:0;align-items:flex-end}#tour-modal .tm-card{border-radius:16px 16px 0 0;max-height:96vh}
     #tour-modal .tm-head{padding:16px 16px 10px}#tour-modal .tm-ch{padding:10px 16px 0}#tour-modal .tm-foot{padding:12px 16px 16px}}
   #tour-modal.guide video{background:#0A1739}
+  /* a low laptop window: the card narrows until the heading, the video and the list all fit (it used to open scrolled past its heading) */
+  @media (min-width:601px){#tour-modal.guide .tm-card{width:min(940px,100%,max(520px,calc((94vh - 262px)*16/9)))}}
   #tour-modal.guide .tm-ch button small{opacity:.7;margin-left:6px}
   @media (max-width:600px){#tour-modal.guide video{aspect-ratio:9/16;max-height:62vh;width:auto;margin:0 auto}
     #tour-modal.guide .tm-ch{flex-wrap:nowrap;overflow-x:auto}#tour-modal.guide .tm-ch button{flex:none}}`;

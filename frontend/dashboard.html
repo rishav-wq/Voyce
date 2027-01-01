@@ -3910,6 +3910,7 @@
     function _notesBtnCount(id) {
       const b = document.getElementById("notes-btn-" + id); const p = (currentProfiles || []).find(x => x.id === id);
       if (b && p) { const n = (p.author_notes || []).length; b.textContent = "📝 Notes" + (n ? ` (${n})` : ""); }
+      if (window.renderMaterial) renderMaterial();   // a story just added shows in Your material straight away (1 Jan 2027)
     }
     const NOTE_KINDS = { experience: "Experience", achievement: "A win", process: "How they do it", data: "A number", opinion: "Opinion", client: "A client's words", other: "Note" };
     const NOTE_SOURCES = { weekly: "weekly question", email: "answered from email", added: "added by you", talk: "from a talk", split: "from a longer note" };
@@ -3930,7 +3931,7 @@
         <div class="nt-add">
           <textarea id="nt-text" rows="3" placeholder="${ph}"></textarea>
           <div class="row"><select id="nt-kind" aria-label="What kind of note">${Object.entries(NOTE_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? "selected" : ""}>${v}</option>`).join("")}</select>
-            <button class="act-btn primary" onclick="addNote('${id}', this)">Add note</button></div>
+            <button class="act-btn primary" onclick="addNote('${id}', this)">Save</button></div>
           <div class="row" style="margin-top:6px;"><input id="nt-talk" type="url" placeholder="Or paste a YouTube link to a talk or podcast of yours">
             <button class="act-btn" onclick="notesFromTalk('${id}', this)">Pull notes from it</button></div>
           <div class="q-hint">Voyce reads the transcript and saves only what you said about your own work. Delete any it got wrong.</div>
@@ -5933,7 +5934,7 @@
   </div>
   <script src="/static/followthrough.js?v=2"></script>
   <script src="/static/home.js?v=1"></script>
-  <script src="/static/tour.js?v=5"></script>
+  <script src="/static/tour.js?v=6"></script>
   <script
     async
     crossorigin="anonymous"

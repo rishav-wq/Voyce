@@ -336,7 +336,7 @@ def post_ready(company: dict, pending_id: str, post_type: str, post_text: str,
     try:
         import author_photos
         if not in_partner and not held_reason and author_photos.count(company.get("id", "")) == 0:
-            after.append("<b>Add a few photos of yourself</b> (optional): on the dashboard, under Photos. Your posts then carry "
+            after.append("<b>Add a few photos of yourself</b> (optional): in Voyce, under Your material. Your posts then carry "
                          "your real photo, in your colours, instead of a typographic card. Five to eight clear ones are plenty.")
     except Exception:
         pass
